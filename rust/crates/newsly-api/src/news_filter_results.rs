@@ -35,7 +35,8 @@ use crate::{
 };
 
 const PREVIEW_LIMIT: usize = 20;
-const PREVIEW_DISPATCH_DEADLINE: Duration = Duration::from_secs(10);
+// Leave one second to process results after the provider’s five-second timeout.
+const PREVIEW_DISPATCH_DEADLINE: Duration = Duration::from_secs(9);
 const PREVIEW_DEADLINE: Duration = Duration::from_secs(15);
 
 pub(super) fn router() -> Router<AppState> {
@@ -255,12 +256,12 @@ async fn evaluate_one(
     candidate: NewsFilterCandidate,
     attempt: Arc<NewsFilterAttempt>,
     dispatch_deadline: tokio::time::Instant,
-) -> (i64, Result<NewsFilterDecision, NewsFilterGatewayError>) {
+) -> (
+    i64,
+    Option<Result<NewsFilterDecision, NewsFilterGatewayError>>,
+) {
     if tokio::time::Instant::now() >= dispatch_deadline {
-        return (
-            candidate.news_item_id,
-            Err(NewsFilterGatewayError::Unavailable),
-        );
+        return (candidate.news_item_id, None);
     }
     let input = NewsFilterInput {
         filter: text.to_owned(),
@@ -270,7 +271,7 @@ async fn evaluate_one(
     };
     (
         candidate.news_item_id,
-        gateway.decide_with_attempt(&input, &attempt).await,
+        Some(gateway.decide_with_attempt(&input, &attempt).await),
     )
 }
 
@@ -346,7 +347,9 @@ async fn evaluate_preview(
         let attempt = started
             .remove(&id)
             .expect("queued preview attempt identity");
-        record_preview_result(id, &result, &attempt, &mut statuses, &mut usages);
+        if let Some(result) = result {
+            record_preview_result(id, &result, &attempt, &mut statuses, &mut usages);
+        }
         if tokio::time::Instant::now() >= dispatch_deadline {
             continue;
         }
@@ -582,13 +585,11 @@ mod tests {
     async fn preview_candidate_first_polled_after_dispatch_cutoff_never_starts_http() {
         let gateway = NewsFilterGateway::new(None).unwrap();
         let attempt = Arc::new(NewsFilterAttempt::default());
-        // Blank summary would return InvalidInput if the cutoff guard were bypassed, keeping the
-        // assertion network-free and distinct from the gateway path.
         let candidate = NewsFilterCandidate {
             news_item_id: 99,
             input_hash: "hash".to_owned(),
             title: "Title".to_owned(),
-            summary: String::new(),
+            summary: "Summary".to_owned(),
             key_points: vec![],
         };
         let expired_cutoff = tokio::time::Instant::now() - Duration::from_millis(1);
@@ -601,7 +602,7 @@ mod tests {
         )
         .await;
         assert_eq!(id, 99);
-        assert!(matches!(result, Err(NewsFilterGatewayError::Unavailable)));
+        assert!(result.is_none());
         assert!(!attempt.http_started());
     }
 }
