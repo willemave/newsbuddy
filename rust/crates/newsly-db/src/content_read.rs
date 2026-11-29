@@ -470,6 +470,17 @@ pub async fn find_visible_news_items_by_ids(
     user_id: i64,
     news_item_ids: &[i64],
 ) -> Result<Vec<NewsItemProjection>, ContentReadRepositoryError> {
+    find_visible_news_items_by_ids_on(pool, user_id, news_item_ids).await
+}
+
+pub(crate) async fn find_visible_news_items_by_ids_on<'e, E>(
+    executor: E,
+    user_id: i64,
+    news_item_ids: &[i64],
+) -> Result<Vec<NewsItemProjection>, ContentReadRepositoryError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     if news_item_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -478,7 +489,7 @@ pub async fn find_visible_news_items_by_ids(
     let rows = sqlx::query_as::<_, NewsItemRow>(AssertSqlSafe(query))
         .bind(user_id)
         .bind(news_item_ids)
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }

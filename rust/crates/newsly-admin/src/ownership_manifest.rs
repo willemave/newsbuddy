@@ -228,4 +228,21 @@ mod tests {
         let manifest = load_ownership_policy_manifest(&path).unwrap();
         assert!(!manifest.registry_seeds().unwrap().is_empty());
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn checked_in_manifest_resources_exist_after_migrations(pool: sqlx::PgPool) {
+        newsly_db::run_migrations(&pool).await.unwrap();
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/policy-manifest.toml");
+        let manifest = load_ownership_policy_manifest(&path).unwrap();
+        let seeds = manifest.registry_seeds().unwrap();
+        let missing = newsly_db::OwnershipRepository::new(pool)
+            .missing_resources(&seeds)
+            .await
+            .unwrap();
+        assert!(
+            missing.is_empty(),
+            "migrations left manifest resources unregistered: {missing:?}"
+        );
+    }
 }

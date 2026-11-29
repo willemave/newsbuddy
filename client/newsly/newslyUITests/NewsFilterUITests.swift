@@ -32,10 +32,10 @@ final class NewsFilterUITests: XCTestCase {
         XCTAssertFalse(apply.isEnabled)
         app.buttons["news_filter.preview"].tap()
         XCTAssertTrue(app.staticTexts[
-            "NASA confirms Artemis III crew for lunar landing, Matches your filter"
+            "NASA confirms Artemis III crew for lunar landing, Would keep in Briefing"
         ].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts[
-            "Pop star announces surprise stadium tour, Filtered out of upcoming Briefings"
+            "Pop star announces surprise stadium tour, Would filter out a new story like this"
         ].exists)
         XCTAssertFalse(apply.isEnabled)
         enabled.tap()

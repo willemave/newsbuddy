@@ -62,7 +62,7 @@ final class NewsFilterViewModel {
             message = "Applied to upcoming News additions. Published Briefings stay available."
         } catch {
             switch ClientFailure.classify(error) {
-            case .server(409, _), .http(409, _):
+            case .server(409, let metadata) where metadata.code == "news_filter_revision_conflict":
                 needsReload = true
                 message = "Your filter changed elsewhere. Reload the saved filter before applying again. Your draft is still shown."
             case .cancelled: break

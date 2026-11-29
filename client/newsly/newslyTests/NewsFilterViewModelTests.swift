@@ -7,6 +7,8 @@ final class NewsFilterViewModelTests: XCTestCase {
         XCTAssertEqual(newsFilterStatusText("published"), "Already in your Briefing")
         XCTAssertEqual(newsFilterStatusText("read"), "Already read")
         XCTAssertEqual(newsFilterStatusText("unavailable"), "Could not evaluate — kept visible")
+        XCTAssertEqual(newsFilterPreviewStatusText("filtered_out"), "Would filter out a new story like this")
+        XCTAssertEqual(newsFilterPreviewStatusText("unavailable"), "Could not evaluate — would keep visible")
     }
 
     func testApplyPreservesExactTextAndUsesLoadedRevision() async {
@@ -27,7 +29,18 @@ final class NewsFilterViewModelTests: XCTestCase {
         let model = NewsFilterViewModel(service: service)
         await model.load()
         model.text = "my draft"
-        service.saveError = ClientFailure.http(statusCode: 409, detail: "revision conflict")
+        service.saveError = ClientFailure.server(
+            statusCode: 409,
+            error: APIErrorMetadata(
+                response: APIErrorResponse(
+                    code: "news_filter_revision_conflict",
+                    message: "News filter changed; reload before saving",
+                    details: nil,
+                    retryable: false,
+                    requestId: "req-1"
+                )
+            )
+        )
         await model.apply()
         XCTAssertEqual(model.text, "my draft")
         XCTAssertTrue(model.needsReload)
@@ -35,6 +48,30 @@ final class NewsFilterViewModelTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.text, "original")
         XCTAssertFalse(model.needsReload)
+    }
+
+    func testStaleOwnershipConflictKeepsDraftRetryableWithoutReload() async {
+        let service = FakeNewsFilterService()
+        let model = NewsFilterViewModel(service: service)
+        await model.load()
+        model.text = "my draft"
+        service.saveError = ClientFailure.server(
+            statusCode: 409,
+            error: APIErrorMetadata(
+                response: APIErrorResponse(
+                    code: "stale_ownership",
+                    message: "Route ownership changed during write",
+                    details: nil,
+                    retryable: true,
+                    requestId: "req-2"
+                )
+            )
+        )
+        await model.apply()
+        XCTAssertEqual(model.text, "my draft")
+        XCTAssertFalse(model.needsReload)
+        XCTAssertTrue(model.canApply)
+        XCTAssertEqual(model.message, "Route ownership changed during write")
     }
 
     func testApplyRequiresChangeFromSavedFilter() async {

@@ -125,10 +125,11 @@ pub use briefing::{
     BriefingSegmentMetadataProjection, BriefingSegmentProjection, BriefingSourceProjection,
     BriefingStateProjection, ContentBriefingSourceProjection, FirstRunSourceProjection,
     NewsBriefingSourceProjection, PrepareNarrationOutcome, ensure_briefing_state_version,
-    expedite_pending_briefing_refresh, load_briefing_index, load_briefing_index_validator,
-    load_briefing_lens_page, load_briefing_narration, load_briefing_refresh_task,
-    mark_briefing_lens_read, mark_briefing_sources_read, prepare_briefing_narration,
-    recent_briefing_dig_count, record_briefing_dig_usage, retry_briefing_narration,
+    expedite_pending_briefing_refresh, has_processing_briefing_append, load_briefing_index,
+    load_briefing_index_validator, load_briefing_lens_page, load_briefing_narration,
+    load_briefing_refresh_task, mark_briefing_lens_read, mark_briefing_sources_read,
+    prepare_briefing_narration, recent_briefing_dig_count, record_briefing_dig_usage,
+    retry_briefing_narration,
 };
 pub use briefing_refresh::{
     ApplyBriefingLensAssignmentOutcome, BRIEFING_CARD_PROMPT_VERSION, BRIEFING_NEWS_PROMPT_VERSION,

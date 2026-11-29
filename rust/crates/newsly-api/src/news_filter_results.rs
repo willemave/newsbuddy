@@ -35,6 +35,7 @@ use crate::{
 };
 
 const PREVIEW_LIMIT: usize = 20;
+const PREVIEW_DISPATCH_DEADLINE: Duration = Duration::from_secs(10);
 const PREVIEW_DEADLINE: Duration = Duration::from_secs(15);
 
 pub(super) fn router() -> Router<AppState> {
@@ -111,35 +112,32 @@ pub(super) async fn list(
         .map(|value| decode_cursor(value, user.id, query.filtered))
         .transpose()
         .map_err(|_| ApiError::validation("Invalid News list cursor", &request_id))?;
-    let mut rows = repository::list_news_ids(
+    let snapshot = repository::list_news_snapshot(
         state.database.pool(),
         user.id,
         query.filtered,
         before_id,
-        query.limit + 1,
+        query.limit,
     )
     .await
     .map_err(|error| internal_error(error, &request_id))?;
-    let has_more = rows.len() > query.limit;
-    rows.truncate(query.limit);
-    let next_cursor = if has_more {
-        rows.last()
+    let next_cursor = if snapshot.has_more {
+        snapshot
+            .rows
+            .last()
             .map(|row| encode_cursor(user.id, query.filtered, row.news_item_id))
             .transpose()
             .map_err(|error| internal_error(error, &request_id))?
     } else {
         None
     };
-    let ids = rows.iter().map(|row| row.news_item_id).collect::<Vec<_>>();
-    let news = newsly_db::find_visible_news_items_by_ids(state.database.pool(), user.id, &ids)
-        .await
-        .map_err(|error| internal_error(error, &request_id))?;
-    let statuses = rows
+    let statuses = snapshot
+        .rows
         .into_iter()
         .map(|row| (row.news_item_id, row.filter_status))
         .collect();
     Ok(Json(NewsFilterNewsResponse {
-        items: present_items(&news, &statuses),
+        items: present_items(&snapshot.news, &statuses),
         next_cursor,
     }))
 }
@@ -256,7 +254,14 @@ async fn evaluate_one(
     text: &str,
     candidate: NewsFilterCandidate,
     attempt: Arc<NewsFilterAttempt>,
+    dispatch_deadline: tokio::time::Instant,
 ) -> (i64, Result<NewsFilterDecision, NewsFilterGatewayError>) {
+    if tokio::time::Instant::now() >= dispatch_deadline {
+        return (
+            candidate.news_item_id,
+            Err(NewsFilterGatewayError::Unavailable),
+        );
+    }
     let input = NewsFilterInput {
         filter: text.to_owned(),
         title: candidate.title,
@@ -269,6 +274,45 @@ async fn evaluate_one(
     )
 }
 
+fn record_preview_result(
+    id: i64,
+    result: &Result<NewsFilterDecision, NewsFilterGatewayError>,
+    attempt: &NewsFilterAttempt,
+    statuses: &mut HashMap<i64, String>,
+    usages: &mut Vec<repository::NewsFilterUsage>,
+) {
+    let status = result
+        .as_ref()
+        .map_or("unavailable", |decision| decision_status(decision))
+        .to_owned();
+    statuses.insert(id, status.clone());
+    if let Err(error) = result {
+        tracing::warn!(
+            news_item_id = id,
+            error_code = error.code(),
+            "News filter preview unavailable"
+        );
+    }
+    if !attempt.http_started() {
+        return;
+    }
+    let (metered, generation_id) = match result {
+        Ok(decision) => (Some(&decision.usage), Some(decision.generation_id.clone())),
+        Err(error) => (
+            error.metered_usage(),
+            error.generation_id().map(str::to_owned),
+        ),
+    };
+    usages.push(repository::NewsFilterUsage {
+        news_item_id: id,
+        generation_id,
+        input_tokens: metered.map_or(0, |usage| usage.input_tokens),
+        output_tokens: metered.map_or(0, |usage| usage.output_tokens),
+        cost_usd: metered.map(|usage| usage.cost_usd),
+        outcome: status,
+    });
+}
+
 async fn evaluate_preview(
     gateway: &NewsFilterGateway,
     text: &str,
@@ -276,57 +320,46 @@ async fn evaluate_preview(
 ) -> (HashMap<i64, String>, Vec<repository::NewsFilterUsage>) {
     let mut statuses = candidates
         .iter()
-        .map(|candidate| (candidate.news_item_id, "pending".to_owned()))
+        .map(|candidate| (candidate.news_item_id, "unavailable".to_owned()))
         .collect::<HashMap<_, _>>();
     let mut candidates = candidates.into_iter();
     let mut calls = FuturesUnordered::new();
     let mut started = HashMap::new();
+    let started_at = tokio::time::Instant::now();
+    let dispatch_deadline = started_at + PREVIEW_DISPATCH_DEADLINE;
+    let drain_deadline = started_at + PREVIEW_DEADLINE;
     for candidate in candidates.by_ref().take(2) {
         let attempt = Arc::new(NewsFilterAttempt::default());
         started.insert(candidate.news_item_id, Arc::clone(&attempt));
-        calls.push(evaluate_one(gateway, text, candidate, attempt));
+        calls.push(evaluate_one(
+            gateway,
+            text,
+            candidate,
+            attempt,
+            dispatch_deadline,
+        ));
     }
-    let deadline = tokio::time::Instant::now() + PREVIEW_DEADLINE;
     let mut usages = Vec::new();
-    while let Ok(Some((id, result))) = tokio::time::timeout_at(deadline, calls.next()).await {
-        statuses.insert(
-            id,
-            result
-                .as_ref()
-                .map_or("unavailable", |decision| decision_status(decision))
-                .to_owned(),
-        );
-        let (metered, generation_id) = match &result {
-            Ok(decision) => (Some(&decision.usage), Some(decision.generation_id.clone())),
-            Err(error) => (
-                error.metered_usage(),
-                error.generation_id().map(str::to_owned),
-            ),
-        };
+    // Accept completed calls until the drain deadline. Refills and first polls both check
+    // the earlier dispatch deadline so queued work cannot start after the cutoff.
+    while let Ok(Some((id, result))) = tokio::time::timeout_at(drain_deadline, calls.next()).await {
         let attempt = started
             .remove(&id)
             .expect("queued preview attempt identity");
-        if let Err(error) = &result {
-            tracing::warn!(
-                news_item_id = id,
-                error_code = error.code(),
-                "News filter preview unavailable"
-            );
-        }
-        if attempt.http_started() {
-            usages.push(repository::NewsFilterUsage {
-                news_item_id: id,
-                generation_id,
-                input_tokens: metered.map_or(0, |usage| usage.input_tokens),
-                output_tokens: metered.map_or(0, |usage| usage.output_tokens),
-                cost_usd: metered.map(|usage| usage.cost_usd),
-                outcome: statuses[&id].clone(),
-            });
+        record_preview_result(id, &result, &attempt, &mut statuses, &mut usages);
+        if tokio::time::Instant::now() >= dispatch_deadline {
+            continue;
         }
         if let Some(candidate) = candidates.next() {
             let attempt = Arc::new(NewsFilterAttempt::default());
             started.insert(candidate.news_item_id, Arc::clone(&attempt));
-            calls.push(evaluate_one(gateway, text, candidate, attempt));
+            calls.push(evaluate_one(
+                gateway,
+                text,
+                candidate,
+                attempt,
+                dispatch_deadline,
+            ));
         }
     }
     drop(calls);
@@ -334,7 +367,6 @@ async fn evaluate_preview(
         if !attempt.http_started() {
             continue;
         }
-        statuses.insert(id, "unavailable".to_owned());
         usages.push(repository::NewsFilterUsage {
             news_item_id: id,
             generation_id: None,
@@ -544,5 +576,32 @@ mod tests {
         assert_eq!(statuses[&1], "unavailable");
         let reservation: (i32, Option<uuid::Uuid>) = sqlx::query_as("SELECT preview_count,preview_token FROM news_filter_daily_usage WHERE user_id=$1::bigint").bind(user_id).fetch_one(&pool).await.unwrap();
         assert_eq!(reservation, (0, None));
+    }
+
+    #[tokio::test]
+    async fn preview_candidate_first_polled_after_dispatch_cutoff_never_starts_http() {
+        let gateway = NewsFilterGateway::new(None).unwrap();
+        let attempt = Arc::new(NewsFilterAttempt::default());
+        // Blank summary would return InvalidInput if the cutoff guard were bypassed, keeping the
+        // assertion network-free and distinct from the gateway path.
+        let candidate = NewsFilterCandidate {
+            news_item_id: 99,
+            input_hash: "hash".to_owned(),
+            title: "Title".to_owned(),
+            summary: String::new(),
+            key_points: vec![],
+        };
+        let expired_cutoff = tokio::time::Instant::now() - Duration::from_millis(1);
+        let (id, result) = evaluate_one(
+            &gateway,
+            "AI",
+            candidate,
+            Arc::clone(&attempt),
+            expired_cutoff,
+        )
+        .await;
+        assert_eq!(id, 99);
+        assert!(matches!(result, Err(NewsFilterGatewayError::Unavailable)));
+        assert!(!attempt.http_started());
     }
 }

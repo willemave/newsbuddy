@@ -27,6 +27,23 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-11-28 — `art/news-filter-fix-2026-11-28` — Register News Filter route ownership and harden filtering pipeline
+
+- **Status:** Implementation complete. Release gates pending.
+- **Scope:** `newsly-db` (`20261128000000_news_filter_route_ownership.sql`, `news_filter.rs`, `content_read.rs`, `briefing.rs`), `newsly-admin` (`ownership_manifest.rs`), `newsly-api` (`news_filter_preferences.rs`, `news_filter_results.rs`), iOS (`NewsFilterViewModel.swift`, `NewsFilterService.swift`, `NewsFilterView.swift`, `NewsFilterViewModelTests.swift`, `NewsFilterUITests.swift`), `docs/architecture.md`.
+- **Decisions:**
+  - Production `GET /api/briefing/filter` and `GET /api/briefing/filter/news` returned `503 ownership_unavailable` because the four News Filter `route_group` keys (`getNewsFilter`, `updateNewsFilter`, `listFilterNews`, `previewNewsFilter`) were declared in `contracts/policy-manifest.toml` without a migration seeding `runtime_ownership`. Added an idempotent migration (`ON CONFLICT DO NOTHING`) plus a `newsly-admin` integration test asserting every manifest route and task exists in `runtime_ownership` after `newsly_db::run_migrations`.
+  - Broadened `load_preview_candidates` to sample up to the 20 most recent visible ready News items in the 7-day window regardless of read or already-published status (in production user 1 had 661 recent visible stories and 0 unpublished/unread preview candidates), and added Preview-specific draft status labels (`newsFilterPreviewStatusText`) in iOS.
+  - Made `evidence_columns()` drop only SQL `NULL` array elements from `jsonb_array_elements_text(summary_key_points)` so JSON `null` cannot abort candidate/preview queries with `UnexpectedNullError` before B20 fail-open handling, while preserving every previously decodable value and keeping `news_filter_input_hash` unchanged.
+  - Wrapped `listFilterNews` in one `REPEATABLE READ READ ONLY` snapshot (`list_news_snapshot`) so concurrent summary rewrites cannot pair old filter statuses with rewritten story text.
+  - Extracted active/degraded published News keys once per query in `PUBLISHED_NEWS_CTE` (preserving array, object, and string JSONB `?` membership semantics) and switched All News status checks to `IN (SELECT source_key FROM published_news)` so PostgreSQL hashes the published set once per page instead of re-running a correlated subquery per row.
+  - Updated Settings filter saves to enqueue `briefing_refresh:{user_id}:sweep` when `append` is already `processing`, restricted shared `expedite_pending_briefing_refresh` (Settings, onboarding, and manual Briefing refresh) to `retry_count = 0` per B1 backoff, and added API-layer wake and backoff regression tests.
+  - Split Preview into a 10-second dispatch cutoff (checked inside `evaluate_one` before dispatching) and 15-second drain deadline (inside the 20-second busy lease) so in-flight 5-second provider calls preserve metered billing, and defaulted unattempted preview items to `"unavailable"`.
+  - Scoped iOS 409 forced-reload handling in `NewsFilterViewModel.apply()` to typed `news_filter_revision_conflict` errors so `stale_ownership` 409s keep the user's draft retryable.
+- **Changes:** Added the ownership migration, manifest parity test, pipeline repository/API/iOS fixes, unit/UI/PostgreSQL tests, and architecture notes.
+- **Validation:** `cargo fmt --all -- --check` passed; `cargo clippy --workspace --all-targets --locked -- -D warnings` passed; `scripts/check_public_contracts.sh` passed; `cargo test -p newsly-admin --locked` (30/30), `-p newsly-api --locked` (115/115 + 8/8 `export_openapi`), `-p newsly-db --locked` (321/321) passed against isolated PostgreSQL; iOS `newslyTests` and `NewsFilterUITests` passed on iPhone 17 Simulator.
+- **Remaining:** Run the release gates and verify the production rollout.
+
 ### 2026-11-27 — `vader/knowledge-status-column-actions` — Closed Duo column for Briefing and detail; no quick return; no top fades
 
 - **Status:** Complete.

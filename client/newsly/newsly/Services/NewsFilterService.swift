@@ -47,3 +47,15 @@ func newsFilterStatusText(_ status: String) -> String {
     default: "Filter status unavailable"
     }
 }
+
+func newsFilterPreviewStatusText(_ status: String) -> String {
+    switch status {
+    case "matched": "Would keep in Briefing"
+    case "filtered_out": "Would filter out a new story like this"
+    case "uncertain": "Uncertain match — would keep in Briefing"
+    case "unavailable": "Could not evaluate — would keep visible"
+    case "pending": "Story changed during preview — not evaluated"
+    case "off": "Write a filter to preview"
+    default: "Preview status unavailable"
+    }
+}

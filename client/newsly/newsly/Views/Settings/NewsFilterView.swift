@@ -192,7 +192,7 @@ struct NewsFilterView: View {
                             .font(.modalBody)
                             .foregroundStyle(item.filterStatus == "filtered_out" ? Color.onSurfaceSecondary : Color.onSurface)
                             .lineLimit(2)
-                        Text(newsFilterStatusText(item.filterStatus))
+                        Text(newsFilterPreviewStatusText(item.filterStatus))
                             .font(.modalCaption)
                             .foregroundStyle(Color.onSurfaceSecondary)
                     }

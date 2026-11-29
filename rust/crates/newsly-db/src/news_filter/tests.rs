@@ -110,13 +110,17 @@ async fn opposite_users_have_independent_decisions_and_unknown_news_waits(pool: 
         "a concurrent unavailable pass cannot override a current exclusion"
     );
     assert_eq!(
-        list_news_ids(&pool, include, true, None, 20)
+        list_news_snapshot(&pool, include, true, None, 20)
             .await
             .unwrap()
+            .rows
             .len(),
         0
     );
-    let filtered = list_news_ids(&pool, exclude, true, None, 20).await.unwrap();
+    let filtered = list_news_snapshot(&pool, exclude, true, None, 20)
+        .await
+        .unwrap()
+        .rows;
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].news_item_id, id);
     assert_eq!(filtered[0].filter_status, "filtered_out");
@@ -231,7 +235,11 @@ async fn background_reservation_caps_oversized_pass_and_preview_lease_is_token_f
         "cap must settle progress rather than hot-loop"
     );
     assert_eq!(
-        list_news_ids(&pool, user_id, false, None, 1).await.unwrap()[0].filter_status,
+        list_news_snapshot(&pool, user_id, false, None, 1)
+            .await
+            .unwrap()
+            .rows[0]
+            .filter_status,
         "deferred"
     );
     let mut tx = pool.begin().await.unwrap();
@@ -306,7 +314,10 @@ async fn exclusion_threshold_uncertainty_and_outside_window_have_distinct_admiss
     assert!(admits(&pool, user_id, decisions[1].news_item_id).await);
     assert!(!admits(&pool, user_id, decisions[2].news_item_id).await);
     // The Rust writer's evaluator version and the SQL admission/listing rules must agree.
-    let excluded = list_news_ids(&pool, user_id, true, None, 20).await.unwrap();
+    let excluded = list_news_snapshot(&pool, user_id, true, None, 20)
+        .await
+        .unwrap()
+        .rows;
     assert_eq!(excluded.len(), 1);
     assert_eq!(excluded[0].news_item_id, decisions[2].news_item_id);
     let settled: bool = sqlx::query_scalar("SELECT news_filter_settled($1,$2)")
@@ -318,9 +329,10 @@ async fn exclusion_threshold_uncertainty_and_outside_window_have_distinct_admiss
     assert!(settled, "model exclusions must settle first-run progress");
     sqlx::query("UPDATE news_items SET ingested_at=timezone('UTC',now())-interval '8 days' WHERE id=$1::bigint").bind(ids[0]).execute(&pool).await.unwrap();
     assert!(!admits(&pool, user_id, ids[0]).await);
-    let all = list_news_ids(&pool, user_id, false, None, 20)
+    let all = list_news_snapshot(&pool, user_id, false, None, 20)
         .await
-        .unwrap();
+        .unwrap()
+        .rows;
     assert!(
         all.iter().any(|row| row.news_item_id == ids[0]),
         "outside-window sources stay directly accessible"
@@ -420,9 +432,10 @@ async fn unavailable_pending_is_reused_until_policy_or_evidence_changes(pool: Pg
         "unavailable sources already admitted cannot hot-loop paid retries"
     );
     assert_eq!(
-        list_news_ids(&pool, user_id, false, None, 20)
+        list_news_snapshot(&pool, user_id, false, None, 20)
             .await
-            .unwrap()[0]
+            .unwrap()
+            .rows[0]
             .filter_status,
         "unavailable"
     );
@@ -704,9 +717,10 @@ async fn outside_window_only_onboarding_settles_without_provider_candidates(pool
         freeze_cohort_from_preparation(&pool, task_id, user_id, &prepared).await,
         (true, true)
     );
-    let listed = list_news_ids(&pool, user_id, false, None, 20)
+    let listed = list_news_snapshot(&pool, user_id, false, None, 20)
         .await
-        .unwrap();
+        .unwrap()
+        .rows;
     assert_eq!(listed.len(), 2);
     assert!(
         listed
@@ -876,4 +890,85 @@ async fn batched_decisions_skip_stale_input_hashes(pool: PgPool) {
     let mut expected = vec![decisions[0].news_item_id, decisions[2].news_item_id];
     expected.sort_unstable();
     assert_eq!(stored, expected);
+}
+
+#[sqlx::test]
+async fn null_key_point_does_not_abort_candidate_or_preview_batch(pool: PgPool) {
+    let user_id = user(&pool, "null-key-point").await;
+    let ids = news(&pool, 2).await;
+    sqlx::query(r#"UPDATE news_items SET summary_key_points = '["Point", null, 42, "Second"]'::json WHERE id = $1::bigint"#)
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let task_id = task(&pool, user_id).await;
+    let prepared = prepare(&pool, task_id, user_id).await;
+    assert_eq!(prepared.candidates.len(), 2);
+    let malformed = prepared
+        .candidates
+        .iter()
+        .find(|candidate| candidate.news_item_id == ids[0])
+        .expect("malformed candidate decoded");
+    assert_eq!(malformed.key_points, vec!["Point", "42", "Second"]);
+    let preview = load_preview_candidates(&pool, user_id, 20).await.unwrap();
+    assert_eq!(preview.len(), 2);
+    let preview_malformed = preview
+        .iter()
+        .find(|candidate| candidate.news_item_id == ids[0])
+        .expect("preview decoded malformed candidate");
+    assert_eq!(preview_malformed.key_points, vec!["Point", "42", "Second"]);
+}
+
+#[sqlx::test]
+async fn preview_samples_published_and_read_recent_news_while_background_skips_them(pool: PgPool) {
+    let user_id = user(&pool, "preview-recent").await;
+    let ids = news(&pool, 2).await;
+    let lens_id: i64 = sqlx::query_scalar(
+        "INSERT INTO briefing_lenses(user_id,key,tier,title,deck,position,status,centroid_weight) VALUES($1::bigint::integer,'published-news','news','News','Published',2,'active',1) RETURNING id::bigint",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO briefing_segments(lens_id,user_id,blocks,markdown_raw,narration_text,source_keys,status,model,prompt_version,warnings) VALUES($1::bigint::integer,$2::bigint::integer,'[]','Published evidence','Published evidence',$3,'active','test','test','[]')",
+    )
+    .bind(lens_id)
+    .bind(user_id)
+    .bind(json!([format!("news:{}", ids[0])]))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO news_item_read_status(user_id,news_item_id,read_at,created_at) VALUES($1::bigint::integer,$2::bigint::integer,timezone('UTC',now()),timezone('UTC',now()))")
+        .bind(user_id)
+        .bind(ids[1])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let task_id = task(&pool, user_id).await;
+    let prepared = prepare(&pool, task_id, user_id).await;
+    assert!(
+        prepared.candidates.is_empty(),
+        "background filtering still skips published and read stories"
+    );
+
+    let preview = load_preview_candidates(&pool, user_id, 20).await.unwrap();
+    let preview_ids: Vec<i64> = preview.iter().map(|c| c.news_item_id).collect();
+    assert_eq!(preview_ids.len(), 2);
+    assert!(preview_ids.contains(&ids[0]));
+    assert!(preview_ids.contains(&ids[1]));
+
+    let snapshot = list_news_snapshot(&pool, user_id, false, None, 20)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.news.len(), 2);
+    assert!(!snapshot.has_more);
+    let published_status = snapshot
+        .rows
+        .iter()
+        .find(|row| row.news_item_id == ids[0])
+        .map(|row| row.filter_status.as_str());
+    assert_eq!(published_status, Some("published"));
 }

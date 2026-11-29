@@ -622,6 +622,29 @@ pub async fn load_briefing_refresh_task(
     Ok(row.map(|(status, version)| BriefingRefreshTaskProjection { status, version }))
 }
 
+pub async fn has_processing_briefing_append(
+    connection: &mut sqlx::PgConnection,
+    user_id: i64,
+) -> Result<bool, BriefingRepositoryError> {
+    let dedupe_key = format!("briefing_refresh:{user_id}:append");
+    Ok(sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM processing_tasks
+            WHERE owner_user_id = $1::bigint
+              AND task_type = 'briefing_refresh'
+              AND status = 'processing'
+              AND dedupe_key = $2
+        )
+        "#,
+    )
+    .bind(user_id)
+    .bind(dedupe_key)
+    .fetch_one(connection)
+    .await?)
+}
+
 pub async fn expedite_pending_briefing_refresh(
     transaction: &mut Transaction<'_, Postgres>,
     task_id: i64,
@@ -631,7 +654,7 @@ pub async fn expedite_pending_briefing_refresh(
         r#"
         UPDATE processing_tasks
         SET available_at = $2
-        WHERE id = $1::bigint AND status = 'pending'
+        WHERE id = $1::bigint AND status = 'pending' AND retry_count = 0
           AND (available_at IS NULL OR available_at > $2)
         "#,
     )

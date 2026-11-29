@@ -56,6 +56,39 @@ pub struct NewsFilterListRow {
     pub filter_status: String,
 }
 
+#[derive(Debug)]
+pub struct NewsFilterListSnapshot {
+    pub rows: Vec<NewsFilterListRow>,
+    pub has_more: bool,
+    pub news: Vec<crate::NewsItemProjection>,
+}
+
+const PUBLISHED_NEWS_CTE: &str = r"published_news AS (
+    SELECT DISTINCT key_elem.source_key
+    FROM briefing_segments AS segment
+    CROSS JOIN LATERAL (
+        SELECT elem AS source_key
+        FROM jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(segment.source_keys::jsonb) = 'array'
+                 THEN segment.source_keys::jsonb
+                 ELSE '[]'::jsonb END
+        ) AS elem
+        UNION ALL
+        SELECT key AS source_key
+        FROM jsonb_object_keys(
+            CASE WHEN jsonb_typeof(segment.source_keys::jsonb) = 'object'
+                 THEN segment.source_keys::jsonb
+                 ELSE '{}'::jsonb END
+        ) AS key
+        UNION ALL
+        SELECT segment.source_keys::jsonb #>> '{}' AS source_key
+        WHERE jsonb_typeof(segment.source_keys::jsonb) = 'string'
+    ) AS key_elem
+    WHERE segment.user_id = $1::bigint
+      AND segment.status IN ('active', 'degraded')
+      AND key_elem.source_key LIKE 'news:%'
+)";
+
 // Static module-owned SQL fragments only; runtime values are always bound.
 fn evidence_columns() -> &'static str {
     r"news.id::bigint AS news_item_id, news_filter_input_hash(news) AS input_hash,
@@ -63,18 +96,31 @@ fn evidence_columns() -> &'static str {
              NULLIF(btrim(news.raw_metadata::jsonb #>> '{article,title}'),''),
              left(btrim(news.summary_text),120),'News item') AS title,
     COALESCE(btrim(news.summary_text),'') AS summary,
-    ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(news.summary_key_points::jsonb)='array'
-          THEN news.summary_key_points::jsonb ELSE '[]'::jsonb END)) AS key_points"
+    ARRAY(SELECT point.elem
+          FROM jsonb_array_elements_text(
+              CASE WHEN jsonb_typeof(news.summary_key_points::jsonb) = 'array'
+                   THEN news.summary_key_points::jsonb
+                   ELSE '[]'::jsonb END
+          ) WITH ORDINALITY AS point(elem, ord)
+          WHERE point.elem IS NOT NULL
+          ORDER BY point.ord) AS key_points"
 }
-fn candidate_predicate() -> String {
+
+fn recent_visible_predicate() -> String {
     format!(
         r"news.status='ready' AND news.representative_news_item_id IS NULL AND {}
-    AND COALESCE(news.published_at,news.ingested_at) >= timezone('UTC',now())-interval '7 days'
+    AND COALESCE(news.published_at,news.ingested_at) >= timezone('UTC',now())-interval '7 days'",
+        visible_news_predicate("news")
+    )
+}
+
+fn candidate_predicate() -> String {
+    format!(
+        r"{}
     AND NOT EXISTS(SELECT 1 FROM news_item_read_status r JOIN news_items member ON member.id=r.news_item_id
         WHERE r.user_id=$1::bigint AND COALESCE(member.representative_news_item_id,member.id)=news.id)
-    AND NOT EXISTS(SELECT 1 FROM briefing_segments s WHERE s.user_id=$1::bigint
-        AND s.status IN ('active','degraded') AND s.source_keys::jsonb ? ('news:' || news.id::text))",
-        visible_news_predicate("news")
+    AND NOT EXISTS(SELECT 1 FROM published_news AS published WHERE published.source_key = 'news:' || news.id::text)",
+        recent_visible_predicate()
     )
 }
 
@@ -107,7 +153,7 @@ pub async fn prepare_refresh(
     }
     let lease_token=sqlx::query_scalar::<_,Uuid>("SELECT lease_token FROM processing_tasks WHERE id=$1::bigint AND owner_user_id=$2::bigint AND task_type='briefing_refresh' AND lease_token=$3 AND status='processing' AND lease_expires_at>timezone('UTC',clock_timestamp()) FOR SHARE")
         .bind(task_id).bind(user_id).bind(expected_lease).fetch_one(&mut **transaction).await?;
-    let mut candidates:Vec<NewsFilterCandidate>=sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}
+    let mut candidates:Vec<NewsFilterCandidate>=sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_NEWS_CTE}
         SELECT {} FROM news_items news WHERE {}
         AND NOT EXISTS(SELECT 1 FROM news_filter_decisions d WHERE d.user_id=$1::bigint AND d.news_item_id=news.id
             AND d.revision=$2 AND d.input_hash=news_filter_input_hash(news) AND d.evaluator_version=$3)
@@ -243,7 +289,7 @@ pub async fn load_preview_candidates(
 ) -> Result<Vec<NewsFilterCandidate>, sqlx::Error> {
     sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}
         SELECT {} FROM news_items news WHERE {} ORDER BY COALESCE(news.published_at,news.ingested_at) DESC,news.id DESC LIMIT $2",
-        evidence_columns(),candidate_predicate())))
+        evidence_columns(),recent_visible_predicate())))
         .bind(user_id).bind(i64::try_from(limit.min(20)).unwrap_or(20)).fetch_all(pool).await
 }
 
@@ -302,8 +348,38 @@ pub async fn record_usage(
     Ok(())
 }
 
-pub async fn list_news_ids(
+/// Reads filter statuses and canonical News projections from one repeatable-read snapshot so
+/// concurrent summary rewrites cannot pair an old decision label with updated story text.
+pub async fn list_news_snapshot(
     pool: &PgPool,
+    user_id: i64,
+    filtered: bool,
+    before_id: Option<i64>,
+    limit: usize,
+) -> Result<NewsFilterListSnapshot, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *transaction)
+        .await?;
+    let mut rows =
+        load_list_rows(&mut transaction, user_id, filtered, before_id, limit + 1).await?;
+    let has_more = rows.len() > limit;
+    rows.truncate(limit);
+    let ids = rows.iter().map(|row| row.news_item_id).collect::<Vec<_>>();
+    let news =
+        crate::content_read::find_visible_news_items_by_ids_on(&mut *transaction, user_id, &ids)
+            .await
+            .map_err(|crate::ContentReadRepositoryError::Sqlx(error)| error)?;
+    transaction.commit().await?;
+    Ok(NewsFilterListSnapshot {
+        rows,
+        has_more,
+        news,
+    })
+}
+
+async fn load_list_rows(
+    connection: &mut sqlx::PgConnection,
     user_id: i64,
     filtered: bool,
     before_id: Option<i64>,
@@ -315,7 +391,7 @@ pub async fn list_news_ids(
     } else {
         ""
     };
-    sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, preference AS (
+    sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_NEWS_CTE}, preference AS (
        SELECT revision,enabled FROM news_filter_preferences WHERE user_id=$1::bigint ORDER BY revision DESC LIMIT 1
     ), items AS (
       SELECT news.id::bigint AS news_item_id,
@@ -325,7 +401,7 @@ pub async fn list_news_ids(
         WHEN d.choice='match' THEN 'matched'
         WHEN d.choice IS NOT NULL THEN 'uncertain'
         WHEN p.filter_outcome='unavailable' AND p.filter_revision=pref.revision AND p.filter_input_hash=news_filter_input_hash(news) THEN 'unavailable'
-        WHEN EXISTS(SELECT 1 FROM briefing_segments s WHERE s.user_id=$1::bigint AND s.status IN ('active','degraded') AND s.source_keys::jsonb ? ('news:' || news.id::text)) THEN 'published'
+        WHEN ('news:' || news.id::text) IN (SELECT source_key FROM published_news) THEN 'published'
         WHEN EXISTS(SELECT 1 FROM news_item_read_status r JOIN news_items member ON member.id=r.news_item_id WHERE r.user_id=$1::bigint AND COALESCE(member.representative_news_item_id,member.id)=news.id) THEN 'read'
         WHEN EXISTS(SELECT 1 FROM news_filter_daily_usage u WHERE u.user_id=$1::bigint AND u.day=(now() AT TIME ZONE 'UTC')::date AND u.background_count>=500) THEN 'deferred'
         ELSE 'pending' END AS filter_status
@@ -336,7 +412,7 @@ pub async fn list_news_ids(
       WHERE news.status='ready' AND news.representative_news_item_id IS NULL AND {}
         AND ($2::bigint IS NULL OR news.id<$2::bigint) {negative_only}
     ) SELECT news_item_id,filter_status FROM items WHERE NOT $3 OR filter_status='filtered_out' ORDER BY news_item_id DESC LIMIT $5",visible_news_predicate("news"))))
-      .bind(user_id).bind(before_id).bind(filtered).bind(EVALUATOR_VERSION).bind(i64::try_from(limit.min(51)).unwrap_or(51)).fetch_all(pool).await
+      .bind(user_id).bind(before_id).bind(filtered).bind(EVALUATOR_VERSION).bind(i64::try_from(limit.min(51)).unwrap_or(51)).fetch_all(connection).await
 }
 
 #[cfg(test)]
