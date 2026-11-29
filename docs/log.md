@@ -27,6 +27,30 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-11-28 — `vader/briefing-open-marks-read` — Opening a Briefing source marks it read
+
+- **Status:** Complete.
+- **Scope:** `BriefingView.openSource` and `openDiscussion`.
+- **Decisions:** The user reported that moving between podcasts on the open display left them unread. Briefing keeps per-source read state and marked a source only when its passage scrolled above the page top; open-display Podcasts and Articles rows are tapped, never scrolled past. The detail marked the content read on the server, but the Briefing row and tier count waited for a refresh. Opening a source now calls `markSourcesSeen`, the same optimistic, debounced, retried path scrolling uses.
+- **Validation:** iPhone 17: opening a Podcasts card and returning dropped the tier count from 73 to 72 and dimmed the card. `newslyTests`: 855 passed, 0 failed.
+- **Remaining:** None. Later verified on the open Duo: opening two episodes dropped the Podcasts count 72 → 70 and dimmed both rows.
+- **Commits:** See git history.
+
+### 2026-11-28 — `vader/briefing-open-marks-read` — Open Duo held upright: one page, slide-over list
+
+- **Status:** Complete.
+- **Scope:** `OpenDisplayShell` (Briefing and Knowledge areas); `ContentRoutes` detail identity.
+- **Decisions:**
+  - Held upright the open display is 669 pt wide; rail, a 300 pt list, and the detail left the detail about 300 pt and cut its text at the right edge. The user asked for the content to fill the screen with a button to show the list.
+  - Upright is `contentHeight > contentWidth`. `splitPage` is one structure for both orientations (list and pane in a `ZStack`; wide pads the pane beside the list, upright hides the list under the rail), so rotation keeps the list's scroll, the open detail, and Knowledge's stack. A first version with separate upright and wide branches remounted everything on rotation.
+  - Upright: with nothing open the list fills the page (no interstitial). An open item fills it with Back and a list button that slides the list over it with a scrim. An attached chat fills the page ahead of its story and keeps its own close control; the shell adds no controls over chats or pushed Knowledge screens. Picking (even the open item), going back, attaching a chat, switching tabs, or rotating closes the slide-over.
+  - Pre-existing bug found while testing: picking a second Knowledge item on the open display kept the first detail (also wide, also on `main`). Knowledge's `ContentDetailRoute` destination had no per-route identity; it now has `.id(route)`, as the Briefing pane already did.
+  - The News story close button shares the pane control style with Back and List. Laws B25 and CH27 and the B15 News wording now scope "side by side" to the wide hold.
+- **Validation:** Opened and rotated the Duo simulator through Device Hub and tapped through Device Hub's screen (the only input path that reaches Duo displays). Upright: Podcasts list full width; an episode fills the page; the list slides in with it highlighted; picking another switches and closes it; Back returns; tapping the scrim closes it. Knowledge and a News story behave the same. Scrolled list plus open episode survive rotating to wide and back. Picking a second Knowledge item swaps the detail, wide and upright. `newslyTests`: 855 passed, 0 failed.
+- **Review fixes:** A strict review found that a Knowledge item opened on the closed phone had no way back after unfolding upright, because the shell tracked which item it had opened itself. The upright Back and list actions are now an environment value (`uprightPaneActions`) that the detail at the pane's root draws where the phone's floating back button sits, so they appear however the item was opened, and chats and pushed screens keep their own controls with no shell logic. `splitPage` passes the list's hidden state to the list (one computation for read tracking and layout), and one `onChange` on a page-state value closes the slide-over. Verified on the Duo: open a Knowledge item closed, unfold, rotate upright, then List, scrim, and Back all work; Briefing details show the same controls.
+- **Remaining:** Attached-chat upright flows were reviewed in code, not exercised at runtime.
+- **Commits:** See git history.
+
 ### 2026-11-28 — `art/news-filter-fix-2026-11-28` — Register News Filter route ownership and harden filtering pipeline
 
 - **Status:** Implementation complete. Release gates pending.

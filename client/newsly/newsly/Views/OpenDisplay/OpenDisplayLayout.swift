@@ -200,6 +200,10 @@ private struct InOpenDisplayPaneKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct UprightPaneActionsKey: EnvironmentKey {
+    static let defaultValue: UprightPaneActions? = nil
+}
+
 extension EnvironmentValues {
     /// True when a detail is the root of the open-display detail pane: it has
     /// no back button and list selection replaces paging.
@@ -214,6 +218,13 @@ extension EnvironmentValues {
     var isInOpenDisplayPane: Bool {
         get { self[InOpenDisplayPaneKey.self] }
         set { self[InOpenDisplayPaneKey.self] = newValue }
+    }
+
+    /// Set while a pane fills an upright open-display page; the detail at the
+    /// pane's root draws them in place of a back button.
+    var uprightPaneActions: UprightPaneActions? {
+        get { self[UprightPaneActionsKey.self] }
+        set { self[UprightPaneActionsKey.self] = newValue }
     }
 
     /// Reports the item a pushed detail is showing after the reader pages.

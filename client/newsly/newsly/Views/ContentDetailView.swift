@@ -107,6 +107,7 @@ private struct ContentDetailContentView: View {
     @Environment(\.attachedChatHost) private var attachedChatHost
     @Environment(\.isDetailPaneRoot) private var isDetailPaneRoot
     @Environment(\.isInOpenDisplayPane) private var isInOpenDisplayPane
+    @Environment(\.uprightPaneActions) private var uprightPaneActions
     @Environment(\.onDetailVisibleContentChange) private var onDetailVisibleContentChange
     /// A chat requested from inside a sheet waits for that sheet to finish
     /// dismissing, because only one sheet can present from a host at a time.
@@ -297,6 +298,11 @@ private struct ContentDetailContentView: View {
                                     .padding(.top, floatingBackTopPadding(for: proxy))
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             }
+                        } else if let uprightPaneActions {
+                            // Where the floating back button sits on a phone.
+                            UprightPaneControls(actions: uprightPaneActions)
+                                .padding(.leading, 16)
+                                .padding(.top, floatingBackTopPadding(for: proxy))
                         }
                     }
                     .readsSideStatusGutter($statusGutter)

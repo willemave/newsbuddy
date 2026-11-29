@@ -13,6 +13,8 @@ import SwiftUI
 /// - Podcasts, Articles, and Knowledge are a 300 pt sidebar list with the
 ///   selected item flush beside it and an interstitial before the first pick.
 /// - Nothing overlays content: attached chats take a page of their own.
+/// - Held upright, a list and an item share one page; the list slides in
+///   over the item on demand.
 /// - The status bar and camera float over content; no column is reserved.
 ///
 /// Selection lives above this shell (`ContentView`'s typed Briefing path and
@@ -31,6 +33,9 @@ struct OpenDisplayShell: View {
     @State private var contentHeight: CGFloat = 0
     /// The system's fold, in the content area's coordinates (iOS 27.1+).
     @State private var foldFrame: CGRect?
+    /// Held upright, an open item fills the page and its list slides in over
+    /// it on demand.
+    @State private var showsUprightList = false
     @Namespace private var chatTransitionNamespace
 
     private var tabCoordinator: TabCoordinatorViewModel { session.tabCoordinator }
@@ -94,6 +99,32 @@ struct OpenDisplayShell: View {
             contentWidth = size.width
             contentHeight = size.height
         }
+        // The slide-over list closes once the page shows something else.
+        .onChange(of: pageState) { showsUprightList = false }
+    }
+
+    private struct PageState: Equatable {
+        let tab: RootTab
+        let briefingPath: [ContentDetailRoute]
+        let knowledgePath: NavigationPath
+        let chat: AttachedChatController.Presentation?
+        let isUpright: Bool
+    }
+
+    private var pageState: PageState {
+        PageState(
+            tab: tabCoordinator.selectedTab,
+            briefingPath: briefingPath,
+            knowledgePath: knowledgePath,
+            chat: attachedChat.presentation,
+            isUpright: isUpright
+        )
+    }
+
+    /// Held upright the display is too narrow for a list and an item side by
+    /// side, so they share one page.
+    private var isUpright: Bool {
+        contentHeight > contentWidth
     }
 
     private var hingeX: CGFloat? {
@@ -129,44 +160,65 @@ struct OpenDisplayShell: View {
     /// arrangements so its scroll position survives a story opening.
     private var briefingArea: some View {
         let arrangement = arrangement
-        let leadingWidth = leadingWidth(for: arrangement)
-        let isNewsObscured = arrangement == .chatBesideStory
-        return HStack(spacing: 0) {
-            ZStack {
-                // A stack only for the empty-state and first-run links
-                // ("All News", "Manage sources"); stories open beside it.
-                NavigationStack {
-                    BriefingView(
-                        viewModel: briefing,
-                        playbackService: session.dependencyFactory.narrationPlaybackService,
-                        scrollToTopRequest: tabCoordinator.scrollToTopRequest(for: .briefing),
-                        contentTextSize: contentTextSize,
-                        layout: briefingLayout(for: arrangement),
-                        isReadTrackingSuspended: isNewsObscured,
-                        onOpenContent: openBriefingContent,
-                        onSourceMutation: onSourceMutation
-                    )
-                    .extendsToOpenDisplayEdge()
-                }
-                .environment(\.isInOpenDisplayPane, true)
-                .opacity(isNewsObscured ? 0 : 1)
-                .allowsHitTesting(!isNewsObscured)
-                .accessibilityHidden(isNewsObscured)
-
-                if isNewsObscured, let chat = inlineChat(in: .briefing) {
-                    chatPane(chat)
-                }
-            }
-            .frame(width: leadingWidth)
-            .frame(maxWidth: leadingWidth == nil ? .infinity : nil)
-
-            if let trailing = trailingPane(for: arrangement) {
-                divider()
-                trailingContent(trailing, closable: isNewsLike)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let pane = isUpright ? uprightPane(for: arrangement) : trailingPane(for: arrangement)
+        let isNewsObscured = !isUpright && arrangement == .chatBesideStory
+        return splitPage(
+            hasPane: pane != nil,
+            listWidth: leadingWidth(for: arrangement),
+            onBack: { briefingPath = [] }
+        ) { isListHidden in
+            briefingLeading(
+                arrangement,
+                isNewsObscured: isNewsObscured,
+                isReadTrackingSuspended: isNewsObscured || isListHidden
+            )
+        } pane: {
+            if let pane {
+                trailingContent(pane, closable: isNewsLike && !isUpright)
             }
         }
         .animation(AppMotion.subtle, value: arrangement)
+    }
+
+    /// Upright the page shows one thing beside the list: an attached chat
+    /// (closing it returns to its source), else the open item, else nothing,
+    /// so the list fills the page.
+    private func uprightPane(for arrangement: OpenBriefingArrangement) -> OpenTrailingPane? {
+        if arrangement == .chatBesideStory { return .chat }
+        let pane = trailingPane(for: arrangement)
+        return pane == .interstitial ? nil : pane
+    }
+
+    private func briefingLeading(
+        _ arrangement: OpenBriefingArrangement,
+        isNewsObscured: Bool,
+        isReadTrackingSuspended: Bool
+    ) -> some View {
+        ZStack {
+            // A stack only for the empty-state and first-run links
+            // ("All News", "Manage sources"); stories open beside it.
+            NavigationStack {
+                BriefingView(
+                    viewModel: briefing,
+                    playbackService: session.dependencyFactory.narrationPlaybackService,
+                    scrollToTopRequest: tabCoordinator.scrollToTopRequest(for: .briefing),
+                    contentTextSize: contentTextSize,
+                    layout: briefingLayout(for: arrangement),
+                    isReadTrackingSuspended: isReadTrackingSuspended,
+                    onOpenContent: openBriefingContent,
+                    onSourceMutation: onSourceMutation
+                )
+                .extendsToOpenDisplayEdge()
+            }
+            .environment(\.isInOpenDisplayPane, true)
+            .opacity(isNewsObscured ? 0 : 1)
+            .allowsHitTesting(!isNewsObscured)
+            .accessibilityHidden(isNewsObscured)
+
+            if isNewsObscured, let chat = inlineChat(in: .briefing) {
+                chatPane(chat)
+            }
+        }
     }
 
     /// Picking a Podcasts or Articles row shows it in place of any chat;
@@ -176,6 +228,8 @@ struct OpenDisplayShell: View {
             attachedChat.close()
         }
         briefingPath = [route]
+        // Also when the pick is the item already open.
+        showsUprightList = false
     }
 
     private func briefingLayout(for arrangement: OpenBriefingArrangement) -> BriefingLayout {
@@ -229,23 +283,76 @@ struct OpenDisplayShell: View {
     private var closeButton: some View {
         let paneMinX = newsLeadingWidth + 1
         let leading = hingeX.map { max($0 - paneMinX + 12, 14) } ?? 14
-        return Button {
+        return OpenDisplayPaneButton(
+            systemImage: "xmark",
+            label: "Close story",
+            identifier: "open.story.close"
+        ) {
             briefingPath = []
-        } label: {
-            Image(systemName: "xmark")
-                .font(.appSymbol(size: 15, weight: .semibold))
-                .foregroundStyle(Color.onSurface)
-                .frame(width: 36, height: 36)
-                .glassEffect(.regular.interactive(), in: .circle)
-                // A full 44 pt target around the 36 pt control.
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .padding(.leading, leading - 4)
         .padding(.top, 6)
-        .accessibilityLabel("Close story")
-        .accessibilityIdentifier("open.story.close")
+    }
+
+    // MARK: Split page
+
+    /// The list and the pane beside it. Held wide they sit side by side.
+    /// Held upright they share one page: the list fills it until something
+    /// opens, then hides under the rail and slides back in over the item from
+    /// the list control. One structure for both, so rotating keeps the list's
+    /// scroll position and the pane's state. `listWidth` nil lets the list
+    /// fill the page. Upright, a detail at the pane's root draws Back
+    /// (`onBack`) and list controls; chats and pushed screens keep their own.
+    /// `list` learns whether it is hidden.
+    private func splitPage<List: View, Pane: View>(
+        hasPane: Bool,
+        listWidth: CGFloat?,
+        onBack: @escaping () -> Void,
+        @ViewBuilder list: (_ isHidden: Bool) -> List,
+        @ViewBuilder pane: () -> Pane
+    ) -> some View {
+        let listWidth = hasPane ? listWidth : nil
+        let showsSlideOver = isUpright && hasPane && showsUprightList
+        let isListHidden = isUpright && hasPane && !showsUprightList
+        return ZStack(alignment: .topLeading) {
+            if hasPane {
+                pane()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(
+                        \.uprightPaneActions,
+                        isUpright
+                            ? UprightPaneActions(back: onBack, showList: { showsUprightList = true })
+                            : nil
+                    )
+                    .padding(.leading, isUpright ? 0 : (listWidth ?? 0) + 1)
+                    .accessibilityHidden(showsSlideOver)
+
+                if showsSlideOver {
+                    Color.black.opacity(0.25)
+                        .ignoresSafeArea()
+                        .onTapGesture { showsUprightList = false }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("Hide list")
+                        .transition(.opacity)
+                }
+            }
+
+            list(isListHidden)
+                .frame(width: listWidth)
+                .frame(maxWidth: listWidth == nil ? .infinity : nil, maxHeight: .infinity)
+                .background(Color.surfacePrimary.ignoresSafeArea())
+                .overlay(alignment: .trailing) {
+                    if hasPane { divider().offset(x: 1) }
+                }
+                // Hidden off the leading edge under the rail, which draws
+                // above the content.
+                .offset(x: isListHidden ? -((listWidth ?? 0) + 1) : 0)
+                .opacity(isListHidden ? 0 : 1)
+                .allowsHitTesting(!isListHidden)
+                .accessibilityHidden(isListHidden)
+        }
+        .animation(AppMotion.subtle, value: showsUprightList)
+        .animation(AppMotion.subtle, value: hasPane)
     }
 
     /// No navigation stack: the detail never pushes, and a UIKit-backed
@@ -325,37 +432,47 @@ struct OpenDisplayShell: View {
     /// One Knowledge list, as on the phone (saved items, chats, decks), in
     /// the sidebar. The Knowledge navigation stack is the pane beside it, so
     /// global chat routes, search, and detail land there exactly as they push
-    /// on compact.
+    /// on compact. Held upright, the list fills the page until something
+    /// opens.
     private var knowledgeArea: some View {
-        HStack(spacing: 0) {
-            KnowledgeView(
-                scrollToTopRequest: tabCoordinator.scrollToTopRequest(for: .knowledge),
-                isVisible: tabCoordinator.selectedTab == .knowledge,
-                onSelectContent: { route in
-                    closeInlineChat()
-                    knowledgePath = NavigationPath([route])
-                },
-                onSelectSession: onSelectSession,
-                onSearch: openKnowledgeSearch,
-                onOpenSettings: onOpenSettings,
-                viewModel: session.knowledgeViewModel,
-                contentTextSize: contentTextSize,
-                chatTransitionNamespace: chatTransitionNamespace,
-                showsHeaderActions: false
-            )
-            .dynamicTypeSize(contentTextSize)
-            .frame(width: OpenDisplayMetrics.sidebarWidth)
+        splitPage(
+            hasPane: !isUpright || inlineChat(in: .knowledge) != nil || !knowledgePath.isEmpty,
+            listWidth: OpenDisplayMetrics.sidebarWidth,
+            onBack: { knowledgePath = NavigationPath() }
+        ) { _ in
+            knowledgeList
+        } pane: {
+            knowledgeTrailing
+        }
+    }
 
-            divider()
+    private var knowledgeList: some View {
+        KnowledgeView(
+            scrollToTopRequest: tabCoordinator.scrollToTopRequest(for: .knowledge),
+            isVisible: tabCoordinator.selectedTab == .knowledge,
+            onSelectContent: { route in
+                closeInlineChat()
+                knowledgePath = NavigationPath([route])
+                // Also when the pick is the item already open.
+                showsUprightList = false
+            },
+            onSelectSession: onSelectSession,
+            onSearch: openKnowledgeSearch,
+            onOpenSettings: onOpenSettings,
+            viewModel: session.knowledgeViewModel,
+            contentTextSize: contentTextSize,
+            chatTransitionNamespace: chatTransitionNamespace,
+            showsHeaderActions: false
+        )
+        .dynamicTypeSize(contentTextSize)
+    }
 
-            Group {
-                if let chat = inlineChat(in: .knowledge) {
-                    chatPane(chat)
-                } else {
-                    knowledgePane
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    @ViewBuilder
+    private var knowledgeTrailing: some View {
+        if let chat = inlineChat(in: .knowledge) {
+            chatPane(chat)
+        } else {
+            knowledgePane
         }
     }
 
