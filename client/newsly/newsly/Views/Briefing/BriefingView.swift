@@ -848,12 +848,17 @@ struct BriefingView: View {
         }
     }
 
+    /// Opening a source reads it. The detail marks the content read, but
+    /// Briefing keeps its own per-source state, so the row and unread badge
+    /// change here too. Open-display rows are tapped, never scrolled past.
     private func openSource(_ sourceKey: String) {
         guard let source = viewModel.source(for: sourceKey) else { return }
+        viewModel.markSourcesSeen([sourceKey])
         onOpenContent(contentRoute(for: source))
     }
 
     private func openDiscussion(_ source: APIBriefingSource) {
+        viewModel.markSourcesSeen([source.sourceKey])
         onOpenContent(contentRoute(for: source, initialScrollTarget: .comments))
     }
 

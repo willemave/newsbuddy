@@ -1200,6 +1200,14 @@ Knowledge, player) and the selected tier:
   decision point.
 - The rail carries Search and Settings above the player; the Knowledge
   sidebar hides its masthead buttons (`showsHeaderActions: false`).
+- Held upright (content taller than wide), `OpenDisplayShell.splitPage`
+  puts the list and the pane on one page: the list fills it until something
+  opens, then hides under the rail and slides in over the item from a list
+  control. Wide and upright share that one structure, so rotation keeps the
+  list's scroll and the pane's state. Upright shows an attached chat ahead of
+  its story. Back and list actions reach the pane as `uprightPaneActions`;
+  the detail at the pane's root draws them, while chats and pushed Knowledge
+  screens keep their own controls.
 - On the closed Duo the status bar and camera form a column at the top of
   the trailing edge, reported as an occlusion region (not a safe-area inset).
   `readsSideStatusGutter` finds it through `onGeometryChange` and keeps a
