@@ -35,6 +35,9 @@ struct ContentView: View {
     @State private var isSettingsSheetActive = false
     @State private var compactTabBarHeight: CGFloat = 0
     @State private var tabBarMinimizer = RootTabBarMinimizer()
+    /// The closed Duo's status column; its root screens navigate from there,
+    /// so the floating tab bar is hidden.
+    @State private var rootStatusGutter: SideStatusGutter?
 
     @MainActor
     init(session: AuthenticatedSession) {
@@ -224,6 +227,13 @@ struct ContentView: View {
             }
         }
         .environment(tabBarMinimizer)
+        .environment(\.selectRootTab, rootStatusGutter == nil ? nil : selectRootTab)
+        .overlay {
+            Color.clear
+                .readsSideStatusGutter($rootStatusGutter)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .environment(
             \.persistentBottomChromeInset,
             isCompactTabBarVisible ? compactTabBarHeight : 0
@@ -293,7 +303,8 @@ struct ContentView: View {
     }
 
     private var isCompactTabBarVisible: Bool {
-        switch tabCoordinator.selectedTab {
+        guard rootStatusGutter == nil else { return false }
+        return switch tabCoordinator.selectedTab {
         case .briefing:
             briefingPath.isEmpty
         case .knowledge:

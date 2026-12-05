@@ -31,6 +31,7 @@ struct KnowledgeView: View {
     @State private var showsInitialLoadingIndicator = false
     /// The closed Duo's status column, when the device has one.
     @State private var statusGutter: SideStatusGutter?
+    @Environment(\.selectRootTab) private var selectRootTab
 
     private static let topAnchor = "knowledge.top"
 
@@ -431,13 +432,30 @@ struct KnowledgeView: View {
         }
     }
 
-    /// Closed Duo: Search and Settings stack in the status column, below the
-    /// clock, off the list. Elsewhere this finds no column and draws nothing.
+    /// Closed Duo: Briefing, Search and Settings stack in the status column,
+    /// below the clock, off the list, in place of the floating tab bar.
+    /// Elsewhere this finds no column and draws nothing.
     private var statusColumnActions: some View {
         GeometryReader { _ in
             if let gutter = statusGutter {
-                headerActions(axis: .vertical)
-                    .placedInSideStatusGutter(gutter)
+                VStack(spacing: 10) {
+                    if let selectRootTab {
+                        Button {
+                            selectRootTab(.briefing)
+                        } label: {
+                            Image(systemName: "newspaper")
+                                .font(.appSymbol(size: 17, weight: .semibold))
+                                .frame(width: 44, height: 44)
+                                .knowledgeHeaderGlass()
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.onSurface)
+                        .accessibilityLabel("Briefing")
+                        .accessibilityIdentifier("knowledge.status_column.briefing")
+                    }
+                    headerActions(axis: .vertical)
+                }
+                .placedInSideStatusGutter(gutter)
             }
         }
         .readsSideStatusGutter($statusGutter)

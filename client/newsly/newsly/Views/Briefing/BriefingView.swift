@@ -73,6 +73,7 @@ struct BriefingView: View {
     /// The closed Duo's status column, when the device has one. It holds the
     /// tiers and the play button there.
     @State private var statusGutter: SideStatusGutter?
+    @Environment(\.selectRootTab) private var selectRootTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(RootTabBarMinimizer.self) private var tabBarMinimizer: RootTabBarMinimizer?
     @State private var listenPanelFullHeight: CGFloat = 0
@@ -559,8 +560,9 @@ struct BriefingView: View {
 
     // MARK: Closed Duo status column
 
-    /// Closed Duo: the tiers, as rail icons with unread badges, and the play
-    /// button stack in the status column below the clock. Elsewhere this finds
+    /// Closed Duo: the tiers, as rail icons with unread badges, Knowledge, and
+    /// the play button stack in the status column below the clock, in place
+    /// of the pills and the floating tab bar. Elsewhere this finds
     /// no column and draws nothing.
     private var statusColumn: some View {
         GeometryReader { _ in
@@ -575,6 +577,17 @@ struct BriefingView: View {
                         }
                         .buttonStyle(.plain)
                         .railItemAccessibility(item, isSelected: isSelected)
+                    }
+
+                    if let selectRootTab {
+                        RailDivider()
+                        Button {
+                            selectRootTab(.knowledge)
+                        } label: {
+                            RailIconTile(item: .knowledge, isSelected: false, backing: .surfacePrimary)
+                        }
+                        .buttonStyle(.plain)
+                        .railItemAccessibility(.knowledge, isSelected: false)
                     }
 
                     if !viewModel.isStartHereSelected, let player = viewModel.railPlayerState {
