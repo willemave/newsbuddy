@@ -9,6 +9,9 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
     let content: ContentDetail
     let reduceMotion: Bool
     let showsPodcastPlaybackControls: Bool
+    /// Keeps the text clear of chrome over the trailing edge (the closed
+    /// Duo's status column) while the art runs under it.
+    var trailingInset: CGFloat = 0
     @ViewBuilder let actionBar: (_ overlaid: Bool) -> ActionBar
     @ViewBuilder let podcastPlaybackControls: () -> PodcastControls
 
@@ -85,6 +88,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+            .padding(.trailing, trailingInset)
             .padding(.bottom, 10)
         }
         .frame(height: DetailHeroHeaderDesign.parallaxHeroHeight)
@@ -126,6 +130,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+            .padding(.trailing, trailingInset)
             .padding(.top, DetailHeroHeaderDesign.textOnlyTitleTopPadding)
             .padding(.bottom, 6)
 

@@ -72,7 +72,7 @@ B21. Preference edits affect unpublished News only. Changes during inference or 
 
 B22. Opening or closing a foldable preserves the root destination, the Briefing tier and lens, the selected item (the one on screen after paging), and any attached chat. The open-display detail pane never selects an item on its own, because opening an item marks it read.
 
-B23. On a closed foldable whose status bar and camera form a column at the trailing edge, the Briefing tiers sit in that column as icons with unread badges, with the play button below them, instead of as pills and a masthead button. News categories stay beneath the masthead. The column stays put while the page scrolls.
+B23. On a closed foldable whose status bar and camera form a column at the trailing edge, the Briefing tiers sit in that column as icons with unread badges, then Knowledge, with the play button below them, instead of as pills, a masthead button, and the floating navigation. Knowledge's column offers Briefing above Search and Settings. News categories stay beneath the masthead. The column stays put while the page scrolls.
 
 B24. Opening a Briefing source, from a card, a row, or its discussion link, marks that source read at once: its row dims and its tier's unread count drops without waiting for a refresh. This holds on phones, the closed foldable, and the open display, where list rows are opened by tapping rather than scrolled past.
 

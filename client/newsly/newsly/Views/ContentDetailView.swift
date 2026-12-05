@@ -194,67 +194,72 @@ private struct ContentDetailContentView: View {
                                 // Parallax hero header (image + title + action bar)
                                 heroHeader(content: content, scrollProxy: scrollProxy)
 
-                                Divider()
-                                    .padding(.horizontal, DetailDesign.horizontalPadding)
+                                // Below the hero, text stays clear of the
+                                // closed Duo's status column.
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Divider()
+                                        .padding(.horizontal, DetailDesign.horizontalPadding)
 
-                                // Chat status banner (inline, under header)
-                                if let activeSession = chatCoordinator.activeSession(for: content) {
-                                    ChatStatusBanner(
-                                        session: activeSession,
-                                        onTap: {
-                                            openActiveChatSession(activeSession, content: content)
-                                        },
-                                        onDismiss: {
-                                            chatCoordinator.markSessionViewed(sessionId: activeSession.id)
-                                        },
-                                        style: .inline
-                                    )
-                                    .padding(.horizontal, DetailDesign.horizontalPadding)
-                                    .padding(.top, 12)
-                                }
-
-                                DetailContentSections(
-                                    content: content,
-                                    contentBodyText: viewModel.contentBody?.text,
-                                    inlineDiscussion: discussionCoordinator.inlineSummaryPayload(for: content),
-                                    isSubscribingToFeed: viewModel.isSubscribingToFeed,
-                                    feedSubscriptionSuccess: viewModel.feedSubscriptionSuccess,
-                                    feedSubscriptionSuccessMessage: viewModel.feedSubscriptionSuccessMessage,
-                                    feedSubscriptionError: viewModel.feedSubscriptionError,
-                                    isTranscriptExpanded: $isTranscriptExpanded,
-                                    startTopicSession: { topic in
-                                        try await chatCoordinator.startTopicSession(
-                                            content: content,
-                                            topic: topic
+                                    // Chat status banner (inline, under header)
+                                    if let activeSession = chatCoordinator.activeSession(for: content) {
+                                        ChatStatusBanner(
+                                            session: activeSession,
+                                            onTap: {
+                                                openActiveChatSession(activeSession, content: content)
+                                            },
+                                            onDismiss: {
+                                                chatCoordinator.markSessionViewed(sessionId: activeSession.id)
+                                            },
+                                            style: .inline
                                         )
-                                    },
-                                    onSummaryAppear: { section, bulletPointCount, insightCount in
-                                        logSummarySection(
-                                            content: content,
-                                            section: section,
-                                            bulletPointCount: bulletPointCount,
-                                            insightCount: insightCount
-                                        )
-                                    },
-                                    onSubscribeToDetectedFeed: {
-                                        Task { await viewModel.subscribeToDetectedFeed() }
-                                    },
-                                    onOpenURL: openInAppBrowser,
-                                    linkStateForLink: { viewModel.relevantLinkReadLaterState(for: $0) },
-                                    onAddRelevantLink: { link in
-                                        Task { await viewModel.addRelevantLinkToReadLater(link) }
-                                    },
-                                    onDigDeeper: { selectedText in
-                                        startReaderDigDeeper(
-                                            selectedText: selectedText,
-                                            content: content
-                                        )
+                                        .padding(.horizontal, DetailDesign.horizontalPadding)
+                                        .padding(.top, 12)
                                     }
-                                )
 
-                                // Bottom spacing
-                                Spacer()
-                                    .frame(height: 40)
+                                    DetailContentSections(
+                                        content: content,
+                                        contentBodyText: viewModel.contentBody?.text,
+                                        inlineDiscussion: discussionCoordinator.inlineSummaryPayload(for: content),
+                                        isSubscribingToFeed: viewModel.isSubscribingToFeed,
+                                        feedSubscriptionSuccess: viewModel.feedSubscriptionSuccess,
+                                        feedSubscriptionSuccessMessage: viewModel.feedSubscriptionSuccessMessage,
+                                        feedSubscriptionError: viewModel.feedSubscriptionError,
+                                        isTranscriptExpanded: $isTranscriptExpanded,
+                                        startTopicSession: { topic in
+                                            try await chatCoordinator.startTopicSession(
+                                                content: content,
+                                                topic: topic
+                                            )
+                                        },
+                                        onSummaryAppear: { section, bulletPointCount, insightCount in
+                                            logSummarySection(
+                                                content: content,
+                                                section: section,
+                                                bulletPointCount: bulletPointCount,
+                                                insightCount: insightCount
+                                            )
+                                        },
+                                        onSubscribeToDetectedFeed: {
+                                            Task { await viewModel.subscribeToDetectedFeed() }
+                                        },
+                                        onOpenURL: openInAppBrowser,
+                                        linkStateForLink: { viewModel.relevantLinkReadLaterState(for: $0) },
+                                        onAddRelevantLink: { link in
+                                            Task { await viewModel.addRelevantLinkToReadLater(link) }
+                                        },
+                                        onDigDeeper: { selectedText in
+                                            startReaderDigDeeper(
+                                                selectedText: selectedText,
+                                                content: content
+                                            )
+                                        }
+                                    )
+
+                                    // Bottom spacing
+                                    Spacer()
+                                        .frame(height: 40)
+                                }
+                                .padding(.trailing, statusGutter?.width ?? 0)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
@@ -548,7 +553,8 @@ private struct ContentDetailContentView: View {
         DetailHeroHeader(
             content: content,
             reduceMotion: reduceMotion,
-            showsPodcastPlaybackControls: podcastAudioController.shouldShowControls(for: content)
+            showsPodcastPlaybackControls: podcastAudioController.shouldShowControls(for: content),
+            trailingInset: statusGutter?.width ?? 0
         ) { overlaid in
             // The closed Duo's status column holds the actions instead.
             if statusGutter == nil {
@@ -779,9 +785,12 @@ private struct ContentDetailContentView: View {
     /// Hero art bleeds under the status bar. In an open-display pane the
     /// detail also runs to the trailing screen edge, under the floating
     /// status bar and camera, instead of stopping at a reserved column.
+    /// The closed Duo reserves its status column as a trailing safe area;
+    /// the hero and background run under it so the page looks full, and the
+    /// text is inset by the column instead.
     private var ignoredSafeAreaEdges: Edge.Set {
         var edges: Edge.Set = hasHeroImage ? .top : []
-        if isInOpenDisplayPane { edges.insert(.trailing) }
+        if isInOpenDisplayPane || statusGutter != nil { edges.insert(.trailing) }
         return edges
     }
 

@@ -58,7 +58,7 @@ struct OpenDisplayShell: View {
         HStack(spacing: 0) {
             OpenDisplayRail(
                 briefingItems: briefing.railItems,
-                knowledgeItem: knowledgeRailItem,
+                knowledgeItem: .knowledge,
                 selection: railSelection,
                 player: briefing.railPlayerState,
                 onSelect: selectRail,
@@ -521,14 +521,6 @@ struct OpenDisplayShell: View {
     }
 
     // MARK: Rail
-
-    private let knowledgeRailItem = OpenDisplayRail.Item(
-        destination: .knowledge,
-        title: "Knowledge",
-        systemImage: "books.vertical",
-        badge: 0,
-        accessibilityIdentifier: "open.rail.knowledge"
-    )
 
     private var railSelection: OpenRailDestination? {
         OpenRailDestination.current(

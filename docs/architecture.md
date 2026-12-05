@@ -1220,6 +1220,11 @@ Knowledge, player) and the selected tier:
   puts its tiers (`BriefingViewModel.railItems`, drawn with the rail's
   `RailIconTile`) and `RailPlayerButton` there and drops the tier strip and
   masthead play button; the News category strip stays in the header.
+  `ContentView` reads the column too and hides the floating tab bar on
+  root screens; it publishes `selectRootTab` so Briefing's column adds
+  Knowledge and Knowledge's column adds Briefing. The detail ignores the
+  trailing safe area there, so the hero and background run under the
+  column, and insets its text by the column width.
 - `ContentView` holds `rootLayout` while the app is not active, because the
   system reports compact size classes while snapshotting a backgrounded
   open display; following them would swap shells and rebuild the detail.

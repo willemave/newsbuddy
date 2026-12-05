@@ -42,11 +42,7 @@ struct OpenDisplayRail: View {
         VStack(spacing: 4) {
             ForEach(briefingItems) { railButton($0) }
 
-            Rectangle()
-                .fill(Color.borderStrong.opacity(0.6))
-                .frame(width: 20, height: 1)
-                .padding(.vertical, 6)
-                .accessibilityHidden(true)
+            RailDivider()
 
             railButton(knowledgeItem)
 
@@ -287,5 +283,40 @@ extension BriefingViewModel {
             isPlaying: narration.isPlaying(lensKey: lensKey),
             onToggle: { Task { await narration.togglePlayback(for: lensKey) } }
         )
+    }
+}
+
+/// Separates Briefing's tiers from Knowledge on the rail and in the closed
+/// Duo's status column.
+struct RailDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.borderStrong.opacity(0.6))
+            .frame(width: 20, height: 1)
+            .padding(.vertical, 6)
+            .accessibilityHidden(true)
+    }
+}
+
+extension OpenDisplayRail.Item {
+    static let knowledge = OpenDisplayRail.Item(
+        destination: .knowledge,
+        title: "Knowledge",
+        systemImage: "books.vertical",
+        badge: 0,
+        accessibilityIdentifier: "open.rail.knowledge"
+    )
+}
+
+private struct SelectRootTabKey: EnvironmentKey {
+    static let defaultValue: ((RootTab) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Switches root destination from the closed Duo's status column, which
+    /// replaces the floating tab bar there. Nil elsewhere.
+    var selectRootTab: ((RootTab) -> Void)? {
+        get { self[SelectRootTabKey.self] }
+        set { self[SelectRootTabKey.self] = newValue }
     }
 }

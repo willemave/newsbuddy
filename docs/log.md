@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-05 — `vader/duo-closed-rail-nav` — Closed Duo: full-bleed detail hero; root navigation in the status column
+
+- **Status:** Complete.
+- **Scope:** `ContentDetailView`, `DetailHeroHeader`, `ContentView` compact shell, `BriefingView` and `KnowledgeView` status columns, shared rail pieces in `OpenDisplayRail`.
+- **Decisions:**
+  - The user asked for the detail's top image and background to reach the right edge, and for the closed Briefing home to drop the floating Briefing/Knowledge bar in favour of a Knowledge button in the right column.
+  - The closed Duo reports its status column as a trailing safe area, which the detail respected. With a column found, the detail now ignores the trailing safe area and insets only its text (hero title block and body) by the column width.
+  - `ContentView` reads the column with the existing `readsSideStatusGutter`, hides the floating tab bar there, and publishes `selectRootTab`. Briefing's column adds a divider and Knowledge (the rail's tile); Knowledge's column adds a Briefing glass button above Search and Settings, so Knowledge still has a way back. `RailDivider` and `OpenDisplayRail.Item.knowledge` are now shared with the open-display rail.
+- **Validation:** Closed Duo simulator via Device Hub: Briefing shows tiers, Knowledge and Play with no bottom bar; tapping Knowledge and then Briefing switches tabs; an article's hero art runs under the clock with the title and body clear of the buttons. iPhone 17 keeps the tab bar. Local API started with `--local-e2e` (the `.env` sets `DEBUG=false`, which turns off debug sign-in).
+- **Remaining:** None known.
+- **Commits:** See git history.
+
 ### 2026-11-28 — `vader/briefing-open-marks-read` — Opening a Briefing source marks it read
 
 - **Status:** Complete.
@@ -142,7 +154,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - iPhone 17 screenshot: unchanged, top-left over the hero.
   - Unit test for the gutter detection.
 - **Remaining:** The pushed chat's back button (in its header row) is unchanged.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-27 — `main` — Duo feedback: full-view News, cleaner rows, rail actions, resume fixes
 
@@ -167,7 +179,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - **Build 259, 2026-11-27 07:46, `iPhone19,4` (the Duo, TestFlight):** `EXC_BREAKPOINT` in a SwiftUICore assertion reached through `swift_getAtKeyPath` during an AttributeGraph update. It happened inside `-[UIScene _performSystemSnapshotWithActions:]` with a window rotation, while a `UINavigationController` hid its bar during a hosting-view insertion. Every view's environment objects are injected above both shells, so the likely cause is the snapshot's size-class flip: the shell swapped to the compact `TabView` mid-snapshot and evaluated a view before its environment was in place. Holding `rootLayout` while not active prevents that swap. The simulator never reproduces the device's snapshot rotation: a temporary XCUITest probe (background, rotate, return, on six screens, iPhone 17 and Duo, with and without the hold) passed every time.
   - **Build 258, 2026-11-26 16:03:** RunningBoard `SIGKILL` with `0xdead10cc` (resource lock held during suspension). A cooperative thread was in `SecItemCopyMatching` via `KeychainManager` (shared access group). This is unrelated to the Duo work and is left for a separate investigation.
 - **Remaining:** Confirm on the device that the 259 crash is gone. Investigate the `0xdead10cc` keychain-during-suspension kill.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-26 — `main` — Open-display News in the first column; rail clears the corner
 
@@ -188,7 +200,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - `ShareExtension` Release device build succeeds.
   - Duo simulator shots of News with the interstitial and News beside a story.
 - **Remaining:** A paged spread is possible later if wanted.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-26 — `main` — Release build stubs for Duo E2E hooks
 
@@ -237,7 +249,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - The Briefing column's link stack has no path, so a pushed Settings (first-run "Manage sources", empty-state links) survives a rail switch.
   - The context-menu Chat item could not be automated (synthetic taps don't reach system menus); the swipe path shares its action.
   - Unchanged from the earlier entry: the hinge rule for detail action buttons (awaiting the user's call), the interstitial after the selected item leaves the list, closed-display shots, and real taps on the Duo.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-26 — `feature/iphone-duo` — Open-display revision implemented
 
@@ -271,7 +283,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - Real-tap interaction on the Duo is unverified (automation cannot tap it).
   - The interstitial after the selected item leaves the list is not implemented.
   - The phone masthead single-line change should be checked at AX sizes.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-24 — `feature/iphone-duo` — Duo simulator, Phase 0, Briefing spread
 
@@ -302,7 +314,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - Whether Library should also adopt the spread.
   - Detail action row on the fold (now moot in the spread; still applies in Library).
   - Maestro.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-22 — `feature/iphone-duo` — iPhone Duo support (plan + Phases 1–3)
 
@@ -334,7 +346,7 @@ Use this append-only log to preserve implementation context across sessions and 
   - Verify attached chat against a server that can create chats.
   - Decide D9 (release SDK) before moving the release toolchain to 27.1.
   - Mockup PNGs need `git add -f` (`*.png` is gitignored).
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-22 — `main` — One continuous Briefing header scroll motion
 
@@ -344,7 +356,7 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Changes:** The header collapse is now render-only: offsets plus a top clip on the masthead, replacing per-frame frame-height layout. The backing gradient no longer rebuilds per frame; only its opacity changes. `setHeaderPinned` skips no-op observable writes on every collapse sample.
 - **Validation:** BriefingPinnedChromeTests (18), BriefingReadMarkingTests, and the four BriefingViewModel suites pass. The app builds and launches in the simulator, and the header renders and switches lenses. The local account had no Briefing segments, so the scroll motion itself was not exercised. An Opus 5.5 oracle review found three issues (hide distance going stale without a scroll, reveal snapping during masthead re-expansion, lens-switch jump), all fixed.
 - **Remaining:** Confirm on a ProMotion device: 240fps slow-motion plus Instruments Hitches, on a slow drag and a fast fling. 99bed79c reverted an earlier per-frame pill offset that "trailed the text". This version removes that one's per-frame material blur, its offscreen mask, and its fractional offsets, but still updates the header through the same scroll-geometry → model path the masthead uses. If the pills visibly lag the text, move them into the page scroll content with `visualEffect`, or restore the discrete hide for the pills only. Separately, `RootTabBarMinimizer.scrolledDistance` clamps short of the true end by the content insets (shared code, left unchanged).
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-22 — `codex/podcast-story-artwork` — Ship Muse podcast artwork
 
@@ -527,7 +539,7 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Changes:** Prompt text only.
 - **Validation:** `cargo test -p newsly-worker learning_deck` (31 passed).
 - **Remaining:** None.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-11-07 — `willem/deck-prompt-rethink` — Learning Deck depth: variant A (rebuild the mechanism)
 
@@ -639,7 +651,7 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Changes:** Added one shared delivery constructor and enum; migrated every production payload builder; declared the required category in the task schema and normalization with synchronized corpus hashes. Dispatch verifies both workflow kinds against the ledger. The maintenance backfill includes live and terminal Share Action ledgers with active deliveries. Added the matching generation-state index and populated EXPLAIN regression; malformed legacy jobs settle without dispatch.
 - **Validation:** 68 targeted Rust tests passed: 38 queue/contract, 11 migration (including indexed EXPLAIN over 10,000 generations), 12 deck persistence, and seven dispatcher/worker regressions. Warning-denied Clippy for all affected API/worker/DB/queue targets, public contract drift, formatting, module-size guardrails, and diff whitespace passed. Opus 5.5 final verification found no blocking issues.
 - **Remaining:** None within the fix scope. Release still requires the maintenance cutover and live provider/E2B smoke; no commit, deployment, or paid smoke was performed.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-10-25 — `main` — Learning Deck queue cleanup
 
@@ -648,7 +660,7 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Changes:** Removed the single-field active-attempt wrapper and ordering/limit made redundant by per-deck uniqueness; consolidated worker test deck/delivery/claim setup. Reused the canonical Queued label, removed its overwritten initial status default, and aligned polling test names with generation phases.
 - **Validation:** Five isolated PostgreSQL deck-admission/retry tests, three worker dispatcher/deletion integration tests, and 16 focused iOS registry/reader tests passed. Warning-denied Clippy for all DB/worker targets, Rust formatting, module-size guardrails, and diff whitespace checks passed.
 - **Remaining:** None within cleanup scope. Retry reservation and migration safeguards are unchanged; no commit or deployment.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-10-25 — `main` — Accept Claude deck tool batches
 
@@ -688,7 +700,7 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Changes:** Replaced per-user admission rejection with per-deck deduplication. Added category-fenced queue exclusion/index, marker backfill with maintenance cutover guard, fail-closed dispatch for unmarked decks, and source-wait age measured from preparation. Waiting decks retain Queued when observation pauses.
 - **Validation:** 40 focused iOS XCTest cases, 3 smoke unit tests, 12 deck persistence tests, 9 migration tests, 34 queue tests, 29 deck worker tests, and 3 dispatcher integration tests passed. Formatting, warning-denied Clippy for all targets of the affected API/DB/queue/worker/smoke crates, architecture guard (including migration/deployment shell tests), public contract drift, module sizes, and diff whitespace passed. Final Opus 5.5 verification confirmed retry reservation; its duplicate-reservation cutover finding is covered by the strengthened migration guard and rollback regression.
 - **Remaining:** No local implementation work. Release requires the existing maintenance-cutover workflow and live provider/E2B smoke; no commit, deployment, or paid smoke was performed.
-- **Commits:** Uncommitted.
+- **Commits:** See git history.
 
 ### 2026-10-22 — `main` — Learning Deck chat as an edge-attached sheet; portrait fill investigation
 
