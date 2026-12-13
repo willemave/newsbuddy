@@ -6,7 +6,7 @@ use super::{NewsCategoryPending, NewsCategorySnapshot, NewsCategoryStory};
 use crate::briefing_refresh::{
     BriefingRefreshRepositoryError, SourceNewsRow, preparation, sources,
 };
-use crate::news_lens_embeddings::{ENCODER_VERSION, input_hash};
+use crate::news_lens_embeddings::{ENCODER_VERSION, decode_vector, input_hash};
 
 #[derive(FromRow)]
 struct CachedStory {
@@ -14,8 +14,7 @@ struct CachedStory {
     source: SourceNewsRow,
     event_id: i64,
     input_hash: String,
-    vector: Value,
-    dimensions: i32,
+    vector: String,
 }
 
 pub async fn load_snapshot(
@@ -41,12 +40,11 @@ pub async fn load_snapshot(
           news.raw_metadata::jsonb AS raw_metadata, news.article_url,
           news.canonical_story_url, news.canonical_item_url, news.published_at,
           news.processed_at, news.ingested_at, news.created_at,
-          e.input_hash, e.vector, e.dimensions
+          e.input_hash, e.vector::text AS vector
         FROM visible_news news
         JOIN news_lens_embeddings e ON e.news_item_id=news.id AND e.model=$2
-        JOIN news_lens_embedding_models m ON m.model=e.model AND m.dimensions=e.dimensions
         WHERE greatest(news.ingested_at,coalesce(news.processed_at,news.ingested_at)) BETWEEN $3 AND $4
-          AND e.encoder_version=$5 AND e.dimensions=jsonb_array_length(e.vector)
+          AND e.encoder_version=$5
         ORDER BY greatest(news.ingested_at,coalesce(news.processed_at,news.ingested_at)) DESC, news.id DESC
         LIMIT 1500
     "#, sources::visible_news_sql())))
@@ -65,14 +63,9 @@ pub async fn load_snapshot(
         if input_hash(&source.embedding_text()) != row.input_hash {
             continue;
         }
-        let Ok(vector) = serde_json::from_value::<Vec<f64>>(row.vector) else {
+        let Some(vector) = decode_vector(&row.vector) else {
             continue;
         };
-        if vector.len() != usize::try_from(row.dimensions).unwrap_or(0)
-            || newsly_domain::news_embedding_norm(&vector).is_none()
-        {
-            continue;
-        }
         corpus.push((
             source.id,
             event_id,

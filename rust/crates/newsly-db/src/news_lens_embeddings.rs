@@ -1,7 +1,6 @@
 //! Vectors for the exact text consumed by personalized news lens assignment.
 use crate::BriefingRefreshSource;
 use crate::briefing_refresh::SourceNewsRow;
-use serde_json::Value;
 use sqlx::PgConnection;
 
 pub const ENCODER_VERSION: i32 = 1;
@@ -30,11 +29,54 @@ pub async fn load(
     model: &str,
     text: &str,
 ) -> Result<Option<Vec<f64>>, sqlx::Error> {
-    let value: Option<Value> = sqlx::query_scalar("SELECT vector FROM news_lens_embeddings WHERE news_item_id = $1::bigint AND model = $2 AND input_hash = $3 AND encoder_version = $4 AND dimensions = jsonb_array_length(vector)")
-        .bind(id).bind(model).bind(input_hash(text)).bind(ENCODER_VERSION).fetch_optional(connection).await?;
-    Ok(value
-        .and_then(|v| serde_json::from_value::<Vec<f64>>(v).ok())
-        .filter(|v| newsly_domain::news_embedding_norm(v).is_some()))
+    Ok(load_many(connection, &[(id, input_hash(text))], model)
+        .await?
+        .pop()
+        .flatten())
+}
+
+/// One result per input position, including misses and repeated ids with different hashes.
+pub async fn load_many(
+    connection: &mut PgConnection,
+    items: &[(i64, String)],
+    model: &str,
+) -> Result<Vec<Option<Vec<f64>>>, sqlx::Error> {
+    let mut vectors = Vec::with_capacity(items.len());
+    // Bound temporary JSON buffers during a full rebuild.
+    for batch in items.chunks(128) {
+        let (ids, hashes): (Vec<_>, Vec<_>) =
+            batch.iter().map(|(id, hash)| (*id, hash.as_str())).unzip();
+        // The table CHECK enforces the vector length. Rechecking here can detoast
+        // every vector for the model before the join discards unrelated inputs.
+        let rows = sqlx::query_scalar::<_, Option<String>>(
+            r"
+            SELECT emb.vector::text
+            FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY AS wanted(id, input_hash, position)
+            LEFT JOIN news_lens_embeddings AS emb
+              ON emb.news_item_id = wanted.id
+             AND emb.input_hash = wanted.input_hash
+             AND emb.model = $3
+             AND emb.encoder_version = $4
+            ORDER BY wanted.position
+            ",
+        )
+        .bind(&ids)
+        .bind(&hashes)
+        .bind(model)
+        .bind(ENCODER_VERSION)
+        .fetch_all(&mut *connection)
+        .await?;
+        vectors.extend(
+            rows.iter()
+                .map(|row| row.as_deref().and_then(decode_vector)),
+        );
+    }
+    Ok(vectors)
+}
+
+pub(crate) fn decode_vector(json: &str) -> Option<Vec<f64>> {
+    let vector = serde_json::from_str::<Vec<f64>>(json).ok()?;
+    newsly_domain::news_embedding_norm(&vector).map(|_| vector)
 }
 
 pub async fn save(
@@ -127,46 +169,6 @@ where
     .execute(executor)
     .await?;
     Ok(())
-}
-
-pub async fn load_many(
-    connection: &mut PgConnection,
-    items: &[(i64, String)],
-    model: &str,
-) -> Result<std::collections::HashMap<i64, Vec<f64>>, sqlx::Error> {
-    if items.is_empty() {
-        return Ok(std::collections::HashMap::new());
-    }
-    let ids = items.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    let hashes = items
-        .iter()
-        .map(|(_, hash)| hash.as_str())
-        .collect::<Vec<_>>();
-    let rows = sqlx::query_as::<_, (i64, Value)>(
-        r"
-        SELECT emb.news_item_id::bigint, emb.vector
-        FROM unnest($1::bigint[], $2::text[]) AS wanted(news_item_id, input_hash)
-        JOIN news_lens_embeddings AS emb
-          ON emb.news_item_id = wanted.news_item_id
-         AND emb.input_hash = wanted.input_hash
-         AND emb.model = $3
-         AND emb.encoder_version = $4
-         AND emb.dimensions = jsonb_array_length(emb.vector)
-        ",
-    )
-    .bind(&ids)
-    .bind(&hashes)
-    .bind(model)
-    .bind(ENCODER_VERSION)
-    .fetch_all(connection)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(id, value)| {
-            let vector = serde_json::from_value::<Vec<f64>>(value).ok()?;
-            newsly_domain::news_embedding_norm(&vector).map(|_| (id, vector))
-        })
-        .collect())
 }
 
 pub async fn preparation_failed_many(

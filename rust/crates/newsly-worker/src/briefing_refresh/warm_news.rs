@@ -278,16 +278,17 @@ pub(super) async fn ready_news(
         })
         .collect::<Vec<_>>();
     let mut connection = pool.acquire().await?;
-    let mut loaded = news_lens_embeddings::load_many(&mut connection, &keyed, model).await?;
+    let loaded = news_lens_embeddings::load_many(&mut connection, &keyed, model).await?;
     let missing = keyed
         .iter()
-        .filter(|(id, _)| !loaded.contains_key(id))
-        .cloned()
+        .zip(&loaded)
+        .filter(|(_, vector)| vector.is_none())
+        .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
     let failed =
         news_lens_embeddings::preparation_failed_many(&mut connection, &missing, model).await?;
-    for source in pending {
-        if let Some(vector) = loaded.remove(&source.source_id) {
+    for (source, vector) in pending.iter().zip(loaded) {
+        if let Some(vector) = vector {
             result.sources.push(source.clone());
             result.vectors.push(vector);
         } else if failed.contains(&source.source_id) {

@@ -223,6 +223,16 @@ async fn event_cache_requires_exact_model_text_and_encoder_before_alignment(pool
         .await
         .unwrap();
     assert_eq!(cached, vec![Some(vec![1.0, 0.0]), None, None, None]);
+    let mut article = sources[0].clone();
+    article.kind = "content".into();
+    let changed = source(sources[0].id, "Changed title");
+    let mixed = [sources[0].clone(), article, changed, sources[0].clone()];
+    assert_eq!(
+        cached_news_vectors(&pool, &mixed, "test-model")
+            .await
+            .unwrap(),
+        vec![Some(vec![1.0, 0.0]), None, None, Some(vec![1.0, 0.0])]
+    );
     let seen = std::sync::Mutex::new(Vec::new());
     let planned = plan_windows_with_embeddings(&sources, "news", 4, 0.78, 32, cached, |texts| {
         *seen.lock().unwrap() = texts.clone();
@@ -254,6 +264,19 @@ async fn event_cache_requires_exact_model_text_and_encoder_before_alignment(pool
     .await;
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(planned.embedding_batches.is_empty());
+    sqlx::query("UPDATE news_lens_embeddings SET vector='[null,0]' WHERE news_item_id=$1::bigint")
+        .bind(sources[1].id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut many = vec![sources[0].clone(); 128];
+    many.extend_from_slice(&sources);
+    let cached = cached_news_vectors(&pool, &many, "test-model")
+        .await
+        .unwrap();
+    assert_eq!(cached.len(), many.len());
+    assert_eq!(cached.iter().position(Option::is_none), Some(129));
+    assert_eq!(cached[131], Some(vec![1.0, 0.0]));
 }
 
 #[test]

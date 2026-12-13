@@ -69,20 +69,22 @@ async fn cached_news_vectors(
 ) -> Result<Vec<Option<Vec<f64>>>, sqlx::Error> {
     let started = Instant::now();
     let work = async {
-        let mut connection = pool.acquire().await?;
-        let mut vectors = Vec::with_capacity(sources.len());
-        for source in sources {
-            vectors.push(if source.kind == "news" {
-                news_lens_embeddings::load(
-                    &mut connection,
-                    source.id,
-                    model,
-                    &source.embedding_text(),
-                )
-                .await?
-            } else {
-                None
-            });
+        let (positions, keys): (Vec<_>, Vec<_>) = sources
+            .iter()
+            .enumerate()
+            .filter(|(_, source)| source.kind == "news")
+            .map(|(position, source)| {
+                let hash = news_lens_embeddings::input_hash(&source.embedding_text());
+                (position, (source.id, hash))
+            })
+            .unzip();
+        let mut vectors = vec![None; sources.len()];
+        if !keys.is_empty() {
+            let mut connection = pool.acquire().await?;
+            let loaded = news_lens_embeddings::load_many(&mut connection, &keys, model).await?;
+            for (position, vector) in positions.into_iter().zip(loaded) {
+                vectors[position] = vector;
+            }
         }
         Ok::<_, sqlx::Error>(vectors)
     };
