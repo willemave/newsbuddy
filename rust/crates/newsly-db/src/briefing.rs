@@ -1007,19 +1007,22 @@ async fn mark_sources_locked(
         ), fully_read AS (
             SELECT segment.id
             FROM briefing_segments AS segment
-            CROSS JOIN LATERAL jsonb_array_elements_text(segment.source_keys) AS source(key)
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+                CASE WHEN jsonb_typeof(segment.source_keys) = 'array'
+                     THEN segment.source_keys ELSE '[]'::jsonb END
+            ) AS source(key)
             LEFT JOIN news_items AS news ON news.id = CASE
-                WHEN source.key LIKE 'news:%' THEN substring(source.key FROM 6)::bigint
+                WHEN source.key ~ '^news:[1-9][0-9]{0,9}$' THEN substring(source.key FROM 6)::bigint
             END
             LEFT JOIN read_news ON read_news.canonical_id =
                 coalesce(news.representative_news_item_id, news.id)
             LEFT JOIN content_read_status AS content_read
                 ON content_read.user_id = $1::bigint AND content_read.content_id = CASE
-                    WHEN source.key LIKE 'content:%' THEN substring(source.key FROM 9)::bigint
+                    WHEN source.key ~ '^content:[1-9][0-9]{0,9}$' THEN substring(source.key FROM 9)::bigint
                 END
             WHERE segment.user_id = $1::bigint AND segment.status IN ('active', 'degraded')
             GROUP BY segment.id
-            HAVING bool_and(CASE
+            HAVING count(source.key) > 0 AND bool_and(CASE
                 WHEN source.key LIKE 'content:%' THEN content_read.content_id IS NOT NULL
                 WHEN source.key LIKE 'news:%' THEN read_news.canonical_id IS NOT NULL
                 ELSE source.key IS NULL

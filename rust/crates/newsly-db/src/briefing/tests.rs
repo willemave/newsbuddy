@@ -70,7 +70,11 @@ async fn read_marks_cover_a_full_lens_and_retire_canonical_duplicates(pool: PgPo
                (203, 30, 101, '[]', '', '', '["news:1"]', 'active', 'test', 'test', '[]'),
                (204, 20, 100, '[]', '', '', '[]', 'active', 'test', 'test', '[]'),
                (205, 20, 100, '[]', '', '', '["news:126", "unknown:1"]', 'active', 'test', 'test', '[]'),
-               (206, 40, 100, '[]', '', '', '["content:301", "content:302", "news:126"]', 'active', 'test', 'test', '[]');
+               (206, 40, 100, '[]', '', '', '["content:301", "content:302", "news:126"]', 'active', 'test', 'test', '[]'),
+               (207, 20, 100, '[]', '', '', '{"news:126":true}', 'active', 'test', 'test', '[]'),
+               (208, 20, 100, '[]', '', '', '["news:bad"]', 'active', 'test', 'test', '[]'),
+               (209, 20, 100, '[]', '', '', '["content:99999999999999999999999"]', 'active', 'test', 'test', '[]'),
+               (210, 20, 100, '[]', '', '', '[null]', 'active', 'test', 'test', '[]');
         INSERT INTO news_item_read_status (user_id, news_item_id, read_at, created_at)
         VALUES (100, 124, now(), now());
         "#,
@@ -121,7 +125,7 @@ async fn read_marks_cover_a_full_lens_and_retire_canonical_duplicates(pool: PgPo
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(remaining, [201, 202, 203, 204, 205]);
+    assert_eq!(remaining, [201, 202, 203, 204, 205, 207, 208, 209, 210]);
     let read_ids: Vec<i32> = sqlx::query_scalar(
         "SELECT news_item_id FROM news_item_read_status WHERE user_id = 100 ORDER BY news_item_id",
     )
