@@ -47,6 +47,29 @@ async fn apply(pool: &PgPool, plan: &ProcessFinalizationPlan) -> NewsApplyOutcom
     result
 }
 
+async fn save_vectors(
+    connection: &mut sqlx::PgConnection,
+    texts: &[newsly_domain::RelationEmbeddingText],
+    owners: &[i64],
+    model: &str,
+    vectors: &[Vec<f64>],
+) {
+    let inputs = newsly_domain::RelationEmbeddingInputs {
+        texts: texts.to_vec(),
+        owners: owners.to_vec(),
+        source_ids: owners.to_vec(),
+    };
+    super::super::relation_preparation::complete_vectors(
+        connection,
+        &inputs,
+        model,
+        vec![None; texts.len()],
+        vectors,
+    )
+    .await
+    .unwrap();
+}
+
 async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
     let item = &plan.mutation.as_ref().unwrap().item_document;
     let mut tx = pool.begin().await.unwrap();
@@ -56,15 +79,7 @@ async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
     let newsly_domain::RelationEmbeddingInputs { texts, owners, .. } =
         newsly_domain::RelationComparison::new(item, &candidates).embedding_inputs();
     let vectors = vec![vec![1.0, 0.0]; texts.len()];
-    super::super::relation_preparation::save_vectors(
-        &mut tx,
-        &texts,
-        &owners,
-        "test-relation",
-        &vectors,
-    )
-    .await
-    .unwrap();
+    save_vectors(&mut tx, &texts, &owners, "test-relation", &vectors).await;
     tx.commit().await.unwrap();
 }
 
@@ -237,15 +252,14 @@ async fn relation_artifacts_reuse_exact_identities_and_cascade_with_sources(pool
     let owners = vec![document.id; texts.len()];
     let mut connection = pool.acquire().await.unwrap();
     let expected = vec![Some(vec![0.3, 0.7]); texts.len()];
-    super::super::relation_preparation::save_vectors(
+    save_vectors(
         &mut connection,
         &texts,
         &owners,
         "test-relation",
         &vec![vec![0.3, 0.7]; texts.len()],
     )
-    .await
-    .unwrap();
+    .await;
     assert_eq!(
         super::super::relation_preparation::load_vectors(
             &mut connection,
@@ -903,7 +917,7 @@ async fn reprocessing_a_member_does_not_resurrect_its_merged_root(pool: PgPool) 
 
 #[sqlx::test(migrations = false)]
 async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: PgPool) {
-    use super::super::relation_preparation::{load_vectors, save_vectors};
+    use super::super::relation_preparation::load_vectors;
     newsly_db::run_migrations(&pool).await.unwrap();
     let first = story(&pool, "one", "https://example.com/one").await;
     let second = story(&pool, "two", "https://example.com/two").await;
@@ -921,8 +935,7 @@ async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: P
             "model",
             &vectors,
         )
-        .await
-        .unwrap();
+        .await;
     }
     for damaged in ["[0,0]", "[1e200,0]", "[1e400,1]", "[null,1]"] {
         sqlx::query(
@@ -952,8 +965,7 @@ async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: P
             "model",
             &vectors,
         )
-        .await
-        .unwrap();
+        .await;
         // A late competing response must preserve the first valid repair.
         save_vectors(
             &mut conn,
@@ -962,8 +974,7 @@ async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: P
             "model",
             &vec![vec![0.5, 0.5]; texts.len()],
         )
-        .await
-        .unwrap();
+        .await;
         assert_eq!(
             load_vectors(&mut conn, &texts, &[first], "model")
                 .await

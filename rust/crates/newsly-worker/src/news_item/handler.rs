@@ -697,115 +697,90 @@ async fn prepare_relation_vectors(
     inputs: &RelationEmbeddingInputs,
     lease: &LeaseHealth,
 ) -> Result<EmbeddingVectorStore, (String, bool)> {
-    let RelationEmbeddingInputs {
-        texts,
-        owners,
-        source_ids,
-    } = inputs;
+    let texts = &inputs.texts;
     let model = services.gateway.embedding_model();
-    let mut vectors = {
+    let vectors = {
         let mut connection = services
             .pool
             .acquire()
             .await
             .map_err(|error| (error.to_string(), true))?;
-        super::relation_preparation::load_vectors(&mut connection, texts, source_ids, model)
+        super::relation_preparation::load_vectors(&mut connection, texts, &inputs.source_ids, model)
             .await
             .map_err(|error| (error.to_string(), true))?
     };
-    let missing = vectors
+    let missing: Vec<_> = texts
         .iter()
-        .enumerate()
-        .filter_map(|(index, vector)| vector.is_none().then_some(index))
-        .collect::<Vec<_>>();
-    if !missing.is_empty() {
-        tracing::info!(
-            news_item_id = snapshot.id,
-            source_type = snapshot.source_type.as_deref(),
-            missing_text_count = missing.len(),
-            model,
-            "preparing missing News relation vectors"
-        );
-        let inputs = missing
-            .iter()
-            .map(|index| texts[*index].text.clone())
-            .collect::<Vec<_>>();
-        if lease.ownership_lost() {
-            return Err(("queue lease lost during relation embeddings".into(), true));
-        }
-        let batch = services
-            .gateway
-            .embed(&inputs)
-            .await
-            .map_err(|error| (error.to_string(), error.retryable()))?;
-        // Observed costs survive invalid vectors, stale publication, cancellation and lease loss.
-        let recorder = AgentUsageRecorder::new(
-            services.pool.clone(),
-            AgentUsageAttribution {
-                operation: "news_processing.embed_relations".into(),
-                source: "queue".into(),
-                task_id: plan.task_id,
-                content_id: None,
-                session_id: None,
-                message_id: None,
-                user_id: snapshot.owner_user_id,
-            },
-        );
-        recorder
-            .record(newsly_agent_runtime::AgentModelUsageObservation {
-                run_id: uuid::Uuid::new_v4(),
-                sequence: 1,
-                feature: "news_processing".into(),
-                provider: "openrouter".into(),
-                model: batch.model,
-                endpoint: "embeddings".into(),
-                response_id: batch.provider_response_id,
-                provider_request_id: None,
-                requested_service_tier: None,
-                processing_tier: None,
-                usage_is_observed: true,
-                provider_reported_cost_usd: None,
-                usage: batch.usage,
-            })
-            .map_err(|error| (error.to_string(), true))?;
-        recorder.finish().await;
-        if batch.vectors.len() != missing.len() {
-            return Err(("relation embedding response count mismatch".into(), true));
-        }
-        let missing_texts = missing
-            .iter()
-            .map(|index| texts[*index].clone())
-            .collect::<Vec<_>>();
-        let missing_owners = missing
-            .iter()
-            .map(|index| owners[*index])
-            .collect::<Vec<_>>();
-        super::relation_preparation::vector_store(&missing_texts, batch.vectors.clone())
-            .map_err(|error| (error.to_string(), true))?;
-        {
-            let mut connection = services
-                .pool
-                .acquire()
-                .await
-                .map_err(|error| (error.to_string(), true))?;
-            super::relation_preparation::save_vectors(
-                &mut connection,
-                &missing_texts,
-                &missing_owners,
-                model,
-                &batch.vectors,
-            )
-            .await
-            .map_err(|error| (error.to_string(), true))?;
-        }
-        for (index, vector) in missing.into_iter().zip(batch.vectors) {
-            vectors[index] = Some(vector);
-        }
+        .zip(&vectors)
+        .filter(|(_, vector)| vector.is_none())
+        .map(|(text, _)| text.text.clone())
+        .collect();
+    if missing.is_empty() {
+        return super::relation_preparation::vector_store(
+            texts,
+            vectors.into_iter().flatten().collect(),
+        )
+        .map_err(|error| (error.to_string(), true));
     }
-    super::relation_preparation::vector_store(
-        texts,
-        vectors.into_iter().map(Option::unwrap).collect(),
+    tracing::info!(
+        news_item_id = snapshot.id,
+        source_type = snapshot.source_type.as_deref(),
+        missing_text_count = missing.len(),
+        model,
+        "preparing missing News relation vectors"
+    );
+    if lease.ownership_lost() {
+        return Err(("queue lease lost during relation embeddings".into(), true));
+    }
+    let batch = services
+        .gateway
+        .embed(&missing)
+        .await
+        .map_err(|error| (error.to_string(), error.retryable()))?;
+    // Observed costs survive invalid vectors, stale publication, cancellation and lease loss.
+    let recorder = AgentUsageRecorder::new(
+        services.pool.clone(),
+        AgentUsageAttribution {
+            operation: "news_processing.embed_relations".into(),
+            source: "queue".into(),
+            task_id: plan.task_id,
+            content_id: None,
+            session_id: None,
+            message_id: None,
+            user_id: snapshot.owner_user_id,
+        },
+    );
+    recorder
+        .record(newsly_agent_runtime::AgentModelUsageObservation {
+            run_id: uuid::Uuid::new_v4(),
+            sequence: 1,
+            feature: "news_processing".into(),
+            provider: "openrouter".into(),
+            model: batch.model,
+            endpoint: "embeddings".into(),
+            response_id: batch.provider_response_id,
+            provider_request_id: None,
+            requested_service_tier: None,
+            processing_tier: None,
+            usage_is_observed: true,
+            provider_reported_cost_usd: None,
+            usage: batch.usage,
+        })
+        .map_err(|error| (error.to_string(), true))?;
+    recorder.finish().await;
+    let mut connection = services
+        .pool
+        .acquire()
+        .await
+        .map_err(|error| (error.to_string(), true))?;
+    super::relation_preparation::complete_vectors(
+        &mut connection,
+        inputs,
+        model,
+        vectors,
+        &batch.vectors,
     )
+    .await
     .map_err(|error| (error.to_string(), true))
 }
 
