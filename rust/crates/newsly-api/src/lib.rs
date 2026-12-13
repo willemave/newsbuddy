@@ -209,9 +209,9 @@ pub fn build_router(state: AppState) -> Router {
                 })
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
-        .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER.clone()))
+        .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(SetRequestIdLayer::new(
-            REQUEST_ID_HEADER.clone(),
+            REQUEST_ID_HEADER,
             MakeRequestUuid,
         ))
         .layer(CatchPanicLayer::new())
