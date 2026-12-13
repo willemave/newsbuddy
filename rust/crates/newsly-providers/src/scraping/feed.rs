@@ -130,16 +130,13 @@ pub(super) fn normalize_feed_document_at(
         title: feed
             .title
             .as_ref()
-            .and_then(|title| clean(Some(title.content.clone())))
+            .and_then(|title| clean(&title.content))
             .or_else(|| target.display_name.clone()),
-        author: feed
-            .authors
-            .first()
-            .and_then(|person| clean(Some(person.name.clone()))),
+        author: feed.authors.first().and_then(|person| clean(&person.name)),
         description: feed
             .description
             .as_ref()
-            .and_then(|value| clean(Some(value.content.clone()))),
+            .and_then(|value| clean(&value.content)),
     };
     // Only podcast episode identity needs a whole-feed duplicate-page scan.
     let repeated_entry_urls = if target.scraper_type == "podcast_rss" {
@@ -188,10 +185,7 @@ fn normalize_feed_entry(
     podcast: &PodcastEntryMetadata,
     feed_urls: &BTreeSet<String>,
 ) -> Result<Option<ScrapedContentItem>, String> {
-    let title = entry
-        .title
-        .as_ref()
-        .and_then(|value| clean(Some(value.content.clone())));
+    let title = entry.title.as_ref().and_then(|value| clean(&value.content));
     if should_skip_entry(target, title.as_deref()) {
         return Ok(None);
     }
@@ -223,12 +217,13 @@ fn normalize_feed_entry(
     let body = entry
         .content
         .as_ref()
-        .and_then(|content| clean_body(content.body.clone()))
+        .and_then(|content| content.body.as_deref())
+        .and_then(clean_body)
         .or_else(|| {
             entry
                 .summary
                 .as_ref()
-                .and_then(|summary| clean_body(Some(summary.content.clone())))
+                .and_then(|summary| clean_body(&summary.content))
         });
     let platform = feed_platform(target);
     let content_type = target.content_type();
@@ -239,18 +234,16 @@ fn normalize_feed_entry(
         .or_else(|| domain_of(&target.feed_url))
         .map(|value| value.chars().take(100).collect::<String>());
     let feed_name = if target.scraper_type == "podcast_rss" {
-        source.clone()
+        &source
     } else {
-        feed.title.clone()
+        &feed.title
     };
     let tags = entry
         .categories
         .iter()
-        .map(|category| category.term.clone())
+        .map(|category| &category.term)
         .collect::<Vec<_>>();
-    let word_count = body
-        .as_deref()
-        .map_or(0, |value| value.split_whitespace().count());
+    let word_count = body.map_or(0, |value| value.split_whitespace().count());
     let metadata = json!({
         "platform": platform,
         "source": source,
@@ -262,7 +255,7 @@ fn normalize_feed_entry(
         "feed_description": feed.description,
         "author": author,
         "publication_date": published_at.map(|value| value.to_rfc3339()),
-        "rss_content": body.clone(),
+        "rss_content": body,
         "description": body,
         "word_count": word_count,
         "tags": tags,
@@ -355,23 +348,22 @@ fn should_skip_entry(target: &FeedScrapeTarget, title: Option<&str>) -> bool {
     target.scraper_type == "substack" && title.is_some_and(is_substack_audio_title)
 }
 
-fn clean_body(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+fn clean_body(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then_some(trimmed)
 }
 
 fn entry_author(entry: &feed_rs::model::Entry, feed: &FeedMetadata) -> Option<String> {
     entry
         .authors
         .first()
-        .and_then(|person| clean(Some(person.name.clone())))
+        .and_then(|person| clean(&person.name))
         .or_else(|| {
             entry
                 .media
                 .iter()
                 .flat_map(|media| media.credits.iter())
-                .find_map(|credit| clean(Some(credit.entity.clone())))
+                .find_map(|credit| clean(&credit.entity))
         })
         .or_else(|| feed.author.clone())
 }
