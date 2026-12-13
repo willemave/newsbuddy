@@ -196,11 +196,12 @@ pub(crate) async fn create_deck(
                             .map_err(|error| queue_error(error, &request_id))?;
                     }
                     SubmissionTaskResolution::EnqueueAnalyze => {
-                        let mut analyze =
-                            content_task_request(TaskType::AnalyzeUrl, applied.content_id);
-                        analyze.dedupe = Some(true);
-                        analyze.access_user_id = Some(current_user.id);
-                        requests.push(analyze);
+                        requests.push(EnqueueRequest::analyze_submission(
+                            applied.content_id,
+                            current_user.id,
+                            None,
+                            false,
+                        ));
                     }
                 }
                 if applied.enqueue_generated_image {

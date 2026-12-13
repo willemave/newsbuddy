@@ -1,11 +1,9 @@
 use newsly_db::{
-    AppliedContentSubmission, ContentSubmissionInput, ContentSubmissionRepositoryError,
-    ScraperConfigRepositoryError, SubmissionTaskResolution, apply_content_submission,
-    apply_validated_feed_subscription,
+    ContentSubmissionInput, ContentSubmissionRepositoryError, ScraperConfigRepositoryError,
+    SubmissionTaskResolution, apply_content_submission, apply_validated_feed_subscription,
 };
-use newsly_domain::sha256_hex;
 use newsly_queue::{EnqueueRequest, QueueError, QueueKernel, TaskType};
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use sqlx::{Postgres, Transaction};
 use thiserror::Error;
 
@@ -119,7 +117,7 @@ pub(super) async fn submit_content_action_with_channel(
 
     let mut requests = Vec::new();
     if applied.enqueue_dig_deeper {
-        requests.push(dig_deeper_request(
+        requests.push(EnqueueRequest::dig_deeper(
             applied.content_id,
             user_id,
             input.chat_initial_message.as_deref(),
@@ -127,10 +125,11 @@ pub(super) async fn submit_content_action_with_channel(
     }
     let analyze_index = if applied.task_resolution == SubmissionTaskResolution::EnqueueAnalyze {
         let index = requests.len();
-        requests.push(analyze_request(
-            &applied,
-            input.instruction.as_deref(),
+        requests.push(EnqueueRequest::analyze_submission(
+            applied.content_id,
             user_id,
+            input.instruction.as_deref(),
+            false,
         ));
         Some(index)
     } else {
@@ -215,44 +214,6 @@ pub(crate) async fn apply_validated_feed_action(
         feed_format: feed_format.to_owned(),
         backfill_task_id,
     })
-}
-
-fn analyze_request(
-    applied: &AppliedContentSubmission,
-    instruction: Option<&str>,
-    user_id: i64,
-) -> EnqueueRequest {
-    let mut payload = Map::from_iter([("content_id".to_owned(), Value::from(applied.content_id))]);
-    if let Some(instruction) = instruction {
-        payload.insert("instruction".to_owned(), Value::from(instruction));
-    }
-    let mut request = EnqueueRequest::new(TaskType::AnalyzeUrl);
-    request.content_id = Some(applied.content_id);
-    request.payload = Some(payload);
-    request.dedupe = Some(true);
-    request.access_user_id = Some(user_id);
-    request
-}
-
-fn dig_deeper_request(
-    content_id: i64,
-    user_id: i64,
-    initial_message: Option<&str>,
-) -> EnqueueRequest {
-    let mut payload = Map::from_iter([("user_id".to_owned(), Value::from(user_id))]);
-    if let Some(message) = initial_message {
-        payload.insert("initial_message".to_owned(), Value::from(message));
-    }
-    let digest = sha256_hex(initial_message.unwrap_or_default().as_bytes());
-    let mut request = EnqueueRequest::new(TaskType::DigDeeper);
-    request.content_id = Some(content_id);
-    request.payload = Some(payload);
-    request.dedupe_key = Some(format!(
-        "dig_deeper|user:{user_id}|content:{content_id}|message:{}",
-        &digest[..16]
-    ));
-    request.owner_user_id = Some(user_id);
-    request
 }
 
 #[derive(Debug, Error)]
