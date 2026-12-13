@@ -1,7 +1,7 @@
 //! Vectors for the exact text consumed by personalized news lens assignment.
 use crate::BriefingRefreshSource;
 use crate::briefing_refresh::SourceNewsRow;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Row};
 
 pub const ENCODER_VERSION: i32 = 1;
 
@@ -48,7 +48,7 @@ pub async fn load_many(
             batch.iter().map(|(id, hash)| (*id, hash.as_str())).unzip();
         // The table CHECK enforces the vector length. Rechecking here can detoast
         // every vector for the model before the join discards unrelated inputs.
-        let rows = sqlx::query_scalar::<_, Option<String>>(
+        let rows = sqlx::query(
             r"
             SELECT emb.vector::text
             FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY AS wanted(id, input_hash, position)
@@ -64,12 +64,12 @@ pub async fn load_many(
         .bind(&hashes)
         .bind(model)
         .bind(ENCODER_VERSION)
+        .try_map(|row: sqlx::postgres::PgRow| {
+            Ok(row.try_get::<Option<&str>, _>(0)?.and_then(decode_vector))
+        })
         .fetch_all(&mut *connection)
         .await?;
-        vectors.extend(
-            rows.iter()
-                .map(|row| row.as_deref().and_then(decode_vector)),
-        );
+        vectors.extend(rows);
     }
     Ok(vectors)
 }
