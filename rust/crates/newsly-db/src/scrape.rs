@@ -351,7 +351,8 @@ pub async fn persist_scraped_news(
                 )::json,
                 status = CASE WHEN status = 'ready' AND $18 <> 'ready' THEN status ELSE $18 END,
                 published_at = COALESCE($19, published_at),
-                updated_at = timezone('UTC', now())
+                -- A poll may have started before the last embedding check.
+                updated_at = timezone('UTC', clock_timestamp())
             WHERE id = $1::bigint
             "#,
         )
