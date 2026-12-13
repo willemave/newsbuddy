@@ -224,7 +224,9 @@ files tracked by the previous local manifest. It verifies SHA-256 before
 publication, repairs missing or corrupt files, writes files atomically, rejects
 paths outside the root and writes through symlinks, and refuses to prune every
 tracked file from an empty remote manifest unless `--allow-prune-all` is set.
-The canonical local manifest is `.newsbuddy-manifest.json`.
+Before downloading, it checks both inventories for canonical lowercase ASCII paths,
+duplicate remote entries, file/directory conflicts, symlinks and nonregular targets.
+The local manifest `.newsbuddy-manifest.json` is reserved for sync metadata.
 
 ## Development
 

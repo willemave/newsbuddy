@@ -32,6 +32,10 @@ pub(crate) enum LibrarySyncError<E> {
     PruneAllRefused,
     #[error("library path escapes the sync root")]
     EscapingPath,
+    #[error("invalid library document path: {0}")]
+    InvalidPath(String),
+    #[error("duplicate library document path: {0}")]
+    DuplicatePath(String),
     #[error("refusing to write through symlink in library path: {0}")]
     Symlink(PathBuf),
     #[error("downloaded checksum mismatch for {0}")]
@@ -78,22 +82,49 @@ where
     set_directory_mode(root)?;
 
     let canonical_manifest_path = root.join(LIBRARY_MANIFEST_FILENAME);
+    reject_library_symlinks(root, &canonical_manifest_path)?;
     let local = load_local_manifest(&canonical_manifest_path)?;
     if remote.documents.is_empty() && !local.files.is_empty() && !allow_prune_all {
         return Err(LibrarySyncError::PruneAllRefused);
     }
 
+    // Validate the complete inventory before fetching or changing documents. Canonical paths
+    // also prevent two manifest keys from naming the same file during download and prune.
+    let mut desired = BTreeMap::new();
+    for document in &remote.documents {
+        let target = safe_library_path(root, &document.relative_path)?;
+        reject_library_symlinks(root, &target)?;
+        if desired
+            .insert(
+                document.relative_path.clone(),
+                document.checksum_sha256.clone(),
+            )
+            .is_some()
+        {
+            return Err(LibrarySyncError::DuplicatePath(
+                document.relative_path.clone(),
+            ));
+        }
+    }
+    for path in desired.keys().chain(local.files.keys()) {
+        for (end, _) in path.match_indices('/') {
+            let parent = &path[..end];
+            if desired.contains_key(parent) || local.files.contains_key(parent) {
+                return Err(LibrarySyncError::InvalidPath(parent.to_owned()));
+            }
+        }
+    }
+    for relative_path in local.files.keys() {
+        let target = safe_library_path(root, relative_path)?;
+        reject_library_symlinks(root, &target)?;
+    }
+
     let mut downloaded = 0;
     let mut unchanged = 0;
     let mut repaired = 0;
-    let mut desired = BTreeMap::new();
-
     for document in &remote.documents {
-        desired.insert(
-            document.relative_path.clone(),
-            document.checksum_sha256.clone(),
-        );
         let target = safe_library_path(root, &document.relative_path)?;
+        reject_library_symlinks(root, &target)?;
         if local.files.get(&document.relative_path) == Some(&document.checksum_sha256) {
             if matches!(
                 checksum_file(&target),
@@ -185,6 +216,21 @@ fn safe_library_path<E>(root: &Path, relative_path: &str) -> Result<PathBuf, Lib
     {
         return Err(LibrarySyncError::EscapingPath);
     }
+    // The producer uses lowercase ASCII slugs. Preserve that canonical spelling so case-folding,
+    // Unicode normalization and dot/separator aliases cannot collide with documents or metadata.
+    if relative_path.is_empty()
+        || relative_path.split('/').any(|part| {
+            part.is_empty()
+                || part.starts_with('.')
+                || !part.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'.' | b'_' | b'-' | b'+')
+                })
+        })
+    {
+        return Err(LibrarySyncError::InvalidPath(relative_path.to_owned()));
+    }
     Ok(root.join(relative))
 }
 
@@ -201,6 +247,9 @@ fn reject_library_symlinks<E>(root: &Path, target: &Path) -> Result<(), LibraryS
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(LibrarySyncError::Symlink(current));
+            }
+            Ok(metadata) if current == target && !metadata.is_file() => {
+                return Err(LibrarySyncError::InvalidPath(target.display().to_string()));
             }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -335,7 +384,7 @@ mod tests {
     #[tokio::test]
     async fn downloads_then_leaves_a_verified_file_unchanged() {
         let directory = tempdir().unwrap();
-        let path = "article/example.md";
+        let path = "article/example-source/title__2026-10-03__summary__c42.md";
         let text = "# Example\n";
         let remote = remote_manifest(Some(path), text);
         let first = sync_library(directory.path(), &remote, false, |requested| async move {
@@ -435,6 +484,215 @@ mod tests {
         .unwrap_err();
         assert!(matches!(error, LibrarySyncError::ChecksumMismatch(value) if value == path));
         assert!(!directory.path().join(path).exists());
+    }
+
+    #[tokio::test]
+    async fn rejects_reserved_manifest_paths_before_fetching() {
+        for path in [
+            LIBRARY_MANIFEST_FILENAME,
+            "./.newsbuddy-manifest.json",
+            ".NEWSBUDDY-MANIFEST.JSON",
+            ".newsbuddy-manifest.json/nested.md",
+        ] {
+            let directory = tempdir().unwrap();
+            let remote = remote_manifest(Some(path), "bad");
+            let mut fetched = false;
+            let result = sync_library(directory.path(), &remote, false, |requested| {
+                fetched = true;
+                async move { Ok::<_, Infallible>(file_payload(&requested, "bad")) }
+            })
+            .await;
+            assert!(result.is_err(), "reserved path {path} was accepted");
+            assert!(!fetched, "reserved path {path} was fetched");
+            assert!(!directory.path().join(LIBRARY_MANIFEST_FILENAME).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn validates_all_remote_paths_before_changing_documents() {
+        let directory = tempdir().unwrap();
+        let stale = "article/stale.md";
+        sync_library(
+            directory.path(),
+            &remote_manifest(Some(stale), "stale"),
+            false,
+            |requested| async move { Ok::<_, Infallible>(file_payload(&requested, "stale")) },
+        )
+        .await
+        .unwrap();
+        let manifest_before = fs::read(directory.path().join(LIBRARY_MANIFEST_FILENAME)).unwrap();
+        let mut remote = remote_manifest(Some("article/valid.md"), "valid");
+        remote
+            .documents
+            .extend(remote_manifest(Some("../escape.md"), "bad").documents);
+        let mut fetched = false;
+        let result = sync_library(directory.path(), &remote, false, |requested| {
+            fetched = true;
+            async move { Ok::<_, Infallible>(file_payload(&requested, "valid")) }
+        })
+        .await;
+        assert!(matches!(result, Err(LibrarySyncError::EscapingPath)));
+        assert!(
+            !fetched,
+            "invalid manifest must be rejected before fetching"
+        );
+        assert!(!directory.path().join("article/valid.md").exists());
+        assert_eq!(
+            fs::read_to_string(directory.path().join(stale)).unwrap(),
+            "stale"
+        );
+        assert_eq!(
+            fs::read(directory.path().join(LIBRARY_MANIFEST_FILENAME)).unwrap(),
+            manifest_before
+        );
+    }
+
+    #[test]
+    fn library_paths_require_canonical_unambiguous_spelling() {
+        for path in [
+            "",
+            ".",
+            "./",
+            "a//b.md",
+            "./a.md",
+            "a/./b.md",
+            "a/b.md/",
+            "a\\b.md",
+            "A/b.md",
+            "a/.hidden.md",
+            "é/x.md",
+        ] {
+            assert!(
+                safe_library_path::<Infallible>(Path::new("library"), path).is_err(),
+                "accepted {path:?}"
+            );
+        }
+        for canonical in [
+            "article/example-source/title__2026-10-03__summary__c42.md",
+            "article/example-source/title__+10000-01-01__summary__c42.md",
+        ] {
+            assert_eq!(
+                safe_library_path::<Infallible>(Path::new("library"), canonical).unwrap(),
+                Path::new("library").join(canonical)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_directories_at_document_and_manifest_paths() {
+        for path in ["example.md", LIBRARY_MANIFEST_FILENAME] {
+            let directory = tempdir().unwrap();
+            fs::create_dir(directory.path().join(path)).unwrap();
+            let result = sync_library(
+                directory.path(),
+                &remote_manifest(Some("example.md"), "text"),
+                false,
+                |_| std::future::ready(Err("unexpected fetch")),
+            )
+            .await;
+            assert!(matches!(result, Err(LibrarySyncError::InvalidPath(_))));
+            assert!(directory.path().join(path).is_dir());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_remote_document_cannot_also_be_a_directory() {
+        let directory = tempdir().unwrap();
+        let mut remote = remote_manifest(Some("article/story.md"), "text");
+        remote
+            .documents
+            .extend(remote_manifest(Some("article/story.md/page.md"), "text").documents);
+        let mut fetched = false;
+        let result = sync_library(directory.path(), &remote, false, |requested| {
+            fetched = true;
+            async move { Ok::<_, Infallible>(file_payload(&requested, "text")) }
+        })
+        .await;
+        assert!(result.is_err());
+        assert!(!fetched);
+    }
+
+    #[tokio::test]
+    async fn rejects_duplicate_remote_paths_before_fetching() {
+        let directory = tempdir().unwrap();
+        let mut remote = remote_manifest(Some("article/example.md"), "text");
+        remote.documents.push(remote.documents[0].clone());
+        let result = sync_library(directory.path(), &remote, false, |_| {
+            std::future::ready(Err("unexpected fetch"))
+        })
+        .await;
+        assert!(matches!(result, Err(LibrarySyncError::DuplicatePath(_))));
+    }
+
+    #[tokio::test]
+    async fn rejects_local_aliases_before_download_or_prune() {
+        let directory = tempdir().unwrap();
+        fs::create_dir(directory.path().join("article")).unwrap();
+        fs::write(directory.path().join("article/example.md"), "old").unwrap();
+        let manifest = br#"{"files":{"./article/example.md":"old"}}"#;
+        fs::write(directory.path().join(LIBRARY_MANIFEST_FILENAME), manifest).unwrap();
+        let remote = remote_manifest(Some("article/example.md"), "new");
+        let result = sync_library(directory.path(), &remote, false, |_| {
+            std::future::ready(Err("unexpected fetch"))
+        })
+        .await;
+        assert!(matches!(result, Err(LibrarySyncError::InvalidPath(_))));
+        assert_eq!(
+            fs::read_to_string(directory.path().join("article/example.md")).unwrap(),
+            "old"
+        );
+        assert_eq!(
+            fs::read(directory.path().join(LIBRARY_MANIFEST_FILENAME)).unwrap(),
+            manifest
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn refuses_a_symlinked_local_manifest() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        fs::write(outside.path().join("manifest.json"), "{\"files\":{}}").unwrap();
+        symlink(
+            outside.path().join("manifest.json"),
+            directory.path().join(LIBRARY_MANIFEST_FILENAME),
+        )
+        .unwrap();
+        let result = sync_library(
+            directory.path(),
+            &remote_manifest(None, ""),
+            false,
+            |_| async { Ok::<_, Infallible>(file_payload("unused", "")) },
+        )
+        .await;
+        assert!(matches!(result, Err(LibrarySyncError::Symlink(_))));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rejects_a_tracked_symlink_even_when_its_target_checksum_matches() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let path = "example.md";
+        let text = "matching text";
+        let remote = remote_manifest(Some(path), text);
+        sync_library(directory.path(), &remote, false, |requested| async move {
+            Ok::<_, Infallible>(file_payload(&requested, text))
+        })
+        .await
+        .unwrap();
+        fs::remove_file(directory.path().join(path)).unwrap();
+        fs::write(outside.path().join(path), text).unwrap();
+        symlink(outside.path().join(path), directory.path().join(path)).unwrap();
+        let result = sync_library(directory.path(), &remote, false, |requested| async move {
+            Ok::<_, Infallible>(file_payload(&requested, text))
+        })
+        .await;
+        assert!(matches!(result, Err(LibrarySyncError::Symlink(_))));
     }
 
     #[cfg(unix)]
