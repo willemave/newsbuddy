@@ -556,8 +556,10 @@ fn resolve_feed_audio(
         .map_err(|error| MediaGatewayError::Feed(error.to_string()))?;
     let feed = feed_rs::parser::parse(normalized.as_slice())
         .map_err(|error| MediaGatewayError::Feed(error.to_string()))?;
-    let target_normalized = normalized_title(target_title);
     let target_tokens = title_tokens(target_title);
+    if target_tokens.is_empty() {
+        return Ok(None);
+    }
     let target_token_set = target_tokens.iter().collect::<BTreeSet<_>>();
     let mut best_url = None;
     let mut best_score = 0_usize;
@@ -568,10 +570,10 @@ fn resolve_feed_audio(
         let Some(audio_url) = entry_audio_url(&entry) else {
             continue;
         };
-        if normalized_title(entry_title) == target_normalized {
+        let tokens = title_tokens(entry_title);
+        if tokens == target_tokens {
             return Ok(Some(audio_url));
         }
-        let tokens = title_tokens(entry_title);
         let entry_token_set = tokens.iter().collect::<BTreeSet<_>>();
         let score = entry_token_set.intersection(&target_token_set).count();
         if score > best_score {
@@ -579,11 +581,7 @@ fn resolve_feed_audio(
             best_url = Some(audio_url);
         }
     }
-    let minimum_score = if target_tokens.is_empty() {
-        0
-    } else {
-        3.max(target_tokens.len() / 2)
-    };
+    let minimum_score = 3.max(target_tokens.len() / 2);
     Ok((best_score >= minimum_score).then_some(best_url).flatten())
 }
 
@@ -608,16 +606,12 @@ fn apple_show_id(url: &Url) -> Option<String> {
 
 fn title_tokens(value: &str) -> Vec<String> {
     value
-        .split(|character: char| !character.is_ascii_alphanumeric())
+        .split(|character: char| !character.is_alphanumeric())
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(str::to_ascii_lowercase)
+        .map(str::to_lowercase)
         .filter(|value| !STOPWORDS.contains(&value.as_str()))
         .collect()
-}
-
-fn normalized_title(value: &str) -> String {
-    title_tokens(value).join(" ")
 }
 
 fn clean(value: Option<&str>) -> Option<String> {
