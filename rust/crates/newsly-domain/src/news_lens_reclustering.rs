@@ -162,7 +162,7 @@ struct Story {
 struct Fit {
     centers: Vec<Vec<f64>>,
     labels: Vec<Option<usize>>,
-    similarities: Vec<Option<f64>>,
+    similarities: Vec<f64>,
     margins: Vec<f64>,
 }
 
@@ -326,12 +326,6 @@ pub fn plan_news_lens_reclustering(
         .map(|&index| stories[index].id.clone())
         .collect::<Vec<_>>();
     let lineage = build_lineage(&clusters, &existing, &identity);
-    let similarities = fit
-        .similarities
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<Vec<_>>();
     let clustered_story_count = clusters
         .iter()
         .map(|cluster| cluster.story_ids.len())
@@ -358,8 +352,8 @@ pub fn plan_news_lens_reclustering(
             clustered_story_count,
             mixed_story_count: mixed.len(),
             cluster_count: supported.len(),
-            mean_cosine_to_center: mean(&similarities),
-            p10_cosine_to_center: p10(&similarities),
+            mean_cosine_to_center: mean(&fit.similarities),
+            p10_cosine_to_center: p10(&fit.similarities),
             mean_top1_top2_margin: mean(&fit.margins),
             weak_fraction: ratio(weak_story_count, stories.len()),
             mixed_fraction: ratio(mixed.len(), stories.len()),
@@ -426,14 +420,15 @@ fn fit_spherical(
     config: &NewsLensReclusteringConfig,
 ) -> Fit {
     if !centers.is_empty() {
-        let warm_labels = score_labels(stories, &centers, config.weak_similarity).0;
-        let mut warm_events = vec![HashSet::new(); centers.len()];
-        for (story, label) in stories.iter().zip(warm_labels) {
+        let warm = score_labels(stories, centers, config.weak_similarity);
+        let mut warm_events = vec![HashSet::new(); warm.centers.len()];
+        for (story, label) in stories.iter().zip(warm.labels) {
             if let Some(label) = label {
                 warm_events[label].insert(story.event_id.as_str());
             }
         }
-        centers = centers
+        centers = warm
+            .centers
             .into_iter()
             .zip(warm_events)
             .filter_map(|(center, events)| {
@@ -442,100 +437,103 @@ fn fit_spherical(
             .collect();
     }
     fill_farthest(stories, &mut centers, target);
-    let mut labels = vec![None; stories.len()];
+    let mut fit = score_labels(stories, centers, config.weak_similarity);
     for _ in 0..config.max_iterations {
-        let assigned = score_labels(stories, &centers, config.weak_similarity).0;
-        let mut sums = vec![vec![0.0; stories[0].vector.len()]; centers.len()];
-        let mut included_events = vec![HashSet::new(); centers.len()];
-        for (story, label) in stories.iter().zip(&assigned) {
+        let mut sums = vec![vec![0.0; stories[0].vector.len()]; fit.centers.len()];
+        let mut included_events = vec![HashSet::new(); fit.centers.len()];
+        for (story, label) in stories.iter().zip(&fit.labels) {
             if let Some(label) = label
                 && included_events[*label].insert(story.event_id.as_str())
             {
                 add(&mut sums[*label], &story.vector);
             }
         }
-        for (center, sum) in centers.iter_mut().zip(sums) {
+        for (center, sum) in fit.centers.iter_mut().zip(sums) {
             let length = norm(&sum);
             if length > f64::EPSILON {
                 *center = normalized(sum, length);
             }
         }
-        if assigned == labels {
+        let previous = fit.labels;
+        fit = score_labels(stories, fit.centers, config.weak_similarity);
+        if fit.labels == previous {
             break;
         }
-        labels = assigned;
     }
-    let (labels, similarities, margins) = score_labels(stories, &centers, config.weak_similarity);
-    Fit {
-        centers,
-        labels,
-        similarities,
-        margins,
-    }
+    fit
 }
 
 fn fill_farthest(stories: &[Story], centers: &mut Vec<Vec<f64>>, target: usize) {
     if centers.is_empty() {
         centers.push(stories[0].vector.clone());
     }
+    if centers.len() >= target {
+        return;
+    }
+
+    // Centers only grow during seeding. Each story/center pair needs one dot product.
+    let mut nearest = vec![-1.0_f64; stories.len()];
+    let mut scored = 0;
     while centers.len() < target {
-        let next = stories
+        for (story, best) in stories.iter().zip(&mut nearest) {
+            for center in &centers[scored..] {
+                *best = best.max(dot(&story.vector, center));
+            }
+        }
+        scored = centers.len();
+        let (next, similarity) = stories
             .iter()
-            .map(|story| {
-                let nearest = centers
-                    .iter()
-                    .map(|center| dot(&story.vector, center))
-                    .fold(-1.0, f64::max);
-                (story, nearest)
-            })
+            .zip(&nearest)
             .min_by(|left, right| {
                 left.1
-                    .total_cmp(&right.1)
+                    .total_cmp(right.1)
                     .then_with(|| right.0.id.cmp(&left.0.id))
             })
-            .expect("nonempty story set")
-            .0;
-        if centers
-            .iter()
-            .any(|center| dot(center, &next.vector) > 0.999_999)
-        {
+            .expect("nonempty story set");
+        if *similarity > 0.999_999 {
             break;
         }
         centers.push(next.vector.clone());
     }
 }
 
-fn score_labels(
-    stories: &[Story],
-    centers: &[Vec<f64>],
-    weak: f64,
-) -> (Vec<Option<usize>>, Vec<Option<f64>>, Vec<f64>) {
+fn score_labels(stories: &[Story], centers: Vec<Vec<f64>>, weak: f64) -> Fit {
     let mut labels = Vec::with_capacity(stories.len());
     let mut similarities = Vec::with_capacity(stories.len());
     let mut margins = Vec::with_capacity(stories.len());
     for story in stories {
-        let mut scores = centers
-            .iter()
-            .enumerate()
-            .map(|(index, center)| (index, dot(&story.vector, center)))
-            .collect::<Vec<_>>();
-        scores.sort_by(|left, right| {
-            right
-                .1
-                .total_cmp(&left.1)
-                .then_with(|| left.0.cmp(&right.0))
-        });
-        let best = scores[0];
-        margins.push(best.1 - scores.get(1).map_or(0.0, |value| value.1));
-        if best.1 >= weak {
-            labels.push(Some(best.0));
-            similarities.push(Some(best.1));
+        let mut label = 0;
+        let mut best = dot(&story.vector, &centers[0]);
+        let mut second = if centers.len() == 1 {
+            0.0
+        } else {
+            f64::NEG_INFINITY
+        };
+        for (index, center) in centers.iter().enumerate().skip(1) {
+            let score = dot(&story.vector, center);
+            // Strict improvement keeps the first center on a tie.
+            if score.total_cmp(&best).is_gt() {
+                second = best;
+                best = score;
+                label = index;
+            } else if score.total_cmp(&second).is_gt() {
+                second = score;
+            }
+        }
+        margins.push(best - second);
+        if best >= weak {
+            labels.push(Some(label));
+            similarities.push(best);
         } else {
             labels.push(None);
-            similarities.push(None);
         }
     }
-    (labels, similarities, margins)
+    Fit {
+        centers,
+        labels,
+        similarities,
+        margins,
+    }
 }
 
 fn optimal_identity_matches(
@@ -696,58 +694,64 @@ fn build_lineage(
     result
 }
 
+struct Representative {
+    index: usize,
+    centrality: f64,
+    recency: f64,
+    diversity: f64,
+}
+
+impl Representative {
+    fn score(&self) -> f64 {
+        self.centrality * 0.55 + self.diversity * 0.30 + self.recency * 0.15
+    }
+}
+
 fn diverse_representatives(
     stories: &[Story],
     members: &[usize],
     center: &[f64],
     count: usize,
 ) -> Vec<String> {
-    let mut remaining = members.to_vec();
-    let mut selected = Vec::<usize>::new();
-    let mut selected_events = HashSet::new();
-    let mut scores = members
+    let mut remaining = members
         .iter()
         .enumerate()
-        .map(|(position, &index)| {
-            let central = dot(&stories[index].vector, center);
-            let recency = ratio(position, members.len()).min(1.0);
-            (index, (central, recency, 1.0_f64))
+        .map(|(position, &index)| Representative {
+            index,
+            centrality: dot(&stories[index].vector, center),
+            recency: ratio(position, members.len()),
+            diversity: 1.0,
         })
-        .collect::<HashMap<_, _>>();
+        .collect::<Vec<_>>();
+    let mut selected = Vec::with_capacity(count.min(members.len()));
+    let mut selected_events = HashSet::new();
     while selected.len() < count.min(members.len()) {
-        let has_new_event = remaining
+        let is_new = |candidate: &Representative| {
+            !selected_events.contains(stories[candidate.index].event_id.as_str())
+        };
+        let has_new_event = remaining.iter().any(is_new);
+        let (position, _) = remaining
             .iter()
-            .any(|&index| !selected_events.contains(stories[index].event_id.as_str()));
-        let next = remaining
-            .iter()
-            .copied()
-            .filter(|&index| {
-                !has_new_event || !selected_events.contains(stories[index].event_id.as_str())
-            })
-            .max_by(|left, right| {
-                let score = |index: usize| {
-                    let (central, recency, diversity) = scores[&index];
-                    central * 0.55 + diversity * 0.30 + recency * 0.15
-                };
-                score(*left)
-                    .total_cmp(&score(*right))
-                    .then_with(|| stories[*right].id.cmp(&stories[*left].id))
+            .enumerate()
+            .filter(|(_, candidate)| !has_new_event || is_new(candidate))
+            .max_by(|(_, left), (_, right)| {
+                left.score()
+                    .total_cmp(&right.score())
+                    .then_with(|| stories[right.index].id.cmp(&stories[left.index].id))
             })
             .expect("remaining representative exists");
-        selected.push(next);
-        selected_events.insert(stories[next].event_id.as_str());
-        remaining.retain(|&index| index != next);
-        for &index in &remaining {
-            let distance = 1.0 - dot(&stories[index].vector, &stories[next].vector);
-            scores
-                .entry(index)
-                .and_modify(|(_, _, diversity)| *diversity = diversity.min(distance));
+        let next = &stories[remaining.swap_remove(position).index];
+        selected.push(next.id.clone());
+        if selected.len() == count {
+            break;
+        }
+        selected_events.insert(next.event_id.as_str());
+        for candidate in &mut remaining {
+            let distance = 1.0 - dot(&stories[candidate.index].vector, &next.vector);
+            candidate.diversity = candidate.diversity.min(distance);
         }
     }
     selected
-        .into_iter()
-        .map(|index| stories[index].id.clone())
-        .collect()
 }
 
 fn empty_plan(

@@ -213,3 +213,50 @@ fn overflowing_norm_cannot_turn_a_story_into_a_zero_vector() {
         Err(NewsLensReclusteringError::InvalidVector { kind: "story", .. })
     ));
 }
+
+#[test]
+fn farthest_ties_use_the_larger_id_and_keep_the_true_second_score() {
+    let mut input = NewsLensReclusteringInput {
+        now: 5,
+        stories: vec![
+            story("first", "one", 1, 1.0, 0.0),
+            story("a", "two", 2, 0.0, 1.0),
+            story("z", "three", 3, 0.0, -1.0),
+        ],
+        existing_clusters: vec![],
+        config: NewsLensReclusteringConfig {
+            minimum_distinct_events: 1,
+            max_semantic_clusters: 2,
+            ..Default::default()
+        },
+    };
+    let plan = plan_news_lens_reclustering(&input).unwrap();
+    assert_eq!(plan.mixed_story_ids, ["a"]);
+    assert_eq!(plan.clusters[1].story_ids, ["z"]);
+    // The weak story scores zero and negative one, so its margin is also one.
+    assert!((plan.diagnostics.mean_top1_top2_margin - 1.0).abs() < 1e-12);
+    input.config.max_semantic_clusters = 1;
+    let one = plan_news_lens_reclustering(&input).unwrap();
+    assert!((one.diagnostics.mean_top1_top2_margin - 1.0 / 3.0).abs() < 1e-12);
+}
+
+#[test]
+fn an_equidistant_story_joins_the_first_center() {
+    let input = NewsLensReclusteringInput {
+        now: 4,
+        stories: vec![
+            story("x", "horizontal", 1, 1.0, 0.0),
+            story("y", "vertical", 2, 0.0, 1.0),
+            story("middle", "diagonal", 3, 1.0, 1.0),
+        ],
+        existing_clusters: vec![],
+        config: NewsLensReclusteringConfig {
+            minimum_distinct_events: 1,
+            max_semantic_clusters: 2,
+            ..Default::default()
+        },
+    };
+    let plan = plan_news_lens_reclustering(&input).unwrap();
+    assert_eq!(plan.clusters[0].story_ids, ["x", "middle"]);
+    assert_eq!(plan.clusters[1].story_ids, ["y"]);
+}
