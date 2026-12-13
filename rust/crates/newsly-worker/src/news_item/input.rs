@@ -9,7 +9,7 @@ use url::{Url, form_urlencoded};
 
 use crate::content::normalize_external_url as normalize_http_url;
 
-use super::model::{NewsSnapshot, RelationCandidate, RelevantLinkInput};
+use super::model::{NewsSnapshot, RelevantLinkInput};
 
 const MAX_NEWS_ARTICLE_BODY_CHARS: usize = 48_000;
 const BODY_TRUNCATION_MARKER: &str = "\n\n[... middle of article body omitted ...]\n\n";
@@ -259,12 +259,12 @@ pub(super) fn relation_search_query(title: Option<&str>) -> Option<String> {
 
 pub(super) fn prefilter_relation_candidates(
     item: &newsly_domain::NewsRelationDocument,
-    candidates: Vec<RelationCandidate>,
-) -> Vec<RelationCandidate> {
+    candidates: Vec<newsly_domain::NewsRelationDocument>,
+) -> Vec<newsly_domain::NewsRelationDocument> {
     if let Some(exact) = item.exact_relation_key.as_ref() {
         let exact_candidates = candidates
             .iter()
-            .filter(|candidate| candidate.document.exact_relation_key.as_ref() == Some(exact))
+            .filter(|candidate| candidate.exact_relation_key.as_ref() == Some(exact))
             .cloned()
             .collect::<Vec<_>>();
         if !exact_candidates.is_empty() {
@@ -282,24 +282,21 @@ pub(super) fn prefilter_relation_candidates(
         .enumerate()
         .filter_map(|(index, candidate)| {
             let tokens = candidate
-                .document
                 .related_titles
                 .iter()
-                .chain(candidate.document.primary_title.iter())
+                .chain(candidate.primary_title.iter())
                 .flat_map(|title| match_tokens(title))
                 .collect::<HashSet<_>>();
             let overlap = item_tokens.intersection(&tokens).count();
             (overlap > 0).then(|| {
                 let domain_match = item_domain.as_ref().is_some_and(|domain| {
                     candidate
-                        .document
                         .article_domain
                         .as_deref()
                         .is_some_and(|value| value.eq_ignore_ascii_case(domain))
                 });
                 let source_match = item_source.as_ref().is_some_and(|source| {
                     candidate
-                        .document
                         .source_label
                         .as_deref()
                         .is_some_and(|value| value.eq_ignore_ascii_case(source))

@@ -24,7 +24,6 @@ use super::input::{
 use super::model::{
     BodyPointer, BodySource, EnrichmentFinalizationPlan, EnrichmentMutation, EnrichmentPreparation,
     NewsApplyOutcome, NewsSnapshot, ProcessFinalizationPlan, ProcessMutation, ProcessPreparation,
-    RelationCandidate,
 };
 
 const RELATED_LOOKBACK_DAYS: i64 = 14;
@@ -200,7 +199,7 @@ pub(super) async fn load_relation_candidates(
     transaction: &mut Transaction<'_, Postgres>,
     snapshot: &NewsSnapshot,
     item_document: &NewsRelationDocument,
-) -> Result<Vec<RelationCandidate>, NewsRepositoryError> {
+) -> Result<Vec<NewsRelationDocument>, NewsRepositoryError> {
     let floor = (Utc::now() - Duration::days(RELATED_LOOKBACK_DAYS)).naive_utc();
     let exact_key = item_document.exact_relation_key.as_ref();
     let title_query = relation_search_query(item_document.primary_title.as_deref());
@@ -278,8 +277,7 @@ pub(super) async fn load_relation_candidates(
         .into_iter()
         .map(|row| {
             let snapshot = snapshot_from_row(&row, BodySource::None);
-            let document = relation_document_from_snapshot(&snapshot);
-            RelationCandidate { document }
+            relation_document_from_snapshot(&snapshot)
         })
         .collect())
 }
@@ -395,26 +393,22 @@ pub(super) async fn apply_processing(
         &mutation.item_document,
         load_relation_candidates(transaction, &plan.snapshot, &mutation.item_document).await?,
     );
-    let documents = candidates
-        .iter()
-        .map(|candidate| candidate.document.clone())
-        .collect::<Vec<_>>();
     let exact = mutation
         .item_document
         .exact_relation_key
         .as_ref()
         .is_some_and(|key| {
-            documents
+            candidates
                 .iter()
                 .any(|document| document.exact_relation_key.as_ref() == Some(key))
         });
     let texts = if candidates.is_empty() || exact {
         Vec::new()
     } else {
-        newsly_domain::prepare_relation_embedding_texts(&mutation.item_document, &documents)
+        newsly_domain::prepare_relation_embedding_texts(&mutation.item_document, &candidates)
     };
     let authorized_sources = std::iter::once(plan.snapshot.id)
-        .chain(documents.iter().map(|document| document.id))
+        .chain(candidates.iter().map(|document| document.id))
         .collect::<Vec<_>>();
     let vectors = super::relation_preparation::load_vectors(
         transaction,
@@ -435,7 +429,7 @@ pub(super) async fn apply_processing(
     };
     let relation = newsly_domain::related_representatives(
         &mutation.item_document,
-        &documents,
+        &candidates,
         mutation.relation_thresholds,
         &store,
     )
@@ -925,12 +919,12 @@ async fn reconcile_relation(
     transaction: &mut Transaction<'static, Postgres>,
     plan: &ProcessFinalizationPlan,
     mutation: &ProcessMutation,
-    candidates: &[RelationCandidate],
+    candidates: &[NewsRelationDocument],
     accepted_ids: &[i64],
 ) -> Result<i64, NewsRepositoryError> {
     let by_id = candidates
         .iter()
-        .map(|candidate| (candidate.document.id, &candidate.document))
+        .map(|candidate| (candidate.id, candidate))
         .collect::<HashMap<_, _>>();
     let representative_id = accepted_ids.first().copied().unwrap_or(plan.snapshot.id);
     let representative_document = if representative_id == plan.snapshot.id {

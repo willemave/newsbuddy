@@ -540,21 +540,16 @@ async fn execute_processing(
         }
         prefilter_relation_candidates(&item_document, candidates)
     };
-    let candidate_documents = candidates
-        .iter()
-        .map(|candidate| candidate.document.clone())
-        .collect::<Vec<_>>();
-    let texts = prepare_relation_embedding_texts(&item_document, &candidate_documents);
+    let texts = prepare_relation_embedding_texts(&item_document, &candidates);
     let exact_match = item_document
         .exact_relation_key
         .as_ref()
         .is_some_and(|key| {
             candidates
                 .iter()
-                .any(|candidate| candidate.document.exact_relation_key.as_ref() == Some(key))
+                .any(|candidate| candidate.exact_relation_key.as_ref() == Some(key))
         });
-    let owners =
-        super::relation_preparation::text_sources(&item_document, &candidate_documents, &texts);
+    let owners = super::relation_preparation::text_sources(&item_document, &candidates, &texts);
     let embeddings = if candidates.is_empty() || exact_match {
         EmbeddingVectorStore::new(1, Vec::<EmbeddingVector>::new()).expect("empty embedding store")
     } else {
@@ -565,7 +560,7 @@ async fn execute_processing(
             &texts,
             &owners,
             &std::iter::once(news_item_id)
-                .chain(candidate_documents.iter().map(|document| document.id))
+                .chain(candidates.iter().map(|document| document.id))
                 .collect::<Vec<_>>(),
             &lease,
         )
@@ -579,7 +574,7 @@ async fn execute_processing(
     };
     let relation = match related_representatives(
         &item_document,
-        &candidate_documents,
+        &candidates,
         services.relation_thresholds,
         &embeddings,
     ) {

@@ -158,11 +158,6 @@ pub(super) struct ProcessPreparation {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct RelationCandidate {
-    pub(super) document: NewsRelationDocument,
-}
-
-#[derive(Debug, Clone)]
 pub(super) struct ProcessMutation {
     pub(super) summary: NewsSummary,
     pub(super) relation_model: String,

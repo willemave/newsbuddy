@@ -56,12 +56,8 @@ async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
             .await
             .unwrap(),
     );
-    let documents = candidates
-        .iter()
-        .map(|candidate| candidate.document.clone())
-        .collect::<Vec<_>>();
-    let texts = newsly_domain::prepare_relation_embedding_texts(item, &documents);
-    let owners = super::super::relation_preparation::text_sources(item, &documents, &texts);
+    let texts = newsly_domain::prepare_relation_embedding_texts(item, &candidates);
+    let owners = super::super::relation_preparation::text_sources(item, &candidates, &texts);
     let vectors = vec![vec![1.0, 0.0]; texts.len()];
     super::super::relation_preparation::save_vectors(
         &mut tx,
