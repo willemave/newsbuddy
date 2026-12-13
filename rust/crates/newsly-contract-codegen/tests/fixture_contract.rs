@@ -243,3 +243,65 @@ fn optional_nonnullable_values_without_defaults_are_omitted_and_reject_null() {
         assert!(!swift.contains("sendEmail: Bool?"));
     }
 }
+
+fn reviewed_payload_policy() -> String {
+    POLICY.replace(
+        "untyped_fields = [\"RootDto.details\"]",
+        "untyped_fields = [\"RootDto.details\", \"RootDto.send_email\"]",
+    )
+}
+
+#[test]
+fn bare_json_requires_review_at_each_container_depth() {
+    let reviewed = reviewed_payload_policy();
+    for schema in [
+        r"{}",
+        r#"{"type":"array","items":{}}"#,
+        r#"{"type":"object","additionalProperties":true}"#,
+        r#"{"type":"object","additionalProperties":{"type":"array","items":{}}}"#,
+        r#"{"allOf":[{}]}"#,
+        r#"{"oneOf":[{},{"type":"null"}]}"#,
+    ] {
+        let api = OPENAPI.replace(
+            "\"send_email\": {\"type\": \"boolean\"}",
+            &format!("\"send_email\": {schema}"),
+        );
+        let error = generate_clients(&api, POLICY).expect_err("unreviewed JSON must fail closed");
+        assert!(
+            error
+                .to_string()
+                .contains("RootDto.send_email: untyped JSON")
+        );
+        generate_clients(&api, &reviewed).expect("reviewed field is valid on both targets");
+    }
+}
+
+#[test]
+fn reviewed_optional_json_can_be_omitted_without_a_dictionary_default() {
+    let api = OPENAPI.replace(
+        "\"send_email\": {\"type\": \"boolean\"}",
+        "\"send_email\": {}",
+    );
+    let generated = generate_clients(&api, &reviewed_payload_policy()).unwrap();
+    for swift in [generated.app_swift_models, generated.share_swift_models] {
+        assert!(swift.contains("sendEmail: AnyCodable? = nil"));
+        assert!(swift.contains("try container.encodeIfPresent(sendEmail, forKey: .sendEmail)"));
+    }
+}
+
+#[test]
+fn references_to_target_excluded_unions_fail_in_both_clients() {
+    for target in ["app_swift", "share_swift"] {
+        let policy = POLICY.replace(
+            "schema = \"ResultUnion\"\ntargets = [\"app_swift\", \"share_swift\"]",
+            &format!("schema = \"ResultUnion\"\ntargets = [\"{target}\"]"),
+        );
+        let error =
+            generate_clients(OPENAPI, &policy).expect_err("union must exist on both targets");
+        assert!(
+            error
+                .to_string()
+                .contains("union ResultUnion is not emitted")
+        );
+    }
+}
