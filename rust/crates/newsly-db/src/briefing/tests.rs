@@ -483,7 +483,7 @@ async fn briefing_read_retries_preserve_timestamps_and_the_current_version(pool:
                (10, 100, '[]', '', '', '{"content:4":true}', 'active', 'test', '1', '[]');
         "#,
     ).execute(&pool).await.unwrap();
-    let keys = ["content:1".to_owned(), "content:1".to_owned()];
+    let keys = ["content:1", "content:1", "content:3", "content:4"].map(str::to_owned);
     let mut tx = pool.begin().await.unwrap();
     let first = mark_briefing_sources_read(&mut tx, 100, &keys)
         .await
@@ -504,17 +504,13 @@ async fn briefing_read_retries_preserve_timestamps_and_the_current_version(pool:
         (repeated.marked, repeated.retired, repeated.version),
         (0, 0, 1)
     );
-    let historical = mark_briefing_sources_read(
-        &mut tx,
-        100,
-        &[
-            "content:2".to_owned(),
-            "content:3".to_owned(),
-            "content:4".to_owned(),
-        ],
-    )
-    .await
-    .unwrap();
+    // Exercise the large-batch join with retired, foreign, invalid and absent keys.
+    let batch = (2..=35)
+        .map(|id| format!("content:{id}"))
+        .collect::<Vec<_>>();
+    let historical = mark_briefing_sources_read(&mut tx, 100, &batch)
+        .await
+        .unwrap();
     assert_eq!(
         (historical.marked, historical.retired, historical.version),
         (1, 0, 2)
