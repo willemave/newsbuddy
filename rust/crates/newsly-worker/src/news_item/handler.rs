@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use chrono::{Duration, Utc};
 use newsly_domain::{
-    EmbeddingVector, EmbeddingVectorStore, RelationThresholds, prepare_relation_embedding_texts,
-    related_representatives,
+    EmbeddingVectorStore, RelationComparison, RelationEmbeddingInputs, RelationThresholds,
 };
 use newsly_providers::NewsItemGateway;
 use newsly_queue::{OwnedWorkPlan, QueueKernel, TaskResult, TaskType};
@@ -15,9 +14,7 @@ use crate::content::{ContentExtractionRuntime, ExtractionAttempt};
 use crate::{HandlerExecution, HandlerFuture, LeaseHealth, TaskHandler};
 
 use super::finalizer::{EnrichmentFinalizer, ProcessNewsFinalizer};
-use super::input::{
-    build_summary_prompt, prefilter_relation_candidates, relevant_link_input, resolved_summary,
-};
+use super::input::{build_summary_prompt, relevant_link_input, resolved_summary};
 use super::model::{
     BodySource, EnrichmentFinalizationPlan, EnrichmentMutation, EnrichmentPreparation,
     ProcessFinalizationPlan, ProcessMutation,
@@ -538,33 +535,15 @@ async fn execute_processing(
                 true,
             );
         }
-        prefilter_relation_candidates(&item_document, candidates)
+        candidates
     };
-    let texts = prepare_relation_embedding_texts(&item_document, &candidates);
-    let exact_match = item_document
-        .exact_relation_key
-        .as_ref()
-        .is_some_and(|key| {
-            candidates
-                .iter()
-                .any(|candidate| candidate.exact_relation_key.as_ref() == Some(key))
-        });
-    let owners = super::relation_preparation::text_sources(&item_document, &candidates, &texts);
-    let embeddings = if candidates.is_empty() || exact_match {
-        EmbeddingVectorStore::new(1, Vec::<EmbeddingVector>::new()).expect("empty embedding store")
+    let comparison = RelationComparison::new(&item_document, &candidates);
+    let inputs = comparison.embedding_inputs();
+    let embeddings = if inputs.texts.is_empty() {
+        EmbeddingVectorStore::new(1, Vec::new()).expect("empty embedding store")
     } else {
-        let prepared = prepare_relation_vectors(
-            services,
-            plan,
-            &preparation.snapshot,
-            &texts,
-            &owners,
-            &std::iter::once(news_item_id)
-                .chain(candidates.iter().map(|document| document.id))
-                .collect::<Vec<_>>(),
-            &lease,
-        )
-        .await;
+        let prepared =
+            prepare_relation_vectors(services, plan, &preparation.snapshot, &inputs, &lease).await;
         match prepared {
             Ok(store) => store,
             Err((error, retryable)) => {
@@ -572,12 +551,7 @@ async fn execute_processing(
             }
         }
     };
-    let relation = match related_representatives(
-        &item_document,
-        &candidates,
-        services.relation_thresholds,
-        &embeddings,
-    ) {
+    let relation = match comparison.score(services.relation_thresholds, &embeddings) {
         Ok(relation) => relation,
         Err(error) => {
             return processing_failure(
@@ -720,11 +694,14 @@ async fn prepare_relation_vectors(
     services: &NewsItemWorkerServices,
     plan: &OwnedWorkPlan,
     snapshot: &super::model::NewsSnapshot,
-    texts: &[newsly_domain::RelationEmbeddingText],
-    owners: &[i64],
-    authorized_sources: &[i64],
+    inputs: &RelationEmbeddingInputs,
     lease: &LeaseHealth,
 ) -> Result<EmbeddingVectorStore, (String, bool)> {
+    let RelationEmbeddingInputs {
+        texts,
+        owners,
+        source_ids,
+    } = inputs;
     let model = services.gateway.embedding_model();
     let mut vectors = {
         let mut connection = services
@@ -732,7 +709,7 @@ async fn prepare_relation_vectors(
             .acquire()
             .await
             .map_err(|error| (error.to_string(), true))?;
-        super::relation_preparation::load_vectors(&mut connection, texts, authorized_sources, model)
+        super::relation_preparation::load_vectors(&mut connection, texts, source_ids, model)
             .await
             .map_err(|error| (error.to_string(), true))?
     };

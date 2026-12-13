@@ -18,8 +18,7 @@ use crate::content::{
 
 use super::input::{
     article_title, choose_article_url, exact_relation_key, existing_summary, metadata_tweet_body,
-    normalize_key_points, prefilter_relation_candidates, relation_search_query,
-    relevant_links_json, summary_json, summary_title,
+    normalize_key_points, relation_search_query, relevant_links_json, summary_json, summary_title,
 };
 use super::model::{
     BodyPointer, BodySource, EnrichmentFinalizationPlan, EnrichmentMutation, EnrichmentPreparation,
@@ -389,51 +388,30 @@ pub(super) async fn apply_processing(
     {
         return Ok(NewsApplyOutcome::CandidateChanged);
     }
-    let candidates = prefilter_relation_candidates(
-        &mutation.item_document,
-        load_relation_candidates(transaction, &plan.snapshot, &mutation.item_document).await?,
-    );
-    let exact = mutation
-        .item_document
-        .exact_relation_key
-        .as_ref()
-        .is_some_and(|key| {
-            candidates
-                .iter()
-                .any(|document| document.exact_relation_key.as_ref() == Some(key))
-        });
-    let texts = if candidates.is_empty() || exact {
-        Vec::new()
-    } else {
-        newsly_domain::prepare_relation_embedding_texts(&mutation.item_document, &candidates)
-    };
-    let authorized_sources = std::iter::once(plan.snapshot.id)
-        .chain(candidates.iter().map(|document| document.id))
-        .collect::<Vec<_>>();
+    let candidates =
+        load_relation_candidates(transaction, &plan.snapshot, &mutation.item_document).await?;
+    let comparison = newsly_domain::RelationComparison::new(&mutation.item_document, &candidates);
+    let inputs = comparison.embedding_inputs();
     let vectors = super::relation_preparation::load_vectors(
         transaction,
-        &texts,
-        &authorized_sources,
+        &inputs.texts,
+        &inputs.source_ids,
         &mutation.relation_model,
     )
     .await?;
     let Some(vectors) = vectors.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(NewsApplyOutcome::CandidateChanged);
     };
-    let store = match super::relation_preparation::vector_store(&texts, vectors) {
+    let store = match super::relation_preparation::vector_store(&inputs.texts, vectors) {
         Ok(store) => store,
         Err(error) => {
             tracing::warn!(news_item_id=plan.snapshot.id, error=%error, "invalid cached relation input");
             return Ok(NewsApplyOutcome::CandidateChanged);
         }
     };
-    let relation = newsly_domain::related_representatives(
-        &mutation.item_document,
-        &candidates,
-        mutation.relation_thresholds,
-        &store,
-    )
-    .map_err(|error| NewsRepositoryError::Relation(error.to_string()))?;
+    let relation = comparison
+        .score(mutation.relation_thresholds, &store)
+        .map_err(|error| NewsRepositoryError::Relation(error.to_string()))?;
     if relation.accepted_ids.is_empty() && !mutation.links_prepared {
         return Ok(NewsApplyOutcome::CandidateChanged);
     }

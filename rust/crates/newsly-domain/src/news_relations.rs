@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+mod comparison;
+pub use comparison::{RelationComparison, RelationEmbeddingInputs};
+
 const TITLE_WEIGHT: f64 = 0.55;
 const CONTENT_WEIGHT: f64 = 0.35;
 const PROVENANCE_WEIGHT: f64 = 0.10;
@@ -326,24 +329,35 @@ pub fn prepare_relation_embedding_texts(
     item: &NewsRelationDocument,
     candidates: &[NewsRelationDocument],
 ) -> Vec<RelationEmbeddingText> {
+    unique_embedding_texts(item, candidates.iter())
+        .map(|(_, text)| text)
+        .collect()
+}
+
+fn unique_embedding_texts<'a>(
+    item: &'a NewsRelationDocument,
+    candidates: impl Iterator<Item = &'a NewsRelationDocument>,
+) -> impl Iterator<Item = (i64, RelationEmbeddingText)> {
     let mut seen = HashSet::new();
-    let mut texts = Vec::new();
-    for text in document_embedding_texts(item, false).into_iter().chain(
-        candidates
-            .iter()
-            .flat_map(|candidate| document_embedding_texts(candidate, true)),
-    ) {
-        if !seen.insert(text.clone()) {
-            continue;
-        }
-        let key = relation_embedding_key(&text);
-        texts.push(RelationEmbeddingText {
-            id: key.clone(),
-            text_sha256: key,
-            text,
-        });
-    }
-    texts
+    std::iter::once((item, false))
+        .chain(candidates.map(|candidate| (candidate, true)))
+        .flat_map(|(document, variants)| {
+            document_embedding_texts(document, variants)
+                .into_iter()
+                .map(move |text| (document.id, text))
+        })
+        .filter(move |(_, text)| seen.insert(text.clone()))
+        .map(|(owner, text)| {
+            let key = relation_embedding_key(&text);
+            (
+                owner,
+                RelationEmbeddingText {
+                    id: key.clone(),
+                    text_sha256: key,
+                    text,
+                },
+            )
+        })
 }
 
 /// Whether a new item may bridge two already-existing representative clusters.
@@ -441,95 +455,7 @@ pub fn related_representatives(
     thresholds: RelationThresholds,
     embeddings: &EmbeddingVectorStore,
 ) -> Result<RelationMatchResult, RelationMatchError> {
-    let thresholds = thresholds.validate()?;
-    validate_candidate_ids(candidates)?;
-
-    let exact = item
-        .exact_relation_key
-        .as_ref()
-        .map_or_else(Vec::new, |key| {
-            candidates
-                .iter()
-                .filter(|candidate| candidate.exact_relation_key.as_ref() == Some(key))
-                .map(|candidate| candidate.id)
-                .collect::<Vec<_>>()
-        });
-    if !exact.is_empty() {
-        return Ok(RelationMatchResult {
-            item_id: item.id,
-            item_title: clean_optional(item.primary_title.as_deref()),
-            candidate_count: exact.len(),
-            path: RelationMatchPath::Exact,
-            decisions: Vec::new(),
-            accepted_ids: exact,
-        });
-    }
-
-    if candidates.is_empty() {
-        return Ok(empty_result(item, 0, RelationMatchPath::NoCandidates));
-    }
-
-    if is_low_information_title(item.primary_title.as_deref()) {
-        return Ok(empty_result(
-            item,
-            candidates.len(),
-            RelationMatchPath::PrefilterEmpty,
-        ));
-    }
-
-    let item_tokens = match_tokens(item.primary_title.as_deref().unwrap_or_default());
-    let mut prefiltered = semantic_prefilter(item, candidates, &item_tokens);
-    if prefiltered.is_empty() {
-        return Ok(empty_result(
-            item,
-            candidates.len(),
-            RelationMatchPath::PrefilterEmpty,
-        ));
-    }
-
-    let item_views = ItemViews {
-        title: title_matching_text(item),
-        content: content_matching_text(item),
-        provenance: provenance_matching_text(item),
-        title_variants: clean_optional(item.primary_title.as_deref())
-            .into_iter()
-            .collect(),
-        tokens: item_tokens,
-    };
-    let mut decisions = Vec::with_capacity(prefiltered.len());
-    let mut accepted = Vec::new();
-
-    for candidate in prefiltered.drain(..) {
-        let decision = score_candidate(item, &item_views, &candidate, thresholds, embeddings)?;
-        if matches!(
-            decision.outcome,
-            RelationDecisionOutcome::PrimaryAccepted | RelationDecisionOutcome::SecondaryAccepted
-        ) {
-            accepted.push((
-                decision.combined_score,
-                candidate.document.ingested_at,
-                candidate.document.id,
-            ));
-        }
-        decisions.push(decision);
-    }
-
-    accepted.sort_by(|left, right| {
-        right
-            .0
-            .total_cmp(&left.0)
-            .then_with(|| compare_optional_time(left.1, right.1))
-            .then_with(|| left.2.cmp(&right.2))
-    });
-
-    Ok(RelationMatchResult {
-        item_id: item.id,
-        item_title: clean_optional(item.primary_title.as_deref()),
-        candidate_count: candidates.len(),
-        path: RelationMatchPath::Embedding,
-        decisions,
-        accepted_ids: accepted.into_iter().map(|entry| entry.2).collect(),
-    })
+    RelationComparison::new(item, candidates).score(thresholds, embeddings)
 }
 
 #[derive(Debug)]
@@ -645,7 +571,7 @@ fn semantic_prefilter<'a>(
             }
             let tokens = candidate_title_variants(document)
                 .iter()
-                .flat_map(|title| match_tokens(title))
+                .flat_map(|title| relation_match_tokens(title))
                 .collect::<HashSet<_>>();
             let overlap = item_tokens.intersection(&tokens).count();
             (overlap >= 1).then_some(PrefilteredCandidate {
@@ -833,7 +759,8 @@ fn relaxed_lexical_guard(
     same_domain || same_source || !left_tokens.is_disjoint(right_tokens)
 }
 
-fn match_tokens(text: &str) -> HashSet<String> {
+/// Normalized terms shared by candidate retrieval and semantic ranking.
+pub fn relation_match_tokens(text: &str) -> HashSet<String> {
     MATCH_TOKEN_PATTERN
         .find_iter(&text.to_lowercase())
         .filter_map(|matched| {
@@ -914,9 +841,6 @@ fn is_low_information_title(value: Option<&str>) -> bool {
         return true;
     };
     LOW_INFORMATION_TITLES.contains(&title.as_str())
-        || title
-            .strip_prefix("subscribe to read ")
-            .is_some_and(str::is_empty)
 }
 
 fn compare_optional_time(left: Option<DateTime<Utc>>, right: Option<DateTime<Utc>>) -> Ordering {

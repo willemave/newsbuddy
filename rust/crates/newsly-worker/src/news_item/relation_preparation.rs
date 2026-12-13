@@ -1,34 +1,10 @@
 //! Private exact-text artifacts. Source identity remains the cache authorization boundary.
-use newsly_domain::{
-    EmbeddingVector, EmbeddingVectorStore, NewsRelationDocument, RelationEmbeddingText,
-    prepare_relation_embedding_texts,
-};
+use newsly_domain::{EmbeddingVector, EmbeddingVectorStore, RelationEmbeddingText};
 use newsly_providers::RelevantLink;
 use sqlx::PgConnection;
 
 const ENCODER_VERSION: i32 = 1;
 const PROVIDER: &str = "openrouter";
-
-pub(super) fn text_sources(
-    item: &NewsRelationDocument,
-    candidates: &[NewsRelationDocument],
-    texts: &[RelationEmbeddingText],
-) -> Vec<i64> {
-    let mut owners = std::collections::HashMap::new();
-    for document in std::iter::once(item).chain(candidates) {
-        for text in prepare_relation_embedding_texts(document, std::slice::from_ref(document)) {
-            owners.entry(text.text_sha256).or_insert(document.id);
-        }
-    }
-    texts
-        .iter()
-        .map(|text| {
-            *owners
-                .get(&text.text_sha256)
-                .expect("canonical text originates in a document")
-        })
-        .collect()
-}
 
 /// Only current authorized source identities may supply a shared exact-text vector.
 /// This avoids first-document ownership churn when candidate order or membership changes.

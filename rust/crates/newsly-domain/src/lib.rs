@@ -25,10 +25,11 @@ pub use news_lens_reclustering::{
 };
 pub use news_relations::{
     EmbeddingVector, EmbeddingVectorStore, InvalidEmbeddingBundle, NewsRelationAggregate,
-    NewsRelationDocument, RelationDecision, RelationDecisionOutcome, RelationEmbeddingText,
-    RelationExactKey, RelationMatchError, RelationMatchPath, RelationMatchResult,
-    RelationThresholds, aggregate_relation_representative, can_bridge_relation_clusters,
-    prepare_relation_embedding_texts, related_representatives, relation_embedding_key,
+    NewsRelationDocument, RelationComparison, RelationDecision, RelationDecisionOutcome,
+    RelationEmbeddingInputs, RelationEmbeddingText, RelationExactKey, RelationMatchError,
+    RelationMatchPath, RelationMatchResult, RelationThresholds, aggregate_relation_representative,
+    can_bridge_relation_clusters, prepare_relation_embedding_texts, related_representatives,
+    relation_embedding_key, relation_match_tokens,
 };
 pub use ownership::{
     ApplicationSha, InvalidOwnershipValue, OwnershipRecord, OwnershipTarget, OwnershipVersion,

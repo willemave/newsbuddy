@@ -50,14 +50,11 @@ async fn apply(pool: &PgPool, plan: &ProcessFinalizationPlan) -> NewsApplyOutcom
 async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
     let item = &plan.mutation.as_ref().unwrap().item_document;
     let mut tx = pool.begin().await.unwrap();
-    let candidates = prefilter_relation_candidates(
-        item,
-        load_relation_candidates(&mut tx, &plan.snapshot, item)
-            .await
-            .unwrap(),
-    );
-    let texts = newsly_domain::prepare_relation_embedding_texts(item, &candidates);
-    let owners = super::super::relation_preparation::text_sources(item, &candidates, &texts);
+    let candidates = load_relation_candidates(&mut tx, &plan.snapshot, item)
+        .await
+        .unwrap();
+    let newsly_domain::RelationEmbeddingInputs { texts, owners, .. } =
+        newsly_domain::RelationComparison::new(item, &candidates).embedding_inputs();
     let vectors = vec![vec![1.0, 0.0]; texts.len()];
     super::super::relation_preparation::save_vectors(
         &mut tx,
@@ -237,7 +234,7 @@ async fn relation_artifacts_reuse_exact_identities_and_cascade_with_sources(pool
     let plan = prepared(&pool, id, "Science instrument observes planets").await;
     let document = &plan.mutation.as_ref().unwrap().item_document;
     let texts = newsly_domain::prepare_relation_embedding_texts(document, &[]);
-    let owners = super::super::relation_preparation::text_sources(document, &[], &texts);
+    let owners = vec![document.id; texts.len()];
     let mut connection = pool.acquire().await.unwrap();
     let expected = vec![Some(vec![0.3, 0.7]); texts.len()];
     super::super::relation_preparation::save_vectors(
@@ -838,4 +835,25 @@ async fn exact_bridge_moves_every_cluster_member_to_the_newest_root(pool: PgPool
     assert_eq!(members.len(), 7);
     assert_eq!(members[0], (None, 7));
     assert_eq!(members[1..], [(Some(1), 7); 6]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn uninformative_title_needs_no_vectors_and_still_matches_by_url(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let first = story(&pool, "policy", "https://example.com/policy").await;
+    let plan = prepared(&pool, first, "Court denied access to public records").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let other = story(&pool, "other", "https://example.com/other").await;
+    let denied = prepared(&pool, other, "Access denied").await;
+    assert_eq!(apply(&pool, &denied).await, NewsApplyOutcome::Applied);
+    let same = story(&pool, "same", "https://example.com/policy").await;
+    let exact = prepared(&pool, same, "Access denied").await;
+    assert_eq!(apply(&pool, &exact).await, NewsApplyOutcome::Applied);
+    let roots: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT representative_news_item_id::bigint FROM news_items ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [None, None, Some(first)]);
 }

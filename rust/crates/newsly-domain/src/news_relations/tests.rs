@@ -48,23 +48,50 @@ fn exact_identity_bypasses_embeddings_and_title_guards() {
         exact_relation_key: Some(exact.clone()),
         ingested_at: None,
     };
-    let store = EmbeddingVectorStore::new(
-        1,
-        [EmbeddingVector {
-            id: "unused".to_owned(),
-            text_sha256: "0".repeat(64),
-            vector: vec![1.0],
-        }],
-    )
-    .unwrap();
+    let store = EmbeddingVectorStore::new(1, Vec::new()).unwrap();
+    let item = document(2);
+    let candidates = [document(1)];
+    let comparison = RelationComparison::new(&item, &candidates);
+    assert!(comparison.embedding_inputs().texts.is_empty());
 
-    let result = related_representatives(
-        &document(2),
-        &[document(1)],
-        RelationThresholds::default(),
-        &store,
-    )
-    .unwrap();
+    let result = comparison
+        .score(RelationThresholds::default(), &store)
+        .unwrap();
     assert!(matches!(result.path, RelationMatchPath::Exact));
     assert_eq!(result.accepted_ids, vec![1]);
+}
+
+#[test]
+fn unusable_candidates_cannot_displace_real_evidence_or_own_a_cached_vector() {
+    let make = |id, title: &str| NewsRelationDocument {
+        id,
+        primary_title: Some(title.to_owned()),
+        related_titles: Vec::new(),
+        summary_key_points: Vec::new(),
+        summary_text: Some("Shared summary".into()),
+        article_domain: None,
+        source_label: None,
+        platform: None,
+        exact_relation_key: None,
+        ingested_at: None,
+    };
+    let item = make(1, "Court denied access");
+    let mut candidates = (2..=13)
+        .map(|id| make(id, "Access denied"))
+        .collect::<Vec<_>>();
+    candidates.push(make(14, "Court limits access"));
+    let comparison = RelationComparison::new(&item, &candidates);
+    let inputs = comparison.embedding_inputs();
+    assert_eq!(inputs.source_ids, [1, 14]);
+    assert_eq!(inputs.owners, [1, 1, 14]);
+    let vectors = inputs.texts.into_iter().map(|text| EmbeddingVector {
+        id: text.id,
+        text_sha256: text.text_sha256,
+        vector: vec![1.0],
+    });
+    let store = EmbeddingVectorStore::new(1, vectors).unwrap();
+    let result = comparison
+        .score(RelationThresholds::default(), &store)
+        .unwrap();
+    assert_eq!(result.accepted_ids, [14]);
 }
