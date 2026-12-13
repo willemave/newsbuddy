@@ -751,3 +751,64 @@ async fn unsuccessful_new_article_extraction_does_not_replay_on_grouping_content
         tx.commit().await.unwrap();
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn cluster_urls_follow_the_same_evidence_as_the_summary(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let root_url = "https://example.com/root";
+    let member_url = "https://example.com/member";
+    let member = story(&pool, "earlier", member_url).await;
+    let root = story(&pool, "later", root_url).await;
+    let mut tx = pool.begin().await.unwrap();
+    // "Title: A" contributes eight bytes. Both summaries have equal total
+    // evidence, so the newer row wins even with one fewer text section.
+    sqlx::query(
+        r#"UPDATE news_items SET status = 'ready',
+            summary_text = CASE WHEN id = $1 THEN 'representative' ELSE 'member' END,
+            raw_metadata = CASE WHEN id = $1 THEN '{}'::json ELSE '{"summary":{"title":"A"}}'::json END,
+            canonical_story_url = CASE WHEN id = $1 THEN article_url END,
+            representative_news_item_id = CASE WHEN id = $2 THEN $1 END
+           WHERE id IN ($1, $2)"#,
+    )
+    .bind(root)
+    .bind(member)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let read_root =
+        "SELECT summary_text, article_url, canonical_story_url FROM news_items WHERE id = $1";
+    recompute_cluster(&mut tx, root).await.unwrap();
+    let first: (String, String, String) = sqlx::query_as(read_root)
+        .bind(root)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        first,
+        (
+            "representative".to_owned(),
+            root_url.to_owned(),
+            root_url.to_owned()
+        )
+    );
+
+    sqlx::query("UPDATE news_items SET summary_text = 'richer member evidence' WHERE id = $1")
+        .bind(member)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    recompute_cluster(&mut tx, root).await.unwrap();
+    let second: (String, String, String) = sqlx::query_as(read_root)
+        .bind(root)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        second,
+        (
+            "richer member evidence".to_owned(),
+            member_url.to_owned(),
+            member_url.to_owned()
+        )
+    );
+}

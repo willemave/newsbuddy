@@ -980,7 +980,6 @@ async fn reconcile_relation(
     Ok(representative_id)
 }
 
-#[allow(clippy::too_many_lines)]
 async fn recompute_cluster(
     transaction: &mut Transaction<'static, Postgres>,
     representative_id: i64,
@@ -1017,14 +1016,9 @@ async fn recompute_cluster(
     let aggregate = aggregate_relation_representative(representative_document, &documents);
     let evidence = rows
         .iter()
-        .max_by_key(|row| {
-            let document = documents
-                .iter()
-                .find(|document| document.id == row.id)
-                .expect("document follows row");
-            (document_evidence_len(document), row.ingested_at, row.id)
-        })
-        .expect("cluster has representative");
+        .find(|row| row.id == aggregate.evidence_id)
+        .expect("evidence document follows row");
+    let aggregate = aggregate.document;
     let cluster = cluster_payload(&rows, aggregate.primary_title.as_deref());
     let mut metadata = representative
         .raw_metadata
@@ -1042,8 +1036,8 @@ async fn recompute_cluster(
                 WHEN json_array_length($3::json) > 0 THEN $3::json
                 ELSE summary_key_points
             END,
-            article_url = COALESCE($4, article_url),
-            canonical_story_url = COALESCE($5, canonical_story_url),
+            article_url = COALESCE($4, $5, article_url),
+            canonical_story_url = COALESCE($5, $4, canonical_story_url),
             article_domain = COALESCE($6, article_domain),
             raw_metadata = $7,
             representative_news_item_id = NULL,
@@ -1078,61 +1072,6 @@ async fn recompute_cluster(
     .execute(&mut **transaction)
     .await?;
     Ok(())
-}
-
-fn document_evidence_len(document: &NewsRelationDocument) -> usize {
-    let title = document
-        .primary_title
-        .as_deref()
-        .and_then(super::input::clean_string)
-        .map(|title| format!("Title: {title}"));
-    let provenance = [
-        ("Domain", document.article_domain.as_deref()),
-        ("Source surface", document.source_label.as_deref()),
-        ("Platform", document.platform.as_deref()),
-    ]
-    .into_iter()
-    .filter_map(|(label, value)| {
-        value
-            .and_then(super::input::clean_string)
-            .map(|value| format!("{label}: {value}"))
-    })
-    .collect::<Vec<_>>()
-    .join("\n");
-    let key_points = document
-        .summary_key_points
-        .iter()
-        .take(5)
-        .filter_map(|point| super::input::clean_string(point))
-        .collect::<Vec<_>>();
-    let mut content = Vec::new();
-    if !key_points.is_empty() {
-        content.push(format!(
-            "Key points:\n{}",
-            key_points
-                .iter()
-                .map(|point| format!("- {point}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    if let Some(summary) = document
-        .summary_text
-        .as_deref()
-        .and_then(super::input::clean_string)
-    {
-        content.push(format!("Summary: {summary}"));
-    }
-    [
-        title,
-        (!provenance.is_empty()).then_some(provenance),
-        (!content.is_empty()).then(|| content.join("\n")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join("\n")
-    .len()
 }
 
 fn cluster_payload(rows: &[NewsRow], preferred_title: Option<&str>) -> Value {

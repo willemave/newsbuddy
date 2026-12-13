@@ -285,7 +285,7 @@ impl RelationCluster {
             .iter()
             .find(|member| member.id == self.representative_id)
             .expect("cluster always contains its representative");
-        aggregate_relation_representative(representative, &self.members)
+        aggregate_relation_representative(representative, &self.members).document
     }
 }
 

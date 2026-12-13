@@ -362,22 +362,25 @@ pub fn can_bridge_relation_clusters(
     )
 }
 
+/// The merged document and the member whose story links should accompany it.
+#[derive(Debug)]
+pub struct NewsRelationAggregate {
+    pub document: NewsRelationDocument,
+    pub evidence_id: i64,
+}
+
 /// Rebuild the representative fields that affect relation decisions after a
 /// cluster merge. The representative identity/source remain stable while the
 /// richest evidence owns title, summary, definitive URL key, and domain.
 pub fn aggregate_relation_representative(
     representative: &NewsRelationDocument,
     members: &[NewsRelationDocument],
-) -> NewsRelationDocument {
+) -> NewsRelationAggregate {
     let evidence = members
         .iter()
-        .max_by(|left, right| {
-            matching_text_len(left)
-                .cmp(&matching_text_len(right))
-                .then_with(|| compare_optional_time(left.ingested_at, right.ingested_at))
-                .then_with(|| left.id.cmp(&right.id))
-        })
-        .unwrap_or(representative);
+        .map(|member| (matching_text_len(member), member))
+        .max_by_key(|(length, member)| (*length, member.ingested_at, member.id))
+        .map_or(representative, |(_, member)| member);
     let mut aggregate = representative.clone();
     aggregate.primary_title = evidence
         .primary_title
@@ -419,7 +422,10 @@ pub fn aggregate_relation_representative(
         .filter_map(|title| clean_optional(Some(title)))
         .filter(|title| seen.insert(title.to_lowercase()))
         .collect();
-    aggregate
+    NewsRelationAggregate {
+        document: aggregate,
+        evidence_id: evidence.id,
+    }
 }
 
 /// Find matching representatives with the exact same policy used by the Rust
