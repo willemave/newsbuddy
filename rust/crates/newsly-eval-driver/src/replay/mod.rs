@@ -99,10 +99,10 @@ pub(super) fn validate_and_prepare(
             .map(|value| value * value)
             .sum::<f64>()
             .sqrt();
-        if norm <= f64::EPSILON {
+        if !norm.is_finite() || norm <= f64::EPSILON {
             return Err(ReplayError::InvalidVector {
                 id: item.id.clone(),
-                reason: "norm must be nonzero",
+                reason: "norm must be finite and nonzero",
             });
         }
         items.push(WorkItem {
@@ -202,7 +202,7 @@ fn replay_variant(
             .filter(|(_, item)| item.available_at <= cutoff)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        let window_start = cutoff - i64::from(variant.lookback_days) * DAY_SECONDS;
+        let window_start = cutoff.saturating_sub(i64::from(variant.lookback_days) * DAY_SECONDS);
         let mut window = seen
             .iter()
             .copied()

@@ -299,6 +299,22 @@ fn validates_vectors_ids_and_checkpoint_order() {
 }
 
 #[test]
+fn rejects_finite_vectors_whose_norm_overflows() {
+    let request = ReplayNewsLensesRequest {
+        schema_version: 1,
+        items: vec![item("overflow", 0, &[f64::MAX, 1.0])],
+        checkpoints: vec![0],
+        variants: vec![variant(ReplayAlgorithm::FrozenInitial)],
+        max_items: 10,
+    };
+    assert!(matches!(
+        replay_news_lenses(&request),
+        Err(ReplayError::InvalidVector { .. })
+    ));
+    assert!(crate::replay_production_news_lenses(&request).is_err());
+}
+
+#[test]
 fn adjusted_rand_is_permutation_invariant() {
     let indices = vec![0, 1, 2, 3];
     let left = HashMap::from([
@@ -345,4 +361,21 @@ fn every_algorithm_produces_bounded_assignments() {
                 && run.checkpoints[1].assignments.len() == 4
                 && run.checkpoints[1].metrics.cluster_count <= 2)
     );
+}
+
+#[test]
+fn earliest_checkpoint_includes_items_at_the_cutoff() {
+    let request = ReplayNewsLensesRequest {
+        schema_version: 1,
+        items: vec![
+            item("first", i64::MIN, &[1.0, 0.0]),
+            item("later", i64::MIN + 1, &[0.0, 1.0]),
+        ],
+        checkpoints: vec![i64::MIN],
+        variants: vec![variant(ReplayAlgorithm::RollingSphericalKmeans)],
+        max_items: 10,
+    };
+    let result = replay_news_lenses(&request).unwrap();
+    let metrics = &result.variants[0].checkpoints[0].metrics;
+    assert_eq!((metrics.n_seen, metrics.n_window), (1, 1));
 }
