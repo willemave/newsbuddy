@@ -157,12 +157,14 @@ pub async fn scheduled_preparations(
               WHERE e.news_item_id = n.id AND e.model = $1 AND e.encoder_version = $2
                 AND timezone('UTC', e.checked_at) >= COALESCE(n.updated_at, n.created_at)
           )
-        -- Do not fill the batch with cooling jobs. Only an exact failed input
-        -- can suppress preparation, even if the failure arrived after an edit.
+        -- Give edits after a failure a slot ahead of likely cooling inputs.
+        -- Only an exact failed hash can suppress preparation below.
         ORDER BY EXISTS (
             SELECT 1 FROM processing_tasks t
             WHERE t.task_type = 'prepare_news_lens' AND t.status = 'failed'
               AND t.payload->>'news_item_id' = n.id::text AND t.payload->>'embedding_model' = $1
+              AND t.payload->>'encoder_version' = $2::integer::text
+              AND t.completed_at >= COALESCE(n.updated_at, n.created_at)
               AND t.completed_at >= timezone('UTC', now()) - interval '6 hours'
         ), n.ingested_at DESC, n.id DESC
         LIMIT 128

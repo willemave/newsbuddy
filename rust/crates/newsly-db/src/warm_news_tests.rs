@@ -554,3 +554,50 @@ async fn a_busy_vector_does_not_block_the_scrape_tick_or_hide_an_edit(pool: PgPo
         [(id, embeddings::input_hash("Title\nEdited"))]
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_edited_story_is_not_buried_under_a_full_batch_of_recent_failures(pool: PgPool) {
+    crate::run_migrations(&pool).await.unwrap();
+    let edited = news(&pool, "oldest").await;
+    let model = "test-model";
+    sqlx::query(
+        r#"INSERT INTO news_items(ingest_key,visibility_scope,platform,status,summary_text,
+                raw_metadata,ingested_at,created_at)
+           SELECT 'cooling-' || n, 'global', 'hackernews', 'ready', 'Prepared summary',
+                  '{"summary":{"title":"Title"}}', now(), now()
+           FROM generate_series(1,128) n"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO processing_tasks(task_type,status,queue_name,payload,completed_at,
+                executor_runtime,executor_version,executor_namespace)
+         SELECT 'prepare_news_lens','failed','llm',
+                jsonb_build_object('news_item_id',id,'embedding_model',$1::text,
+                    'input_hash',$2::text,'encoder_version',1),
+                timezone('UTC',now()),'rust',1,'prepare_news_lens' FROM news_items",
+    )
+    .bind(model)
+    .bind(embeddings::input_hash("Title\nPrepared summary"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE news_items SET summary_text='Changed', updated_at=timezone('UTC',clock_timestamp())
+         WHERE id=$1::bigint",
+    )
+    .bind(edited)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tick = pool.begin().await.unwrap();
+    let batch = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(batch.considered, 128);
+    assert_eq!(
+        batch.missing,
+        [(edited, embeddings::input_hash("Title\nChanged"))]
+    );
+}
