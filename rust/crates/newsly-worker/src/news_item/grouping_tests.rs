@@ -857,3 +857,46 @@ async fn uninformative_title_needs_no_vectors_and_still_matches_by_url(pool: PgP
     .unwrap();
     assert_eq!(roots, [None, None, Some(first)]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn reprocessing_a_member_does_not_resurrect_its_merged_root(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let url = "https://example.com/event";
+    let old = story(&pool, "old-root", url).await;
+    let child = story(&pool, "child", url).await;
+    let target = story(&pool, "new-root", url).await;
+    sqlx::query(
+        "UPDATE news_items SET status = 'ready',
+         representative_news_item_id = CASE WHEN id = $1 THEN $2 END",
+    )
+    .bind(child)
+    .bind(old)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let plan = prepared(&pool, child, "Science instrument observes planets").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let roots: Vec<(i64, i32)> = sqlx::query_as(
+        "SELECT id::bigint, cluster_size FROM news_items WHERE representative_news_item_id IS NULL",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [(target, 3)]);
+
+    sqlx::query("UPDATE news_items SET article_url = 'https://example.com/other', canonical_story_url = NULL WHERE id = $1")
+        .bind(child)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let changed = prepared(&pool, child, "Unrelated cargo shipping forecast").await;
+    assert_eq!(apply(&pool, &changed).await, NewsApplyOutcome::Applied);
+    let roots: Vec<(i64, i32)> = sqlx::query_as(
+        "SELECT id::bigint, cluster_size FROM news_items WHERE representative_news_item_id IS NULL ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [(child, 1), (target, 2)]);
+}

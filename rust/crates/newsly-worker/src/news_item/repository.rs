@@ -426,17 +426,12 @@ pub(super) async fn apply_processing(
     persist_summary(transaction, plan, mutation, &row.raw_metadata).await?;
     let representative_id = reconcile_relation(
         transaction,
-        plan,
-        mutation,
+        &row,
+        &mutation.item_document,
         &candidates,
         &relation.accepted_ids,
     )
     .await?;
-    if let Some(previous_root) = row.representative_news_item_id
-        && previous_root != representative_id
-    {
-        recompute_cluster(transaction, previous_root).await?;
-    }
     if representative_id == plan.snapshot.id {
         if let Some(links) = &mutation.relevant_links
             && !links.is_empty()
@@ -888,8 +883,8 @@ async fn persist_summary(
 
 async fn reconcile_relation(
     transaction: &mut Transaction<'static, Postgres>,
-    plan: &ProcessFinalizationPlan,
-    mutation: &ProcessMutation,
+    row: &NewsRow,
+    item: &NewsRelationDocument,
     candidates: &[NewsRelationDocument],
     accepted_ids: &[i64],
 ) -> Result<i64, NewsRepositoryError> {
@@ -897,9 +892,9 @@ async fn reconcile_relation(
         .iter()
         .map(|candidate| (candidate.id, candidate))
         .collect::<HashMap<_, _>>();
-    let representative_id = accepted_ids.first().copied().unwrap_or(plan.snapshot.id);
-    let representative_document = if representative_id == plan.snapshot.id {
-        &mutation.item_document
+    let representative_id = accepted_ids.first().copied().unwrap_or(row.id);
+    let representative_document = if representative_id == row.id {
+        item
     } else {
         by_id.get(&representative_id).copied().ok_or(
             NewsRepositoryError::MissingAcceptedCandidate(representative_id),
@@ -915,8 +910,8 @@ async fn reconcile_relation(
             merged_representatives.push(candidate_id);
         }
     }
-    if representative_id != plan.snapshot.id {
-        merged_representatives.push(plan.snapshot.id);
+    if representative_id != row.id {
+        merged_representatives.push(row.id);
     }
     if !merged_representatives.is_empty() {
         sqlx::query(
@@ -933,6 +928,13 @@ async fn reconcile_relation(
         .await?;
     }
     recompute_cluster(transaction, representative_id).await?;
+    // A bridged former root is now a member. Rebuilding it would promote it again.
+    if let Some(previous_root) = row.representative_news_item_id
+        && previous_root != representative_id
+        && !merged_representatives.contains(&previous_root)
+    {
+        recompute_cluster(transaction, previous_root).await?;
+    }
     Ok(representative_id)
 }
 
