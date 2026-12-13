@@ -565,7 +565,7 @@ async fn an_edited_story_is_not_buried_under_a_full_batch_of_recent_failures(poo
                 raw_metadata,ingested_at,created_at)
            SELECT 'cooling-' || n, 'global', 'hackernews', 'ready', 'Prepared summary',
                   '{"summary":{"title":"Title"}}', now(), now()
-           FROM generate_series(1,128) n"#,
+           FROM generate_series(1,512) n"#,
     )
     .execute(&pool)
     .await
@@ -595,9 +595,56 @@ async fn an_edited_story_is_not_buried_under_a_full_batch_of_recent_failures(poo
     let batch = embeddings::scheduled_preparations(&mut tick, model)
         .await
         .unwrap();
-    assert_eq!(batch.considered, 128);
-    assert_eq!(
-        batch.missing,
-        [(edited, embeddings::input_hash("Title\nChanged"))]
-    );
+    assert_eq!(batch.considered, 512);
+    let expected = [(edited, embeddings::input_hash("Title\nChanged"))];
+    assert_eq!(batch.missing, expected);
+
+    // The old attempt can also finish after the edit.
+    sqlx::query(
+        "UPDATE processing_tasks SET completed_at=timezone('UTC',clock_timestamp())
+         WHERE payload->>'news_item_id'=$1::bigint::text",
+    )
+    .bind(edited)
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let late_failure = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(late_failure.missing, expected);
+
+    // Repeated scrapes touch timestamps even when all encoder inputs are unchanged.
+    sqlx::query(
+        "UPDATE news_items SET updated_at=timezone('UTC',clock_timestamp())
+         WHERE id IN (SELECT id FROM news_items ORDER BY id DESC LIMIT 128)",
+    )
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let touched = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(touched.missing, expected);
+
+    let cold = embeddings::scheduled_preparations(&mut tick, "new-model")
+        .await
+        .unwrap();
+    assert_eq!(cold.missing.len(), 128);
+    assert_eq!(cold.missing.first().unwrap().0, edited + 512);
+    assert_eq!(cold.missing.last().unwrap().0, edited + 385);
+
+    // Even when the whole feed was touched, never-failed work goes first.
+    let fresh = news(&pool, "newly-ready").await;
+    sqlx::query(
+        "UPDATE news_items SET updated_at=timezone('UTC',clock_timestamp()),
+             ingested_at=CASE WHEN id=$1::bigint THEN ingested_at-interval '1 day' ELSE ingested_at END",
+    )
+    .bind(fresh)
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let backlog = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(backlog.missing.first().map(|(id, _)| *id), Some(fresh));
 }

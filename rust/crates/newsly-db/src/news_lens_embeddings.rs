@@ -142,6 +142,10 @@ pub async fn scheduled_preparations(
     connection: &mut PgConnection,
     model: &str,
 ) -> Result<ScheduledPreparations, sqlx::Error> {
+    // A retry can fail after an edit, and a routine poll can touch an unchanged
+    // story. Scan past likely failures, then cap delivery after exact hash checks.
+    const DELIVERY_LIMIT: usize = 128;
+    const SCAN_LIMIT: i64 = 512;
     let rows = sqlx::query_as::<_, ScheduledStory>(
         r"
         SELECT n.id::bigint, n.summary_text, n.summary_key_points, n.raw_metadata,
@@ -157,21 +161,22 @@ pub async fn scheduled_preparations(
               WHERE e.news_item_id = n.id AND e.model = $1 AND e.encoder_version = $2
                 AND timezone('UTC', e.checked_at) >= COALESCE(n.updated_at, n.created_at)
           )
-        -- Give edits after a failure a slot ahead of likely cooling inputs.
-        -- Only an exact failed hash can suppress preparation below.
-        ORDER BY EXISTS (
-            SELECT 1 FROM processing_tasks t
+        -- Null first for no failure, then possible edits since enqueue, then
+        -- likely unchanged failures. Timestamps only rank the bounded scan.
+        ORDER BY (
+            SELECT max(t.created_at) >= COALESCE(n.updated_at, n.created_at)
+            FROM processing_tasks t
             WHERE t.task_type = 'prepare_news_lens' AND t.status = 'failed'
               AND t.payload->>'news_item_id' = n.id::text AND t.payload->>'embedding_model' = $1
               AND t.payload->>'encoder_version' = $2::integer::text
-              AND t.completed_at >= COALESCE(n.updated_at, n.created_at)
               AND t.completed_at >= timezone('UTC', now()) - interval '6 hours'
-        ), n.ingested_at DESC, n.id DESC
-        LIMIT 128
+        ) NULLS FIRST, n.ingested_at DESC, n.id DESC
+        LIMIT $3
         ",
     )
     .bind(model)
     .bind(ENCODER_VERSION)
+    .bind(SCAN_LIMIT)
     .fetch_all(&mut *connection)
     .await?;
     let considered = rows.len();
@@ -224,6 +229,7 @@ pub async fn scheduled_preparations(
     }
     let failed = preparation_failed_many(connection, &missing, model).await?;
     missing.retain(|(id, _)| !failed.contains(id));
+    missing.truncate(DELIVERY_LIMIT);
     Ok(ScheduledPreparations {
         considered,
         missing,
