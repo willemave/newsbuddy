@@ -370,6 +370,39 @@ async fn adapted_lens_narration_uses_document_chapters_for_articles_and_podcasts
         assert_eq!(reused.source_snapshot, original.source_snapshot);
         assert_eq!(reused.status, "completed");
         assert_eq!(reused.audio_storage_path.as_deref(), Some("existing.mp3"));
+        // Playback may finish after the edition that supplied this snapshot has retired.
+        sqlx::query("UPDATE briefing_segments SET status='retired' WHERE lens_id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let episode = crate::find_user_audio_episode(&pool, 100, original.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let first = crate::mark_audio_episode_sources_read(
+            &mut tx,
+            &episode,
+            crate::AudioEpisodeReadTrigger::Finish,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let replay = crate::mark_audio_episode_sources_read(
+            &mut tx,
+            &episode,
+            crate::AudioEpisodeReadTrigger::Finish,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(first.marked, 1);
+        assert_eq!(
+            (replay.marked, replay.retired, replay.version),
+            (0, 0, first.version)
+        );
+        tx.commit().await.unwrap();
     }
 }
 
@@ -427,4 +460,72 @@ async fn narration_retry_preserves_original_chapters_after_sources_are_read(pool
         .await
         .expect("original");
     assert_eq!(rolled_back[1].status, "failed");
+}
+
+#[sqlx::test]
+async fn briefing_read_retries_preserve_timestamps_and_the_current_version(pool: PgPool) {
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO users (id, apple_id, email, is_admin, is_active)
+        VALUES (100, 'reader', 'reader@example.com', false, true),
+               (101, 'other', 'other@example.com', false, true);
+        INSERT INTO briefing_lenses (id, user_id, key, tier, title, deck, position, status, centroid_weight)
+        VALUES (10, 100, 'articles', 'longform', 'Articles', '', 0, 'active', 0),
+               (11, 101, 'articles', 'longform', 'Articles', '', 0, 'active', 0);
+        INSERT INTO contents (id, content_type, url, status, content_metadata, is_aggregate)
+        SELECT n, 'article', 'https://example.com/' || n, 'completed', '{}', false
+        FROM generate_series(1,4) n;
+        INSERT INTO briefing_segments (lens_id, user_id, blocks, markdown_raw, narration_text,
+            source_keys, status, model, prompt_version, warnings)
+        VALUES (10, 100, '[]', '', '', '["content:1"]', 'active', 'test', '1', '[]'),
+               (10, 100, '[]', '', '', '["content:2"]', 'retired', 'test', '1', '[]'),
+               (11, 101, '[]', '', '', '["content:3"]', 'active', 'test', '1', '[]'),
+               (10, 100, '[]', '', '', '{"content:4":true}', 'active', 'test', '1', '[]');
+        "#,
+    ).execute(&pool).await.unwrap();
+    let keys = ["content:1".to_owned(), "content:1".to_owned()];
+    let mut tx = pool.begin().await.unwrap();
+    let first = mark_briefing_sources_read(&mut tx, 100, &keys)
+        .await
+        .unwrap();
+    assert_eq!((first.marked, first.retired, first.version), (1, 1, 1));
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE content_read_status SET read_at = '2026-11-01T00:00:00Z' WHERE user_id=100",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let repeated = mark_briefing_sources_read(&mut tx, 100, &keys)
+        .await
+        .unwrap();
+    assert_eq!(
+        (repeated.marked, repeated.retired, repeated.version),
+        (0, 0, 1)
+    );
+    let historical = mark_briefing_sources_read(
+        &mut tx,
+        100,
+        &[
+            "content:2".to_owned(),
+            "content:3".to_owned(),
+            "content:4".to_owned(),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (historical.marked, historical.retired, historical.version),
+        (1, 0, 2)
+    );
+    tx.commit().await.unwrap();
+    let read: Vec<(i32, bool)> = sqlx::query_as(
+        "SELECT content_id, read_at = '2026-11-01T00:00:00Z' FROM content_read_status
+         WHERE user_id = 100 ORDER BY content_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(read, [(1, true), (2, false)]);
 }

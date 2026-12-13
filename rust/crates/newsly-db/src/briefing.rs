@@ -553,7 +553,29 @@ pub async fn mark_briefing_sources_read(
     source_keys: &[String],
 ) -> Result<BriefingReadMarkProjection, BriefingRepositoryError> {
     let version = ensure_briefing_state_version(transaction, user_id).await?;
-    mark_sources_locked(transaction, user_id, source_keys, version).await
+    let (content, news) = parse_source_ids(source_keys);
+    let requested = source_key_strings(content, news).collect::<Vec<_>>();
+    // Read retries and narration completion can refer to an edition that has already retired.
+    let owned = sqlx::query_scalar::<_, String>(
+        r#"
+        SELECT DISTINCT source.key
+        FROM briefing_segments AS segment
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(segment.source_keys) = 'array'
+                 THEN segment.source_keys ELSE '[]'::jsonb END
+        ) AS source(key)
+        JOIN unnest($2::text[]) AS requested(key) ON requested.key = source.key
+        WHERE segment.user_id = $1::bigint
+          -- Pre-filter short scroll batches. For long lists, probing every key
+          -- against every segment costs more than expanding the arrays once.
+          AND (cardinality($2) > 32 OR segment.source_keys ?| $2)
+        "#,
+    )
+    .bind(user_id)
+    .bind(&requested)
+    .fetch_all(&mut **transaction)
+    .await?;
+    mark_sources_locked(transaction, user_id, &owned, version).await
 }
 
 pub async fn mark_briefing_lens_read(
@@ -575,26 +597,23 @@ pub async fn mark_briefing_lens_read(
     let Some(lens_id) = lens_id else {
         return Ok(None);
     };
-    let raw_keys = sqlx::query_scalar::<_, Value>(
+    // These keys already come from the user's own lens under the state lock.
+    let source_keys = sqlx::query_scalar::<_, String>(
         r#"
-        SELECT source_keys::jsonb FROM briefing_segments
-        WHERE lens_id = $1::bigint AND user_id = $2::bigint
-          AND status IN ('active', 'degraded')
+        SELECT source.key FROM briefing_segments AS segment
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(segment.source_keys) = 'array'
+                 THEN segment.source_keys ELSE '[]'::jsonb END
+        ) AS source(key)
+        WHERE segment.lens_id = $1::bigint AND segment.user_id = $2::bigint
+          AND segment.status IN ('active', 'degraded')
+          AND source.key ~ '^(news|content):[1-9][0-9]{0,9}$'
         "#,
     )
     .bind(lens_id)
     .bind(user_id)
     .fetch_all(&mut **transaction)
     .await?;
-    let mut source_keys = dedupe_source_keys(raw_keys.iter().flat_map(json_string_array));
-    // News keys still go through the idempotent insert so a representative can get its own mark.
-    let (content_ids, _) = parse_source_ids(&source_keys);
-    let read_content_keys = read_content_ids(&mut **transaction, user_id, &content_ids)
-        .await?
-        .into_iter()
-        .map(|id| format!("content:{id}"))
-        .collect::<HashSet<_>>();
-    source_keys.retain(|key| !read_content_keys.contains(key));
     mark_sources_locked(transaction, user_id, &source_keys, version)
         .await
         .map(Some)
@@ -851,57 +870,51 @@ pub(crate) async fn read_source_keys(
     source_keys: &[String],
 ) -> Result<HashSet<String>, sqlx::Error> {
     let (content_ids, news_ids) = parse_source_ids(source_keys);
-    let content = read_content_ids(&mut *connection, user_id, &content_ids).await?;
+    let content = if content_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT content_id::bigint FROM content_read_status
+            WHERE user_id = $1::bigint AND content_id = ANY($2::bigint[])
+            "#,
+        )
+        .bind(user_id)
+        .bind(&content_ids)
+        .fetch_all(&mut *connection)
+        .await?
+    };
     let news = if news_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_scalar::<_, i64>(read_news_keys_sql())
-            .bind(user_id)
-            .bind(&news_ids)
-            .fetch_all(connection)
-            .await?
+        sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT requested.id::bigint
+            FROM unnest($2::bigint[]) AS requested(id)
+            JOIN news_items AS requested_news ON requested_news.id = requested.id
+            WHERE EXISTS (
+                SELECT 1
+                FROM news_items AS member
+                JOIN news_item_read_status AS read_status ON read_status.news_item_id = member.id
+                WHERE read_status.user_id = $1::bigint
+                  AND coalesce(member.representative_news_item_id, member.id) =
+                      coalesce(requested_news.representative_news_item_id, requested_news.id)
+            )
+            "#,
+        )
+        .bind(user_id)
+        .bind(&news_ids)
+        .fetch_all(connection)
+        .await?
     };
-    Ok(content
+    Ok(source_key_strings(content, news).collect())
+}
+
+fn source_key_strings(content: Vec<i64>, news: Vec<i64>) -> impl Iterator<Item = String> {
+    content
         .into_iter()
         .map(|id| format!("content:{id}"))
         .chain(news.into_iter().map(|id| format!("news:{id}")))
-        .collect())
-}
-
-async fn read_content_ids<'e>(
-    executor: impl sqlx::Executor<'e, Database = Postgres>,
-    user_id: i64,
-    content_ids: &[i64],
-) -> Result<Vec<i64>, sqlx::Error> {
-    if content_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    sqlx::query_scalar::<_, i64>(
-        r#"
-        SELECT DISTINCT content_id::bigint FROM content_read_status
-        WHERE user_id = $1::bigint AND content_id = ANY($2::bigint[])
-        "#,
-    )
-    .bind(user_id)
-    .bind(content_ids)
-    .fetch_all(executor)
-    .await
-}
-
-const fn read_news_keys_sql() -> &'static str {
-    r#"
-    SELECT requested.id::bigint
-    FROM unnest($2::bigint[]) AS requested(id)
-    JOIN news_items AS requested_news ON requested_news.id = requested.id
-    WHERE EXISTS (
-        SELECT 1
-        FROM news_items AS member
-        JOIN news_item_read_status AS read_status ON read_status.news_item_id = member.id
-        WHERE read_status.user_id = $1::bigint
-          AND coalesce(member.representative_news_item_id, member.id) =
-              coalesce(requested_news.representative_news_item_id, requested_news.id)
-    )
-    "#
 }
 
 /// Ensure the user's briefing state exists and lock its current version.
@@ -944,15 +957,15 @@ async fn mark_sources_locked(
     } else {
         sqlx::query_scalar::<_, i64>(
             r#"
-            WITH existing AS (
-                SELECT id FROM contents WHERE id = ANY($2::bigint[])
-            ), upserted AS (
+            WITH inserted AS (
                 INSERT INTO content_read_status (user_id, content_id, read_at, created_at)
-                SELECT $1::bigint::integer, id, timezone('UTC', now()), timezone('UTC', now())
-                FROM existing
-                ON CONFLICT (user_id, content_id) DO UPDATE SET read_at = EXCLUDED.read_at
+                SELECT $1::bigint::integer, id, now(), now()
+                FROM contents WHERE id = ANY($2::bigint[])
+                ORDER BY id
+                ON CONFLICT (user_id, content_id) DO NOTHING
+                RETURNING content_id
             )
-            SELECT count(*)::bigint FROM existing
+            SELECT count(*) FROM inserted
             "#,
         )
         .bind(user_id)
@@ -969,12 +982,6 @@ async fn mark_sources_locked(
                 SELECT news.id, news.representative_news_item_id
                 FROM news_items AS news
                 WHERE news.id = ANY($2::bigint[])
-                  AND EXISTS (
-                      SELECT 1 FROM briefing_segments AS segment
-                      WHERE segment.user_id = $1::bigint
-                        AND segment.source_keys::jsonb @>
-                            jsonb_build_array('news:' || news.id::text)
-                  )
             ), targets AS (
                 SELECT id AS target_id FROM authorized
                 UNION SELECT representative_news_item_id FROM authorized
@@ -984,6 +991,7 @@ async fn mark_sources_locked(
                 SELECT $1::bigint::integer, target_id,
                        timezone('UTC', now()), timezone('UTC', now())
                 FROM targets
+                ORDER BY target_id
                 ON CONFLICT (user_id, news_item_id) DO NOTHING
                 RETURNING news_item_id
             )
