@@ -59,6 +59,24 @@ def test_static_article_policy_extracts_metadata_and_feed() -> None:
     assert document.issue is None
 
 
+def test_metadata_preserves_inert_titles_and_late_feed_links() -> None:
+    html = b"""
+    <template><title>Preview only</title></template>
+    <script>const text = '<meta name="author" content="Wrong">'</script>
+    <article><p>Reporting continues here.</p></article>
+    <meta name="author" content="Byline" content="Updated byline">
+    <meta property="article:published_time" content="2026-12-12T20:03:00Z">
+    <link rel="alternate" type="application/atom+xml" href="../feed">
+    """
+    document = parse_static_document(PublicFetch("https://example.com/news/1", html, "text/html"))
+
+    assert document.title == "Untitled"
+    assert document.author == "Updated byline"
+    assert document.published_at == datetime(2026, 12, 12, 20, 3, tzinfo=UTC)
+    assert document.feed_links == ("https://example.com/feed",)
+    assert "Reporting continues here." in document.markdown
+
+
 def test_pubmed_policy_prefers_pmc_full_text() -> None:
     html = """
     <aside id="full-text-links">

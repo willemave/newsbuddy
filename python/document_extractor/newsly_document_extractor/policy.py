@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
 import trafilatura
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, SoupStrainer
 from dateutil.parser import ParserError
 from dateutil.parser import parse as parse_date
 from pydantic import HttpUrl
@@ -300,6 +300,12 @@ def _parse_published_at(value: str | None) -> datetime | None:
     return parsed
 
 
+def _metadata_soup(html: str) -> BeautifulSoup:
+    # Keep the containers that give title text special meaning in Beautiful Soup.
+    tags = SoupStrainer(["title", "meta", "link", "template", "rt", "rp"])
+    return BeautifulSoup(html, "html.parser", parse_only=tags)
+
+
 def _metadata_value(soup: BeautifulSoup, *names: str) -> str | None:
     for name in names:
         tag = soup.find("meta", attrs={"property": name}) or soup.find("meta", attrs={"name": name})
@@ -420,7 +426,7 @@ def parse_static_document(document: PublicFetch) -> StaticDocument:
     """Extract deterministic static article data from an already bounded fetch."""
 
     html = decode_document(document)
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _metadata_soup(html)
     title = (
         _metadata_value(soup, "og:title", "twitter:title")
         or (soup.title.get_text(" ", strip=True) if soup.title else None)
@@ -858,7 +864,7 @@ class ExtractionPolicy:
                 break
 
         browser_html = str(getattr(result, "html", None) or cleaned_html)
-        soup = await asyncio.to_thread(BeautifulSoup, browser_html, "html.parser")
+        soup = await asyncio.to_thread(_metadata_soup, browser_html)
         author = _metadata_value(soup, "author", "article:author")
         published_at = _parse_published_at(
             _metadata_value(soup, "article:published_time", "datePublished", "date")
