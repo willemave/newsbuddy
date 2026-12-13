@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use report::SmokeReport;
 use scenarios::SmokeConfig;
-use url::Url;
+use url::{Host, Url};
 
 #[derive(Debug, Parser)]
 #[command(about = "Run Newsly's live local-staging API smoke scenarios")]
@@ -57,11 +57,14 @@ fn validate_loopback(base_url: &Url) -> Result<()> {
     if !matches!(base_url.scheme(), "http" | "https") {
         bail!("base-url must use HTTP or HTTPS");
     }
-    let host = base_url
-        .host_str()
-        .context("base-url must include a host")?;
-    if !matches!(host, "127.0.0.1" | "localhost" | "::1") {
-        bail!("local-staging smoke refuses non-loopback base-url {host:?}");
+    let host = base_url.host().context("base-url must include a host")?;
+    let allowed = match host {
+        Host::Domain(name) => name == "localhost",
+        Host::Ipv4(address) => address == std::net::Ipv4Addr::LOCALHOST,
+        Host::Ipv6(address) => address == std::net::Ipv6Addr::LOCALHOST,
+    };
+    if !allowed {
+        bail!("local-staging smoke refuses non-loopback base-url {host}");
     }
     Ok(())
 }
@@ -87,7 +90,11 @@ mod tests {
     fn local_staging_rejects_external_origins() {
         let external = Url::parse("https://news.example.com").unwrap();
         assert!(validate_loopback(&external).is_err());
-        for value in ["http://127.0.0.1:18000", "http://localhost:18000"] {
+        for value in [
+            "http://127.0.0.1:18000",
+            "http://localhost:18000",
+            "http://[::1]:18000",
+        ] {
             assert!(validate_loopback(&Url::parse(value).unwrap()).is_ok());
         }
     }
