@@ -4643,3 +4643,16 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Decisions:** Preserve the v1 Python boundary (P24), user-scoped reads, exact-lease publication and existing public contracts. Use disposable PostgreSQL and public snapshots.
 - **Validation:** Baseline Rust workspace 1,292 passed, nine ignored. Pipeline API fixtures 14 passed with local binaries, Python extractor 67 passed.
 - **Remaining:** Differential benchmarks, scoped regressions and final workspace checks.
+
+### 2026-12-13 — `daneel/rust-pipelines-20261213` — Briefing and ingestion checks
+
+- Replaced per-row publication checks with one user-scoped key set and filtered the inbox before reading content metadata. Preserved first-edition, Full, retry and evidence rules. All 38 paired local preparation runs agreed on ordered IDs, decisions and lens counts.
+- Batched exact vector reads, repaired unusable stored vectors and closed the race between the refresh successor and the embedding finalizer. Real PostgreSQL tests cover both lock orders, a concurrent sweep reservation, and provider backoff.
+- Also checked the shared enqueue identities, chat visibility, feed redirects, podcast title matching, article classification, replay validation, and local CLI preflight.
+
+### 2026-12-13 — `daneel/rust-pipelines-20261213` — Rust assessment and verification
+
+- On local PostgreSQL 15.18, ten paired API-to-queue runs with production-sized synthetic inputs reduced median Briefing worker time from 53.42 s to 334 ms. The same 40 ordered keys and filter outcomes produced 40 jobs. Five confirmations at `6856fe5b` took a median 332 ms. Those timings end at source handoff. They exclude composition and live providers.
+- Fixed repeated read counts, authorized source batches against owned editions and preserved evidence through News merges. Verified cached scheduler inputs before delivery, with exact failure cooldowns. Measured fewer jobs with the same provider calls. Simplified hash, history, clustering and replay work. Checked both Swift generator targets against untyped JSON including explicit null. Current contract output is unchanged.
+- Retained P24 extraction isolation. A static Rust prototype lost 0.031 mean F1 on 181 independently labeled pages, and a shorter browser wait missed late content. Narrower Python metadata parsing preserved all fields on 320 pages with a median paired time reduction of 22.8%.
+- Rust workspace 1,356 passed and nine ignored. The ingestion subset passed all 13 checks. Python evals passed 219 and extraction passed 68. Architecture, size, format, Clippy, offline build, SQLx, public contract, Ruff and mypy checks passed. Local API and worker tests included a blocked categorizer, a missing citation, read retries and concurrent refreshes. No production writes, paid provider tests or distribution. Validate timing and eligibility during a separately authorized rollout.
