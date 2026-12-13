@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::provider_env::{ProviderEnvError, clean_env, secret_env, u64_from_env};
-use crate::public_http::{MAX_SOURCE_RESPONSE_BYTES, PublicHttpError, fetch_public};
+use crate::public_http::{
+    MAX_SOURCE_RESPONSE_BYTES, PublicDocument, PublicHttpError, fetch_public,
+};
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use newsly_domain::AggregatorKey;
@@ -199,8 +201,8 @@ impl ScrapeGateway {
         &self,
         target: &FeedScrapeTarget,
     ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
-        let bytes = self.fetch_public_bytes(&target.feed_url, None).await?;
-        normalize_feed_document(target, bytes.as_slice())
+        let document = self.fetch_public_document(&target.feed_url, None).await?;
+        feed::normalize_feed_document_at(target, &document.body, document.effective_url.as_str())
     }
 
     /// Fetches all configured Reddit targets with one shared application access token.
@@ -633,9 +635,19 @@ impl ScrapeGateway {
         source_url: &str,
         max_response_bytes: Option<usize>,
     ) -> Result<Vec<u8>, ScrapeGatewayError> {
+        self.fetch_public_document(source_url, max_response_bytes)
+            .await
+            .map(|document| document.body)
+    }
+
+    async fn fetch_public_document(
+        &self,
+        source_url: &str,
+        max_response_bytes: Option<usize>,
+    ) -> Result<PublicDocument, ScrapeGatewayError> {
         fetch_public(source_url, self.http_timeout, max_response_bytes, DEFAULT_USER_AGENT,
             "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.1")
-            .await.map(|document| document.body).map_err(|error| match error {
+            .await.map_err(|error| match error {
                 PublicHttpError::Status {status, retry_after} => ScrapeGatewayError::HttpStatus {status, retry_after},
                 PublicHttpError::Http(error) => ScrapeGatewayError::Http(error),
                 PublicHttpError::Url(error) => ScrapeGatewayError::PublicUrl(error),

@@ -32,9 +32,25 @@ pub fn normalize_feed_document(
     target: &FeedScrapeTarget,
     bytes: &[u8],
 ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
+    normalize_feed_document_at(target, bytes, &target.feed_url)
+}
+
+pub(super) fn normalize_feed_document_at(
+    target: &FeedScrapeTarget,
+    bytes: &[u8],
+    base_url: &str,
+) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
     let normalized = crate::feed_document::preserve_direct_media_urls(bytes)
         .map_err(|error| ScrapeGatewayError::Feed(error.to_string()))?;
-    let feed = feed_rs::parser::parse(normalized.as_slice())
+    let base = Url::parse(base_url).ok();
+    let feed_urls = [base_url, target.feed_url.as_str()]
+        .into_iter()
+        .filter_map(normalize_http_url)
+        .collect::<BTreeSet<_>>();
+    let feed = feed_rs::parser::Builder::new()
+        .base_uri(base.as_ref())
+        .build()
+        .parse(normalized.as_slice())
         .map_err(|error| ScrapeGatewayError::Feed(error.to_string()))?;
     let feed_metadata = FeedMetadata {
         title: feed
@@ -51,7 +67,12 @@ pub fn normalize_feed_document(
             .as_ref()
             .and_then(|value| clean(Some(value.content.clone()))),
     };
-    let repeated_entry_urls = repeated_entry_urls(&feed.entries);
+    // Only podcast episode identity needs a whole-feed duplicate-page scan.
+    let repeated_entry_urls = if target.scraper_type == "podcast_rss" {
+        repeated_entry_urls(&feed.entries)
+    } else {
+        BTreeSet::new()
+    };
     let podcast_metadata = if target.scraper_type == "podcast_rss" {
         podcast_entry_metadata(bytes)
     } else {
@@ -65,7 +86,14 @@ pub fn normalize_feed_document(
         let podcast = podcast_metadata
             .get(entry_index)
             .unwrap_or(&empty_podcast_metadata);
-        match normalize_feed_entry(target, entry, &feed_metadata, &repeated_entry_urls, podcast) {
+        match normalize_feed_entry(
+            target,
+            entry,
+            &feed_metadata,
+            &repeated_entry_urls,
+            podcast,
+            &feed_urls,
+        ) {
             Ok(Some(item)) if target.known_urls.contains(&item.url) => {
                 if target.entry_selection == FeedEntrySelection::StopAtKnown {
                     break;
@@ -90,6 +118,7 @@ fn normalize_feed_entry(
     feed: &FeedMetadata,
     repeated_entry_urls: &BTreeSet<String>,
     podcast: &PodcastEntryMetadata,
+    feed_urls: &BTreeSet<String>,
 ) -> Result<Option<ScrapedContentItem>, String> {
     let title = entry
         .title
@@ -105,9 +134,16 @@ fn normalize_feed_entry(
             entry.id
         ));
     }
-    let Some(url) = feed_entry_url(target, entry, audio_url.as_deref(), repeated_entry_urls)
-        .and_then(|value| normalize_http_url(&value))
-    else {
+    // A resolved empty/fragment-only link must not ingest the feed document itself.
+    let Some(url) = feed_entry_url(
+        target,
+        entry,
+        audio_url.as_deref(),
+        repeated_entry_urls,
+        feed_urls,
+    )
+    .and_then(|value| normalize_http_url(&value))
+    .filter(|url| !feed_urls.contains(url)) else {
         return Err(format!("{}: feed entry has no usable URL", entry.id));
     };
     if url.chars().count() > 2048 {
@@ -191,6 +227,7 @@ fn feed_entry_url(
     entry: &feed_rs::model::Entry,
     audio_url: Option<&str>,
     repeated_entry_urls: &BTreeSet<String>,
+    feed_urls: &BTreeSet<String>,
 ) -> Option<String> {
     if target.scraper_type != "podcast_rss" {
         return entry_html_url(entry);
@@ -198,9 +235,17 @@ fn feed_entry_url(
     entry_html_url(entry)
         .filter(|value| {
             is_specific_entry_url(value)
-                && normalize_http_url(value).is_some_and(|url| !repeated_entry_urls.contains(&url))
+                && normalize_http_url(value).is_some_and(|url| {
+                    !feed_urls.contains(&url) && !repeated_entry_urls.contains(&url)
+                })
         })
-        .or_else(|| is_specific_entry_url(&entry.id).then(|| entry.id.clone()))
+        .or_else(|| {
+            is_specific_entry_url(&entry.id)
+                .then(|| entry.id.clone())
+                .filter(|value| {
+                    normalize_http_url(value).is_some_and(|url| !feed_urls.contains(&url))
+                })
+        })
         .or_else(|| audio_url.map(str::to_owned))
 }
 
