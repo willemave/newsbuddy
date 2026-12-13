@@ -15,7 +15,7 @@ use super::{
         source_from_news, visible_cohort_news_sql, visible_news_sql, visible_pending_news_sql,
     },
 };
-use crate::news_filter::{EVALUATOR_VERSION, admitted_news_sql};
+use crate::news_filter::{EVALUATOR_VERSION, PUBLISHED_SOURCE_KEYS_CTE, admitted_news_sql};
 use crate::news_filter_preferences::NewsFilterPreferenceRecord;
 
 // Bound normal catch-up as well as the frozen first cohort. Full rebuilds retain
@@ -271,8 +271,20 @@ pub(super) async fn seed_content_pending(
     user_id: i64,
     full: bool,
 ) -> Result<usize, sqlx::Error> {
-    Ok(sqlx::query(
+    // Discard read memberships before touching large content metadata. The independent
+    // key set is evaluated once even when the inbox holds years of read items.
+    Ok(sqlx::query(AssertSqlSafe(format!(
         r#"
+        WITH unread AS MATERIALIZED (
+            SELECT membership.content_id
+            FROM content_status AS membership
+            WHERE membership.user_id = $1::bigint AND membership.status = 'inbox'
+              AND NOT EXISTS (
+                  SELECT 1 FROM content_read_status AS read_status
+                  WHERE read_status.user_id = membership.user_id
+                    AND read_status.content_id = membership.content_id
+              )
+        ), {PUBLISHED_SOURCE_KEYS_CTE}
         INSERT INTO briefing_pending_sources (
             user_id, lens_key, source_kind, source_id, enqueued_at
         )
@@ -280,41 +292,26 @@ pub(super) async fn seed_content_pending(
             $1::bigint::integer,
             CASE WHEN content.content_type = 'podcast' THEN 'podcasts' ELSE 'articles' END,
             'content', content.id, timezone('UTC', clock_timestamp())
-        FROM contents AS content
-        JOIN content_status AS membership
-          ON membership.content_id = content.id
-         AND membership.user_id = $1::bigint
-         AND membership.status = 'inbox'
+        FROM unread
+        JOIN contents AS content ON content.id = unread.content_id
         WHERE content.status = 'completed'
           AND content.content_type IN ('article', 'podcast')
           AND NULLIF(COALESCE(
-              content.content_metadata::jsonb #> '{domain,image_generated_at}',
+              content.content_metadata::jsonb #> '{{domain,image_generated_at}}',
               content.content_metadata::jsonb -> 'image_generated_at'
           ), 'null'::jsonb) IS NOT NULL
           AND NULLIF(COALESCE(
-              content.content_metadata::jsonb #> '{domain,image_url}',
+              content.content_metadata::jsonb #> '{{domain,image_url}}',
               content.content_metadata::jsonb -> 'image_url',
-              content.content_metadata::jsonb #> '{domain,thumbnail_url}',
+              content.content_metadata::jsonb #> '{{domain,thumbnail_url}}',
               content.content_metadata::jsonb -> 'thumbnail_url'
           ), 'null'::jsonb) IS NOT NULL
-          AND NOT EXISTS (
-              SELECT 1 FROM content_read_status AS read_status
-              WHERE read_status.user_id = $1::bigint
-                AND read_status.content_id = content.id
-          )
-          AND (
-              $2::boolean IS TRUE OR NOT EXISTS (
-                  SELECT 1
-                  FROM briefing_segments AS segment,
-                       jsonb_array_elements_text(segment.source_keys::jsonb) AS source_key(value)
-                  WHERE segment.user_id = $1::bigint
-                    AND segment.status IN ('active', 'degraded')
-                    AND source_key.value = 'content:' || content.id::text
-              )
-          )
+          AND ($2::boolean OR ('content:' || content.id::text) NOT IN (
+              SELECT source_key FROM published_source_keys WHERE source_key LIKE 'content:%'
+          ))
         ON CONFLICT (user_id, source_kind, source_id) DO NOTHING
-        "#,
-    )
+        "#
+    )))
     .bind(user_id)
     .bind(full)
     .execute(&mut **transaction)

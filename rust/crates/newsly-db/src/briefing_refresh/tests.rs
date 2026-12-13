@@ -353,6 +353,62 @@ async fn publication_atomically_replaces_pending_ownership_with_a_segment(pool: 
 }
 
 #[sqlx::test]
+async fn content_admission_skips_coverage_unless_rebuilding_and_ignores_unrelated_keys(
+    pool: PgPool,
+) {
+    let user_id = insert_eligible_article(&pool).await;
+    let publication = article_publication(prepare_article(&pool, user_id).await);
+    let mut tx = pool.begin().await.unwrap();
+    apply_briefing_refresh(&mut tx, &publication, &test_config())
+        .await
+        .unwrap();
+    let key = &publication.append_segments[0].segment.source_keys[0];
+    sqlx::query(
+        "UPDATE briefing_segments SET status='degraded', source_keys=$2 WHERE user_id=$1::bigint",
+    )
+    .bind(user_id)
+    .bind(json!([null, key, key]))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        super::preparation::seed_content_pending(&mut tx, user_id, false)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        super::preparation::seed_content_pending(&mut tx, user_id, true)
+            .await
+            .unwrap(),
+        1
+    );
+    sqlx::query("DELETE FROM briefing_pending_sources WHERE user_id=$1::bigint")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE briefing_segments SET source_keys=$2 WHERE user_id=$1::bigint")
+        .bind(user_id)
+        .bind(json!({"unrelated": true}))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        super::preparation::seed_content_pending(&mut tx, user_id, false)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        super::preparation::seed_content_pending(&mut tx, user_id, false)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[sqlx::test]
 async fn stale_version_preserves_pending_sources_and_the_last_usable_edition(pool: PgPool) {
     let user_id = insert_eligible_article(&pool).await;
     let publication = article_publication(prepare_article(&pool, user_id).await);
