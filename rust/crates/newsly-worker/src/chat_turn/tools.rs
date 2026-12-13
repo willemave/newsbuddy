@@ -73,9 +73,19 @@ pub(super) struct ChatToolDependencies {
 }
 
 #[derive(Debug)]
+struct ChatToolScope {
+    user_id: i64,
+    session_id: i64,
+    message_id: i64,
+    stream_generation: i32,
+    llm_task_id: Option<i64>,
+    workspace_path: String,
+}
+
+#[derive(Debug)]
 pub(super) struct ChatToolExecutor {
     dependencies: ChatToolDependencies,
-    snapshot: ChatTaskSnapshot,
+    snapshot: ChatToolScope,
     sandbox: Mutex<Option<ChatSandboxState>>,
     /// Subscription cards from every discovery call this turn, first occurrence wins.
     feed_options: StdMutex<Vec<AssistantFeedOption>>,
@@ -90,10 +100,17 @@ struct ChatSandboxState {
 }
 
 impl ChatToolExecutor {
-    pub(super) fn new(dependencies: ChatToolDependencies, snapshot: ChatTaskSnapshot) -> Self {
+    pub(super) fn new(dependencies: ChatToolDependencies, snapshot: &ChatTaskSnapshot) -> Self {
         Self {
             dependencies,
-            snapshot,
+            snapshot: ChatToolScope {
+                user_id: snapshot.user_id,
+                session_id: snapshot.session_id,
+                message_id: snapshot.message_id,
+                stream_generation: snapshot.stream_generation,
+                llm_task_id: snapshot.llm_task_id,
+                workspace_path: snapshot.workspace_path.clone(),
+            },
             sandbox: Mutex::new(None),
             feed_options: StdMutex::new(Vec::new()),
             completed_actions: StdMutex::new(Vec::new()),

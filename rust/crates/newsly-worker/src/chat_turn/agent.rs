@@ -211,7 +211,7 @@ impl ChatAgentRuntime {
                 deadline: deadline - self.config.final_answer_reserve,
                 cancellation: tool_cancellation.clone(),
             },
-            snapshot.clone(),
+            snapshot,
         ));
         let events = Arc::new(ChatEvents::new(self.pool.clone(), snapshot));
         let definitions = ChatToolExecutor::definitions();
