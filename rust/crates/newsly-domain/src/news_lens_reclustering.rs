@@ -455,8 +455,9 @@ fn fit_spherical(
             }
         }
         for (center, sum) in centers.iter_mut().zip(sums) {
-            if norm(&sum) > f64::EPSILON {
-                *center = normalized(sum);
+            let length = norm(&sum);
+            if length > f64::EPSILON {
+                *center = normalized(sum, length);
             }
         }
         if assigned == labels {
@@ -785,20 +786,19 @@ fn normalized_checked(
     kind: &'static str,
     id: &str,
 ) -> Result<Vec<f64>, NewsLensReclusteringError> {
-    if vector.is_empty()
-        || expected_dimensions.is_some_and(|expected| vector.len() != expected)
-        || vector.iter().any(|value| !value.is_finite())
-        || norm(vector) <= f64::EPSILON
+    let length = norm(vector);
+    if expected_dimensions.is_some_and(|expected| vector.len() != expected)
+        || !length.is_finite()
+        || length <= f64::EPSILON
     {
         return Err(NewsLensReclusteringError::InvalidVector {
             kind,
             id: id.to_owned(),
         });
     }
-    Ok(normalized(vector.to_vec()))
+    Ok(normalized(vector.to_vec(), length))
 }
-fn normalized(mut vector: Vec<f64>) -> Vec<f64> {
-    let length = norm(&vector);
+fn normalized(mut vector: Vec<f64>, length: f64) -> Vec<f64> {
     for value in &mut vector {
         *value /= length;
     }

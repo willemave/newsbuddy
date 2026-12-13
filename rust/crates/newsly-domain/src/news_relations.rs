@@ -180,14 +180,14 @@ impl EmbeddingVectorStore {
                     actual: item.vector.len(),
                 });
             }
-            if item.vector.iter().any(|component| !component.is_finite()) {
-                return Err(InvalidEmbeddingBundle::NonFiniteVector { id: item.id });
-            }
             let squared_norm = item
                 .vector
                 .iter()
                 .map(|component| component.powi(2))
                 .sum::<f64>();
+            if !squared_norm.is_finite() {
+                return Err(InvalidEmbeddingBundle::NonFiniteVector { id: item.id });
+            }
             if squared_norm <= f64::EPSILON {
                 return Err(InvalidEmbeddingBundle::ZeroNormVector { id: item.id });
             }
@@ -292,7 +292,7 @@ pub enum InvalidEmbeddingBundle {
         expected: usize,
         actual: usize,
     },
-    #[error("embedding item {id} contains a non-finite component")]
+    #[error("embedding item {id} has a non-finite squared norm")]
     NonFiniteVector { id: String },
     #[error("embedding item {id} has zero norm")]
     ZeroNormVector { id: String },
@@ -932,6 +932,22 @@ fn is_sha256(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overflowing_norm_is_not_a_valid_relation_embedding() {
+        let result = EmbeddingVectorStore::new(
+            2,
+            [EmbeddingVector {
+                id: "overflow".into(),
+                text_sha256: "0".repeat(64),
+                vector: vec![f64::MAX, 1.0],
+            }],
+        );
+        assert!(matches!(
+            result,
+            Err(InvalidEmbeddingBundle::NonFiniteVector { .. })
+        ));
+    }
 
     #[test]
     fn production_relation_thresholds_have_one_default_owner() {

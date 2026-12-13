@@ -4635,3 +4635,11 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Changes:** Added Create Deck immediately before the Newsbuddy icon on News detail. Reused the article deck creation sheet and the News source request. The server saves the linked article, then waits for readable source text before starting generation.
 - **Validation:** The `newsly` scheme passed 19 focused tests on iPhone 17e (iOS 26.5). On the real Briefing News detail route, a loopback API fixture received the News item ID and typed focus, returned HTTP 202, and the app dismissed the sheet and showed “Deck started.” Screenshots and request evidence are in `/tmp/newsly-briefing-create-deck-evidence/`.
 - **Remaining:** Live provider generation was outside local validation.
+
+### 2026-12-13 — `daneel/rust-pipelines-20261213` — Rust pipeline assessment
+
+- **Status:** In progress from `a396f7e7`.
+- **Scope:** All Rust crates, ingestion through publication, isolated extractor comparison and offline replay.
+- **Decisions:** Preserve the v1 Python boundary (P24), user-scoped reads, exact-lease publication and existing public contracts. Use disposable PostgreSQL and public snapshots.
+- **Validation:** Baseline Rust workspace 1,292 passed, nine ignored. Pipeline API fixtures 14 passed with local binaries, Python extractor 67 passed.
+- **Remaining:** Differential benchmarks, scoped regressions and final workspace checks.

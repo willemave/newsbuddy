@@ -199,3 +199,17 @@ fn duplicate_event_noise_does_not_reseed_and_terminates() {
             .all(|cluster| !matches!(cluster.identity, NewsLensClusterIdentity::New))
     );
 }
+
+#[test]
+fn overflowing_norm_cannot_turn_a_story_into_a_zero_vector() {
+    let input = NewsLensReclusteringInput {
+        now: 10,
+        stories: vec![story("a", "event", 1, f64::MAX, 1.0)],
+        existing_clusters: Vec::new(),
+        config: NewsLensReclusteringConfig::default(),
+    };
+    assert!(matches!(
+        plan_news_lens_reclustering(&input),
+        Err(NewsLensReclusteringError::InvalidVector { kind: "story", .. })
+    ));
+}
