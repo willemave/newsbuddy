@@ -42,9 +42,7 @@ pub(super) fn input(
             && prior.clusters.len() <= 10
             && prior.clusters.iter().all(|tracked| {
                 let center = &tracked.cluster.center;
-                Some(center.len()) == width
-                    && center.iter().all(|value| value.is_finite())
-                    && center.iter().any(|value| *value != 0.0)
+                Some(center.len()) == width && newsly_domain::news_embedding_norm(center).is_some()
             })
     });
     if let Some(prior) = compatible_prior {
@@ -60,8 +58,7 @@ pub(super) fn input(
             let Some(center) = lens.centroid.as_ref().filter(|vector| {
                 lens.centroid_model.as_deref() == Some(model.as_str())
                     && Some(vector.len()) == width
-                    && vector.iter().all(|value| value.is_finite())
-                    && vector.iter().any(|value| *value != 0.0)
+                    && newsly_domain::news_embedding_norm(vector).is_some()
             }) else {
                 continue;
             };

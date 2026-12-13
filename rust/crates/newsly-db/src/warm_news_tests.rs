@@ -68,14 +68,20 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
         news_item_id: id,
         model: "test-model".into(),
         input_hash: embeddings::input_hash(&text),
-        vector: vec![0.1, 0.2],
+        update: embeddings::NewsEmbeddingUpdate::Store(vec![0.1, 0.2]),
     };
+    let reuse = embeddings::PreparedNewsEmbedding {
+        update: embeddings::NewsEmbeddingUpdate::Reuse,
+        ..e.clone()
+    };
+    assert!(!embeddings::save(&mut c, &reuse).await.unwrap());
     assert!(embeddings::save(&mut c, &e).await.unwrap());
+    assert!(embeddings::save(&mut c, &reuse).await.unwrap());
     assert_eq!(
         embeddings::load(&mut c, id, "test-model", &text)
             .await
             .unwrap(),
-        Some(e.vector.clone())
+        Some(vec![0.1, 0.2])
     );
     assert!(
         embeddings::load(&mut c, id, "other-model", &text)
@@ -83,8 +89,34 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
             .unwrap()
             .is_none()
     );
+    // The database constrains shape, so a legacy zero vector can still match the entire key.
+    sqlx::query("UPDATE news_lens_embeddings SET vector='[0,0]' WHERE news_item_id=$1::bigint")
+        .bind(id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        embeddings::load(&mut c, id, "test-model", &text)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(embeddings::save(&mut c, &e).await.unwrap());
+    assert_eq!(
+        embeddings::load(&mut c, id, "test-model", &text)
+            .await
+            .unwrap(),
+        Some(vec![0.1, 0.2])
+    );
+    for vector in [vec![], vec![0.0, 0.0], vec![f64::MAX, 1.0]] {
+        let invalid = embeddings::PreparedNewsEmbedding {
+            update: embeddings::NewsEmbeddingUpdate::Store(vector),
+            ..e.clone()
+        };
+        assert!(!embeddings::save(&mut c, &invalid).await.unwrap());
+    }
     let mut wrong_dimensions = e.clone();
-    wrong_dimensions.vector = vec![0.5];
+    wrong_dimensions.update = embeddings::NewsEmbeddingUpdate::Store(vec![0.5]);
     assert!(embeddings::save(&mut c, &wrong_dimensions).await.is_err());
     sqlx::query("UPDATE news_items SET summary_text='Changed' WHERE id=$1::bigint")
         .bind(id)
@@ -92,6 +124,7 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
         .await
         .unwrap();
     assert!(!embeddings::save(&mut c, &e).await.unwrap());
+    assert!(!embeddings::save(&mut c, &reuse).await.unwrap());
     let text = embeddings::source(&mut c, id)
         .await
         .unwrap()
@@ -105,7 +138,7 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
     );
     let mut invalid = e;
     invalid.input_hash = embeddings::input_hash(&text);
-    invalid.vector = vec![f64::NAN];
+    invalid.update = embeddings::NewsEmbeddingUpdate::Store(vec![f64::NAN]);
     assert!(!embeddings::save(&mut c, &invalid).await.unwrap());
 }
 

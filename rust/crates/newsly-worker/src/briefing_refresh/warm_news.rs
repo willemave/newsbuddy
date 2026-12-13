@@ -3,7 +3,7 @@ use crate::{
     HandlerExecution, HandlerFinalizerFuture, HandlerFuture, LeaseHealth, TaskFinalizer,
     TaskFinalizerResult, TaskHandler,
 };
-use newsly_db::news_lens_embeddings::{self, PreparedNewsEmbedding};
+use newsly_db::news_lens_embeddings::{self, NewsEmbeddingUpdate, PreparedNewsEmbedding};
 use newsly_queue::{EnqueueRequest, OwnedWorkPlan, TaskResult, TaskType};
 use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
@@ -92,13 +92,15 @@ async fn prepare(
             return Ok(Preparation::Absent);
         };
         let text = source.embedding_text();
-        if let Some(vector) = news_lens_embeddings::load(&mut connection, id, &model, &text).await?
+        if news_lens_embeddings::load(&mut connection, id, &model, &text)
+            .await?
+            .is_some()
         {
             return Ok(Preparation::Ready(PreparedNewsEmbedding {
                 news_item_id: id,
                 model,
                 input_hash: news_lens_embeddings::input_hash(&text),
-                vector,
+                update: NewsEmbeddingUpdate::Reuse,
             }));
         }
         if news_lens_embeddings::preparation_failed(&mut connection, id, &model, &text).await? {
@@ -162,10 +164,7 @@ async fn prepare(
         return Err("news embedding response count mismatch".into());
     }
     let vector = batch.vectors.remove(0);
-    if vector.is_empty()
-        || vector.iter().any(|v| !v.is_finite())
-        || !vector.iter().any(|v| *v != 0.0)
-    {
+    if newsly_domain::news_embedding_norm(&vector).is_none() {
         return Err("invalid news embedding vector".into());
     }
     let expected_dimensions: Option<i32> =
@@ -182,7 +181,7 @@ async fn prepare(
         news_item_id: id,
         model,
         input_hash: news_lens_embeddings::input_hash(&text),
-        vector,
+        update: NewsEmbeddingUpdate::Store(vector),
     }))
 }
 
@@ -371,7 +370,7 @@ mod readiness_tests {
                         news_item_id: id,
                         model: "test-model".into(),
                         input_hash: hash,
-                        vector: vec![0.2, 0.8],
+                        update: NewsEmbeddingUpdate::Store(vec![0.2, 0.8]),
                     },
                 )
                 .await
@@ -465,7 +464,7 @@ mod wakeup_tests {
             news_item_id: id,
             model: "test-model".into(),
             input_hash: news_lens_embeddings::input_hash(&source.embedding_text()),
-            vector: vec![0.2, 0.8],
+            update: NewsEmbeddingUpdate::Store(vec![0.2, 0.8]),
         }
     }
 

@@ -15,7 +15,13 @@ pub struct PreparedNewsEmbedding {
     pub news_item_id: i64,
     pub model: String,
     pub input_hash: String,
-    pub vector: Vec<f64>,
+    pub update: NewsEmbeddingUpdate,
+}
+
+#[derive(Debug, Clone)]
+pub enum NewsEmbeddingUpdate {
+    Reuse,
+    Store(Vec<f64>),
 }
 
 pub async fn load(
@@ -28,9 +34,7 @@ pub async fn load(
         .bind(id).bind(model).bind(input_hash(text)).bind(ENCODER_VERSION).fetch_optional(connection).await?;
     Ok(value
         .and_then(|v| serde_json::from_value::<Vec<f64>>(v).ok())
-        .filter(|v| {
-            !v.is_empty() && v.iter().all(|n| n.is_finite()) && v.iter().any(|n| *n != 0.0)
-        }))
+        .filter(|v| newsly_domain::news_embedding_norm(v).is_some()))
 }
 
 pub async fn save(
@@ -43,25 +47,28 @@ pub async fn save(
     if input_hash(&source.embedding_text()) != embedding.input_hash {
         return Ok(false);
     }
-    if embedding.vector.is_empty()
-        || embedding.vector.iter().any(|v| !v.is_finite())
-        || !embedding.vector.iter().any(|v| *v != 0.0)
-    {
+    let NewsEmbeddingUpdate::Store(vector) = &embedding.update else {
+        // Only a verified cache hit can refresh the timestamp without replacing the vector.
+        let touched = sqlx::query(
+            "UPDATE news_lens_embeddings SET checked_at=now()
+             WHERE news_item_id=$1::bigint AND model=$2 AND input_hash=$3 AND encoder_version=$4",
+        )
+        .bind(embedding.news_item_id)
+        .bind(&embedding.model)
+        .bind(&embedding.input_hash)
+        .bind(ENCODER_VERSION)
+        .execute(connection)
+        .await?;
+        return Ok(touched.rows_affected() == 1);
+    };
+    if newsly_domain::news_embedding_norm(vector).is_none() {
         return Ok(false);
     }
-    let dimensions =
-        i32::try_from(embedding.vector.len()).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
-    // Refresh the observation without rewriting a matching (potentially TOASTed) vector.
-    let touched = sqlx::query("UPDATE news_lens_embeddings SET checked_at=now() WHERE news_item_id=$1::bigint AND model=$2 AND input_hash=$3 AND encoder_version=$4 AND dimensions=$5")
-        .bind(embedding.news_item_id).bind(&embedding.model).bind(&embedding.input_hash)
-        .bind(ENCODER_VERSION).bind(dimensions).execute(&mut *connection).await?.rows_affected();
-    if touched > 0 {
-        return Ok(true);
-    }
+    let dimensions = i32::try_from(vector.len()).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
     sqlx::query("INSERT INTO news_lens_embedding_models(model,dimensions) VALUES ($1,$2) ON CONFLICT DO NOTHING")
         .bind(&embedding.model).bind(dimensions).execute(&mut *connection).await?;
     sqlx::query("INSERT INTO news_lens_embeddings (news_item_id, model, input_hash, encoder_version, dimensions, vector) VALUES ($1::bigint::integer,$2,$3,$4,$5,$6) ON CONFLICT (news_item_id,model) DO UPDATE SET input_hash=EXCLUDED.input_hash, encoder_version=EXCLUDED.encoder_version, dimensions=EXCLUDED.dimensions, vector=EXCLUDED.vector, checked_at=now()")
-        .bind(embedding.news_item_id).bind(&embedding.model).bind(&embedding.input_hash).bind(ENCODER_VERSION).bind(dimensions).bind(serde_json::json!(embedding.vector)).execute(connection).await?;
+        .bind(embedding.news_item_id).bind(&embedding.model).bind(&embedding.input_hash).bind(ENCODER_VERSION).bind(dimensions).bind(sqlx::types::Json(vector)).execute(connection).await?;
     Ok(true)
 }
 
@@ -157,10 +164,7 @@ pub async fn load_many(
         .into_iter()
         .filter_map(|(id, value)| {
             let vector = serde_json::from_value::<Vec<f64>>(value).ok()?;
-            (!vector.is_empty()
-                && vector.iter().all(|n| n.is_finite())
-                && vector.iter().any(|n| *n != 0.0))
-            .then_some((id, vector))
+            newsly_domain::news_embedding_norm(&vector).map(|_| (id, vector))
         })
         .collect())
 }

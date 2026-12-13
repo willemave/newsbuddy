@@ -69,9 +69,7 @@ pub async fn load_snapshot(
             continue;
         };
         if vector.len() != usize::try_from(row.dimensions).unwrap_or(0)
-            || vector.is_empty()
-            || vector.iter().any(|v| !v.is_finite())
-            || !vector.iter().any(|v| *v != 0.0)
+            || newsly_domain::news_embedding_norm(&vector).is_none()
         {
             continue;
         }

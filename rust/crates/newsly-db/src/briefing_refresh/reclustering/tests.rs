@@ -33,7 +33,7 @@ async fn fixture(pool: &PgPool) -> i64 {
                 news_item_id: id,
                 model: "test-embedding".into(),
                 input_hash: news_lens_embeddings::input_hash(&source.embedding_text()),
-                vector: vec![1.0; 4096],
+                update: news_lens_embeddings::NewsEmbeddingUpdate::Store(vec![1.0; 4096]),
             },
         )
         .await

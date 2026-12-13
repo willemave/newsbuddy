@@ -21,7 +21,7 @@ pub use news_lens_reclustering::{
     NewsLensClusterIdentity, NewsLensLineage, NewsLensLineageKind, NewsLensReclusterCluster,
     NewsLensReclusterDiagnostics, NewsLensReclusterExistingCluster, NewsLensReclusterStory,
     NewsLensReclusteringConfig, NewsLensReclusteringError, NewsLensReclusteringInput,
-    NewsLensReclusteringPlan, plan_news_lens_reclustering,
+    NewsLensReclusteringPlan, news_embedding_norm, plan_news_lens_reclustering,
 };
 pub use news_relations::{
     EmbeddingVector, EmbeddingVectorStore, InvalidEmbeddingBundle, NewsRelationDocument,

@@ -449,8 +449,7 @@ fn fit_spherical(
             }
         }
         for (center, sum) in fit.centers.iter_mut().zip(sums) {
-            let length = norm(&sum);
-            if length > f64::EPSILON {
+            if let Some(length) = news_embedding_norm(&sum) {
                 *center = normalized(sum, length);
             }
         }
@@ -790,16 +789,12 @@ fn normalized_checked(
     kind: &'static str,
     id: &str,
 ) -> Result<Vec<f64>, NewsLensReclusteringError> {
-    let length = norm(vector);
-    if expected_dimensions.is_some_and(|expected| vector.len() != expected)
-        || !length.is_finite()
-        || length <= f64::EPSILON
-    {
-        return Err(NewsLensReclusteringError::InvalidVector {
+    let length = news_embedding_norm(vector)
+        .filter(|_| expected_dimensions.is_none_or(|width| vector.len() == width))
+        .ok_or_else(|| NewsLensReclusteringError::InvalidVector {
             kind,
             id: id.to_owned(),
-        });
-    }
+        })?;
     Ok(normalized(vector.to_vec(), length))
 }
 fn normalized(mut vector: Vec<f64>, length: f64) -> Vec<f64> {
@@ -808,8 +803,12 @@ fn normalized(mut vector: Vec<f64>, length: f64) -> Vec<f64> {
     }
     vector
 }
-fn norm(vector: &[f64]) -> f64 {
-    vector.iter().map(|value| value * value).sum::<f64>().sqrt()
+
+/// Cached and newly generated news vectors must both be safe to normalize.
+#[must_use]
+pub fn news_embedding_norm(vector: &[f64]) -> Option<f64> {
+    let length = vector.iter().map(|value| value * value).sum::<f64>().sqrt();
+    (length.is_finite() && length > f64::EPSILON).then_some(length)
 }
 fn dot(left: &[f64], right: &[f64]) -> f64 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
