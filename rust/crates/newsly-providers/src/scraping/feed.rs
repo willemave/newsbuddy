@@ -6,8 +6,8 @@ use serde_json::json;
 use crate::feed_validation::entry_audio_url;
 
 use super::{
-    FeedEntrySelection, FeedScrapeTarget, ScrapeGatewayError, ScrapeProviderOutcome,
-    ScrapedContentItem, ScrapedItem, clean, domain_of, entry_html_url, normalize_http_url,
+    FeedScrapeTarget, ScrapeGateway, ScrapeGatewayError, ScrapeProviderOutcome, ScrapedContentItem,
+    ScrapedItem, clean, domain_of, entry_html_url, normalize_http_url,
 };
 
 mod podcast;
@@ -20,26 +20,107 @@ struct FeedMetadata {
     description: Option<String>,
 }
 
-/// Normalizes already-fetched feed bytes using the same selection rules as [`super::ScrapeGateway`].
-///
-/// Keeping this boundary transport-free lets queue integration tests exercise feed selection and
-/// database finalization together without weakening production network protections.
+impl FeedScrapeTarget {
+    pub fn content_type(&self) -> &'static str {
+        if self.scraper_type == "podcast_rss" {
+            "podcast"
+        } else {
+            "article"
+        }
+    }
+}
+
+/// Ordered candidates and diagnostics. A scheduled poll only sees entries before
+/// the first known URL, including only diagnostics that precede that entry.
+#[derive(Debug)]
+pub struct FeedHead {
+    entries: Vec<Result<Box<ScrapedContentItem>, String>>,
+}
+
+impl FeedHead {
+    pub fn candidate_urls(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.as_ref().ok().map(|item| item.url.as_str()))
+            .collect()
+    }
+
+    pub fn before_first_known(self, known: &BTreeSet<String>) -> ScrapeProviderOutcome {
+        let mut items = Vec::new();
+        let mut errors = Vec::new();
+        for entry in self.entries {
+            match entry {
+                Ok(item) if known.contains(&item.url) => break,
+                Ok(item) => items.push(ScrapedItem::Content(item)),
+                Err(error) => errors.push(error),
+            }
+        }
+        ScrapeProviderOutcome::new(items, errors)
+    }
+}
+
+impl ScrapeGateway {
+    /// Fetches a bounded head for a scheduled poll. Only explicit catch-up can skip past a known URL.
+    ///
+    /// # Errors
+    /// Returns an error if the public feed cannot be fetched or parsed.
+    pub async fn fetch_feed_head(
+        &self,
+        target: &FeedScrapeTarget,
+    ) -> Result<FeedHead, ScrapeGatewayError> {
+        let document = self.fetch_public_document(&target.feed_url, None).await?;
+        normalize_feed_document_at(
+            target,
+            &document.body,
+            document.effective_url.as_str(),
+            &BTreeSet::new(),
+        )
+    }
+
+    /// # Errors
+    /// Returns an error if the public feed cannot be fetched or parsed.
+    pub async fn fetch_feed_backfill(
+        &self,
+        target: &FeedScrapeTarget,
+        known: &BTreeSet<String>,
+    ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
+        let document = self.fetch_public_document(&target.feed_url, None).await?;
+        normalize_feed_backfill(
+            target,
+            &document.body,
+            document.effective_url.as_str(),
+            known,
+        )
+    }
+}
+
+/// Normalize feed bytes for a scheduled poll without performing network I/O.
 ///
 /// # Errors
-///
-/// Returns [`super::ScrapeGatewayError::Feed`] when the bytes are not a valid RSS or Atom feed.
-pub fn normalize_feed_document(
+/// Returns a feed error for invalid RSS or Atom.
+pub fn normalize_feed_head(
     target: &FeedScrapeTarget,
     bytes: &[u8],
+) -> Result<FeedHead, ScrapeGatewayError> {
+    normalize_feed_document_at(target, bytes, &target.feed_url, &BTreeSet::new())
+}
+
+pub(super) fn normalize_feed_backfill(
+    target: &FeedScrapeTarget,
+    bytes: &[u8],
+    base_url: &str,
+    known: &BTreeSet<String>,
 ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
-    normalize_feed_document_at(target, bytes, &target.feed_url)
+    let entries = normalize_feed_document_at(target, bytes, base_url, known)?;
+    Ok(entries.before_first_known(&BTreeSet::new()))
 }
 
 pub(super) fn normalize_feed_document_at(
     target: &FeedScrapeTarget,
     bytes: &[u8],
     base_url: &str,
-) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
+    skip: &BTreeSet<String>,
+) -> Result<FeedHead, ScrapeGatewayError> {
     let feed = crate::feed_document::parse(bytes, base_url).map_err(ScrapeGatewayError::Feed)?;
     let feed_urls = [base_url, target.feed_url.as_str()]
         .into_iter()
@@ -71,8 +152,7 @@ pub(super) fn normalize_feed_document_at(
     } else {
         Vec::new()
     };
-    let mut items = Vec::new();
-    let mut errors = Vec::new();
+    let mut entries = Vec::new();
     let mut seen = BTreeSet::new();
     let empty_podcast_metadata = PodcastEntryMetadata::default();
     for (entry_index, entry) in feed.entries.iter().enumerate() {
@@ -87,22 +167,17 @@ pub(super) fn normalize_feed_document_at(
             podcast,
             &feed_urls,
         ) {
-            Ok(Some(item)) if target.known_urls.contains(&item.url) => {
-                if target.entry_selection == FeedEntrySelection::StopAtKnown {
-                    break;
-                }
-            }
-            Ok(Some(item)) if seen.insert(item.url.clone()) => {
-                items.push(ScrapedItem::Content(Box::new(item)));
-                if items.len() >= target.limit.clamp(1, 100) {
+            Ok(Some(item)) if !skip.contains(&item.url) && seen.insert(item.url.clone()) => {
+                entries.push(Ok(Box::new(item)));
+                if seen.len() >= target.limit.clamp(1, 100) {
                     break;
                 }
             }
             Ok(_) => {}
-            Err(error) => errors.push(error),
+            Err(error) => entries.push(Err(error)),
         }
     }
-    Ok(ScrapeProviderOutcome::new(items, errors))
+    Ok(FeedHead { entries })
 }
 
 fn normalize_feed_entry(
@@ -156,11 +231,7 @@ fn normalize_feed_entry(
                 .and_then(|summary| clean_body(Some(summary.content.clone())))
         });
     let platform = feed_platform(target);
-    let content_type = if target.scraper_type == "podcast_rss" {
-        "podcast"
-    } else {
-        "article"
-    };
+    let content_type = target.content_type();
     let source = target
         .display_name
         .clone()

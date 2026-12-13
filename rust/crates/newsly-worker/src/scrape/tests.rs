@@ -2,8 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use newsly_domain::{ResourceKey, RuntimeOwner};
 use newsly_providers::{
-    ScrapeFailure, ScrapeProviderOutcome, ScrapedContentItem, ScrapedItem, ScrapedNewsItem,
-    normalize_feed_document,
+    ScrapeProviderOutcome, ScrapedContentItem, ScrapedItem, ScrapedNewsItem, normalize_feed_head,
 };
 use newsly_queue::{
     ClaimRequest, ClaimRuntimeScope, EnqueueRequest, OwnedWorkPlan, QueueKernel, TaskQueue,
@@ -87,13 +86,11 @@ fn configured_feed_dispatch_keeps_each_target_in_its_own_task() {
         .map(|id| newsly_providers::FeedScrapeTarget {
             config_id: id,
             user_id: 7,
-            entry_selection: newsly_providers::FeedEntrySelection::StopAtKnown,
             scraper_type: "podcast_rss".to_owned(),
             display_name: None,
             feed_url: format!("https://example.com/{id}/feed"),
             limit: 10,
             fingerprint: "fixture".to_owned(),
-            known_urls: std::collections::BTreeSet::default(),
         })
         .collect();
     let requests = super::isolated_scrape_requests(
@@ -231,21 +228,13 @@ async fn run_scheduled_feed_cycle(pool: &PgPool, user_id: i64, new_head: bool) {
     let mut outcomes = Vec::new();
 
     for plan in plans {
-        let SourcePlanKind::Feed(mut targets) = plan.kind else {
+        let SourcePlanKind::Feed(targets) = plan.kind else {
             panic!("scheduled article and podcast plans must be feeds");
         };
-        let Some(target) = targets.first_mut() else {
+        let Some(target) = targets.first() else {
             continue;
         };
-        let content_type = if target.scraper_type == "podcast_rss" {
-            "podcast"
-        } else {
-            "article"
-        };
-        target.known_urls = newsly_db::known_feed_urls(pool, target.user_id, content_type)
-            .await
-            .expect("known feed frontier should load");
-        let document = if content_type == "podcast" {
+        let document = if target.content_type() == "podcast" {
             PODCAST_FEED_WITH_ARCHIVE
         } else {
             ARTICLE_FEED_WITH_ARCHIVE
@@ -262,8 +251,13 @@ async fn run_scheduled_feed_cycle(pool: &PgPool, user_id: i64, new_head: bool) {
         outcomes.push(SourceOutcome {
             source: plan.source,
             required_config_ids: vec![target.config_id],
-            result: normalize_feed_document(target, document.as_bytes())
-                .map_err(ScrapeFailure::from),
+            result: Ok(super::scheduled_feed_items(
+                pool,
+                target,
+                normalize_feed_head(target, document.as_bytes()).unwrap(),
+            )
+            .await
+            .unwrap()),
             discussion_catchup: false,
         });
     }
@@ -384,9 +378,9 @@ async fn scheduled_feed_cycles_never_cross_the_persisted_frontier(pool: PgPool) 
     .await
     .expect("downstream task count should be queryable");
     assert_eq!(downstream_count, 2);
-    let source_counts = sqlx::query_as::<_, (i64, i64)>(
+    let source_counts = sqlx::query_as::<_, (i64, i64, i32, Option<String>)>(
         r"
-        SELECT persisted_count, new_count
+        SELECT persisted_count, new_count, consecutive_failures, error_code
         FROM source_ingestion_health
         WHERE config_id IS NOT NULL
         ORDER BY config_id
@@ -395,7 +389,7 @@ async fn scheduled_feed_cycles_never_cross_the_persisted_frontier(pool: PgPool) 
     .fetch_all(&pool)
     .await
     .expect("source health should be queryable");
-    assert_eq!(source_counts, [(0, 0), (0, 0)]);
+    assert_eq!(source_counts, [(0, 0, 0, None), (0, 0, 0, None)]);
     run_scheduled_feed_cycle(&pool, user_id, true).await;
     run_scheduled_feed_cycle(&pool, user_id, true).await;
     let child_count: i64 = sqlx::query_scalar(

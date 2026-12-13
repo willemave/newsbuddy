@@ -1,7 +1,8 @@
 use super::{
-    AggregatorKey, FeedEntrySelection, FeedScrapeTarget, ScrapeGatewayError, ScrapedItem,
-    exceeds_response_limit, is_external_reddit_url, normalize_feed_document, normalize_http_url,
+    AggregatorKey, FeedScrapeTarget, ScrapeGatewayError, ScrapedItem, exceeds_response_limit,
+    is_external_reddit_url, normalize_feed_head, normalize_http_url,
 };
+use std::collections::BTreeSet;
 
 #[test]
 fn aggregator_names_accept_legacy_display_aliases() {
@@ -46,10 +47,15 @@ fn configured_feed_fetch_can_disable_only_the_response_size_limit() {
     assert!(exceeds_response_limit(21, Some(20)));
 }
 
+fn normalize_feed_document(
+    target: &FeedScrapeTarget,
+    bytes: &[u8],
+) -> Result<super::ScrapeProviderOutcome, ScrapeGatewayError> {
+    Ok(normalize_feed_head(target, bytes)?.before_first_known(&BTreeSet::new()))
+}
+
 fn podcast_target() -> FeedScrapeTarget {
     FeedScrapeTarget {
-        known_urls: std::collections::BTreeSet::new(),
-        entry_selection: FeedEntrySelection::StopAtKnown,
         config_id: 42,
         user_id: 7,
         scraper_type: "podcast_rss".to_owned(),
@@ -217,8 +223,6 @@ fn podcast_feed_uses_enclosure_when_entry_has_no_page_link() {
 #[test]
 fn substack_feed_filters_audio_posts_by_title() {
     let target = FeedScrapeTarget {
-        known_urls: std::collections::BTreeSet::new(),
-        entry_selection: FeedEntrySelection::StopAtKnown,
         config_id: 42,
         user_id: 7,
         scraper_type: "substack".to_owned(),
@@ -244,8 +248,6 @@ fn substack_feed_filters_audio_posts_by_title() {
 #[test]
 fn feed_body_preserves_internal_whitespace() {
     let target = FeedScrapeTarget {
-        known_urls: std::collections::BTreeSet::new(),
-        entry_selection: FeedEntrySelection::StopAtKnown,
         config_id: 42,
         user_id: 7,
         scraper_type: "atom".to_owned(),
@@ -274,8 +276,6 @@ fn feed_body_preserves_internal_whitespace() {
 #[test]
 fn feed_source_falls_back_to_feed_domain() {
     let target = FeedScrapeTarget {
-        known_urls: std::collections::BTreeSet::new(),
-        entry_selection: FeedEntrySelection::StopAtKnown,
         config_id: 42,
         user_id: 7,
         scraper_type: "atom".to_owned(),
@@ -335,18 +335,16 @@ fn invalid_feed_has_a_stable_diagnostic_code() {
 #[test]
 fn retained_feed_catchup_skips_known_and_malformed_entries_before_limiting() {
     let mut target = podcast_target();
-    target.entry_selection = FeedEntrySelection::SkipKnown;
     target.limit = 2;
-    target
-        .known_urls
-        .insert("https://example.com/one.mp3".to_owned());
+    let known = BTreeSet::from(["https://example.com/one.mp3".to_owned()]);
     let document = br#"<rss version="2.0"><channel><title>Show</title><link>https://example.com</link><description>Show</description>
     <item><guid>broken</guid><title>Missing enclosure</title></item>
     <item><guid>one</guid><enclosure url="https://example.com/one.mp3" type="audio/mpeg" length="10"/></item>
     <item><guid>two</guid><enclosure url="https://example.com/two.mp3" type="audio/mpeg" length="10"/></item>
     <item><guid>three</guid><enclosure url="https://example.com/three.mp3" type="audio/mpeg" length="10"/></item>
     </channel></rss>"#;
-    let result = normalize_feed_document(&target, document).unwrap();
+    let result =
+        super::feed::normalize_feed_backfill(&target, document, &target.feed_url, &known).unwrap();
     let urls = result
         .items
         .iter()
@@ -369,17 +367,20 @@ fn retained_feed_catchup_skips_known_and_malformed_entries_before_limiting() {
 fn scheduled_feed_stops_at_known_frontier_without_hiding_newer_usable_entries() {
     let mut target = podcast_target();
     target.limit = 10;
-    target
-        .known_urls
-        .insert("https://example.com/known.mp3".to_owned());
+    let known = BTreeSet::from(["https://example.com/known.mp3".to_owned()]);
     let document = br#"<rss version="2.0"><channel><title>Show</title>
     <item><guid>broken</guid><title>Missing enclosure</title></item>
     <item><guid>new</guid><enclosure url="https://example.com/new.mp3" type="audio/mpeg" length="10"/></item>
+    <item><guid>duplicate</guid><enclosure url="https://example.com/new.mp3" type="audio/mpeg" length="10"/></item>
+    <item><guid>also-broken</guid><title>Missing audio</title></item>
     <item><guid>known</guid><enclosure url="https://example.com/known.mp3" type="audio/mpeg" length="10"/></item>
+    <item><guid>late-error</guid><title>Missing enclosure</title></item>
     <item><guid>archive</guid><enclosure url="https://example.com/archive.mp3" type="audio/mpeg" length="10"/></item>
     </channel></rss>"#;
 
-    let result = normalize_feed_document(&target, document).unwrap();
+    let result = normalize_feed_head(&target, document)
+        .unwrap()
+        .before_first_known(&known);
     let urls = result
         .items
         .iter()
@@ -390,36 +391,39 @@ fn scheduled_feed_stops_at_known_frontier_without_hiding_newer_usable_entries() 
         .collect::<Vec<_>>();
 
     assert_eq!(urls, vec!["https://example.com/new.mp3"]);
-    assert_eq!(result.item_errors.len(), 1);
+    assert_eq!(result.item_errors.len(), 2);
+    assert!(result.item_errors[0].starts_with("broken:"));
+    assert!(result.item_errors[1].starts_with("also-broken:"));
 }
 
 #[test]
 fn scheduled_missing_frontier_and_oversized_head_stay_bounded() {
     let mut target = podcast_target();
     target.limit = 2;
-    target
-        .known_urls
-        .insert("https://example.com/removed.mp3".to_owned());
+    let mut known = BTreeSet::from(["https://example.com/removed.mp3".to_owned()]);
     let document = br#"<rss version="2.0"><channel><title>Undated reordered feed</title>
     <item><guid>stable-id</guid><enclosure url="https://example.com/changed.mp3" type="audio/mpeg"/></item>
     <item><guid>b</guid><enclosure url="https://example.com/b.mp3" type="audio/mpeg"/></item>
     <item><guid>c</guid><enclosure url="https://example.com/c.mp3" type="audio/mpeg"/></item>
     </channel></rss>"#;
-    let first = normalize_feed_document(&target, document).unwrap();
+    let first = normalize_feed_head(&target, document)
+        .unwrap()
+        .before_first_known(&known);
     assert_eq!(first.items.len(), 2);
     for item in first.items {
         if let ScrapedItem::Content(item) = item {
-            target.known_urls.insert(item.url);
+            known.insert(item.url);
         }
     }
     assert!(
-        normalize_feed_document(&target, document)
+        normalize_feed_head(&target, document)
             .unwrap()
+            .before_first_known(&known)
             .items
             .is_empty()
     );
-    target.entry_selection = FeedEntrySelection::SkipKnown;
-    let explicit = normalize_feed_document(&target, document).unwrap();
+    let explicit =
+        super::feed::normalize_feed_backfill(&target, document, &target.feed_url, &known).unwrap();
     assert_eq!(
         explicit.items.len(),
         1,
@@ -544,8 +548,10 @@ fn redirected_feed_uses_effective_base_and_preserves_configured_provenance() {
         &target,
         document,
         "https://publisher.example/new/feed.xml",
+        &BTreeSet::new(),
     )
-    .unwrap();
+    .unwrap()
+    .before_first_known(&BTreeSet::new());
     assert!(outcome.item_errors.is_empty(), "{outcome:#?}");
     let [ScrapedItem::Content(item)] = outcome.items.as_slice() else {
         panic!("expected one episode: {outcome:#?}");
@@ -564,13 +570,15 @@ fn relative_feed_self_links_do_not_hide_later_articles() {
     let mut target = podcast_target();
     target.scraper_type = "atom".to_owned();
     target.limit = 1;
-    target.known_urls.insert(target.feed_url.clone());
+    let known = BTreeSet::from([target.feed_url.clone()]);
     let document = br##"<feed xmlns="http://www.w3.org/2005/Atom"><title>Publication</title>
       <entry><id>empty</id><title>Empty link</title><link href=""/></entry>
       <entry><id>fragment</id><title>Fragment link</title><link href="#"/></entry>
       <entry><id>usable</id><title>Article</title><link href="../articles/one"/></entry>
     </feed>"##;
-    let outcome = normalize_feed_document(&target, document).unwrap();
+    let outcome = normalize_feed_head(&target, document)
+        .unwrap()
+        .before_first_known(&known);
     let [ScrapedItem::Content(item)] = outcome.items.as_slice() else {
         panic!("expected the usable tail article: {outcome:#?}");
     };
@@ -610,7 +618,7 @@ fn redirected_feed_alias_self_link_does_not_hide_later_articles() {
     let mut target = podcast_target();
     target.scraper_type = "atom".to_owned();
     target.limit = 1;
-    target.known_urls.insert(target.feed_url.clone());
+    let known = BTreeSet::from([target.feed_url.clone()]);
     let document = br#"<rss version="2.0"><channel><title>Publication</title>
       <item><guid>self</guid><title>Feed alias</title><link>https://feeds.example.test/show.xml</link></item>
       <item><guid>usable</guid><title>Article</title><link>../articles/one</link></item>
@@ -619,8 +627,10 @@ fn redirected_feed_alias_self_link_does_not_hide_later_articles() {
         &target,
         document,
         "https://publisher.example/new/feed.xml",
+        &BTreeSet::new(),
     )
-    .unwrap();
+    .unwrap()
+    .before_first_known(&known);
     let [ScrapedItem::Content(item)] = outcome.items.as_slice() else {
         panic!("expected the usable tail article: {outcome:#?}");
     };

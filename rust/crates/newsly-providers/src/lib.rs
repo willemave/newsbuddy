@@ -144,9 +144,9 @@ pub use openai_transcription::{
 };
 pub use rig_engine::RigAgentEngine;
 pub use scraping::{
-    FeedEntrySelection, FeedScrapeTarget, RedditScrapeTarget, ScrapeFailure, ScrapeGateway,
+    FeedHead, FeedScrapeTarget, RedditScrapeTarget, ScrapeFailure, ScrapeGateway,
     ScrapeGatewayError, ScrapeProviderOutcome, ScrapedContentItem, ScrapedItem, ScrapedNewsItem,
-    normalize_feed_document,
+    normalize_feed_head,
 };
 pub use summarization::{
     ArtifactAsk, ArtifactKeyPoint, ArtifactQuote, ArtifactType, FeedPreview,

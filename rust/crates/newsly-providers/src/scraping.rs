@@ -25,21 +25,13 @@ mod brutalist;
 mod feed;
 mod papers;
 
-pub use feed::normalize_feed_document;
+pub use feed::{FeedHead, normalize_feed_head};
 
 const MAX_HN_CONCURRENCY: usize = 8;
 const DEFAULT_USER_AGENT: &str = "newsly-scraper/2.0 (+https://newsly.app)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FeedEntrySelection {
-    StopAtKnown,
-    SkipKnown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedScrapeTarget {
-    pub known_urls: BTreeSet<String>,
-    pub entry_selection: FeedEntrySelection,
     pub config_id: i64,
     pub user_id: i64,
     pub scraper_type: String,
@@ -190,19 +182,6 @@ impl ScrapeGateway {
             AggregatorKey::Arxiv => self.fetch_arxiv().await,
             AggregatorKey::HfPapers => self.fetch_hf_papers().await,
         }
-    }
-
-    /// Fetches and normalizes one configured RSS, Atom, Substack, or podcast feed.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the source cannot be fetched, parsed, or normalized.
-    pub async fn fetch_feed(
-        &self,
-        target: &FeedScrapeTarget,
-    ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
-        let document = self.fetch_public_document(&target.feed_url, None).await?;
-        feed::normalize_feed_document_at(target, &document.body, document.effective_url.as_str())
     }
 
     /// Fetches all configured Reddit targets with one shared application access token.
