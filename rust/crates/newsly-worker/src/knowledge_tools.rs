@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use newsly_db::{AgentKnowledgeItem, AgentLibraryRepositoryError, find_agent_knowledge_items};
+use newsly_domain::sha256_hex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use thiserror::Error;
 
@@ -185,17 +185,6 @@ pub(crate) fn utf8_prefix_end(value: &str, offset: usize, maximum: usize) -> usi
         end -= 1;
     }
     end
-}
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    encoded
 }
 
 #[cfg(test)]

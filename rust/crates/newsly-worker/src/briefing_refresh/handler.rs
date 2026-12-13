@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt::Write;
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -711,18 +710,12 @@ fn composition_request(unit: &CompositionUnit) -> BriefingCompositionRequest {
 }
 
 fn composition_fingerprint(model: &str, request: &BriefingCompositionRequest) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(format!(
+    let input = format!(
         "{}|{}|{model}|{request:?}",
         briefing_prompt_version(&request.tier),
         newsly_providers::briefing_composition_response_contract(&request.tier)
-    ));
-    digest
-        .iter()
-        .fold(String::with_capacity(64), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
+    );
+    newsly_domain::sha256_hex(input.as_bytes())
 }
 
 async fn composition_is_ready(

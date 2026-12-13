@@ -7,13 +7,11 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 mod comparison;
@@ -315,12 +313,7 @@ pub enum RelationMatchError {
 
 /// The stable ID used by both the Python bundle builder and Rust policy.
 pub fn relation_embedding_key(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .fold(String::with_capacity(64), |mut output, byte| {
-            write!(output, "{byte:02x}").expect("writing into a String cannot fail");
-            output
-        })
+    crate::sha256_hex(text.as_bytes())
 }
 
 /// Return every canonical text required to compare `item` with `candidates`.

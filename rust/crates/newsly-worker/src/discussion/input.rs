@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Duration, Utc};
+use newsly_domain::sha256_hex;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use super::model::{
     DiscussionSnapshot, DiscussionSummaryInput, DiscussionSummaryMode, DiscussionSummaryPlan,
@@ -297,16 +297,6 @@ fn clean(value: &str) -> Option<&str> {
 
 fn sha256_json(value: &Value) -> String {
     sha256_hex(serde_json::to_string(value).unwrap_or_default().as_bytes())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(output, "{byte:02x}");
-    }
-    output
 }
 
 #[cfg(test)]

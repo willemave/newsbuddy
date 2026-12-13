@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, NaiveDateTime, Utc};
+use newsly_domain::sha256_hex;
 use newsly_domain::{
     AggregatorKey, NewsRelationDocument, RelationExactKey, aggregate_relation_representative,
     can_bridge_relation_clusters,
 };
 use newsly_queue::{EnqueueRequest, QueueKernel, TaskType};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
 
 use crate::content::{
@@ -772,14 +772,7 @@ fn relation_document_from_snapshot(snapshot: &NewsSnapshot) -> NewsRelationDocum
 }
 
 fn stable_sha256(value: &Value) -> String {
-    let bytes = serde_json::to_vec(value).expect("JSON value serializes");
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut output, byte| {
-            use std::fmt::Write as _;
-            write!(output, "{byte:02x}").expect("writing to String cannot fail");
-            output
-        })
+    sha256_hex(&serde_json::to_vec(value).expect("JSON value serializes"))
 }
 
 fn exact_url_variant(key: Option<&RelationExactKey>, index: usize) -> String {

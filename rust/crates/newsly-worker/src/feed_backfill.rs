@@ -3,13 +3,13 @@ use std::error::Error;
 use std::sync::Arc;
 
 use newsly_db::{FeedBackfillEntry, FeedBackfillOrigin, persist_feed_backfill};
+use newsly_domain::sha256_hex;
 use newsly_providers::{
     FeedEntrySelection, FeedScrapeTarget, ScrapeFailure, ScrapeGateway, ScrapeProviderOutcome,
     ScrapedItem,
 };
 use newsly_queue::{EnqueueRequest, OwnedWorkPlan, QueueKernel, TaskResult, TaskType};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 
 use crate::{
@@ -341,7 +341,7 @@ fn config_fingerprint(row: &FeedConfigRow) -> String {
         "feed_url": row.feed_url,
         "config": row.config,
     });
-    hex_sha256(&serde_json::to_vec(&value).expect("JSON values always serialize"))
+    sha256_hex(&serde_json::to_vec(&value).expect("JSON values always serialize"))
 }
 
 #[derive(Debug)]
@@ -660,17 +660,6 @@ async fn record_first_edition_progress(
         .await?;
     }
     Ok(true)
-}
-
-fn hex_sha256(value: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = Sha256::digest(value);
-    let mut output = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
 }
 
 #[cfg(test)]

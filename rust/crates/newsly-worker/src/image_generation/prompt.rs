@@ -1,6 +1,6 @@
 use newsly_db::content_metadata::PODCAST_ARTWORK_SCENE_KEY;
+use newsly_domain::sha256_hex;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 const INFOGRAPHIC_PROMPT_PREFIX: &str = r"Create a premium no-text editorial illustration for Newsly.
 
@@ -140,7 +140,7 @@ fn podcast_scene_from_summary(title: Option<&str>, summary: &Map<String, Value>)
 }
 
 pub(super) fn image_input_fingerprint(prompt: &str) -> String {
-    hex_encode(&Sha256::digest(prompt.as_bytes()))
+    sha256_hex(prompt.as_bytes())
 }
 
 pub(super) fn has_generated_image(metadata: &Value) -> bool {
@@ -290,16 +290,6 @@ fn json_truthy(value: &Value) -> bool {
         Value::Object(value) => !value.is_empty(),
         Value::Number(_) => true,
     }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    encoded
 }
 
 #[cfg(test)]
