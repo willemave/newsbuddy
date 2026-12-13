@@ -29,7 +29,7 @@ pub use news_relations::{
     RelationEmbeddingInputs, RelationEmbeddingText, RelationExactKey, RelationMatchError,
     RelationMatchPath, RelationMatchResult, RelationThresholds, aggregate_relation_representative,
     can_bridge_relation_clusters, prepare_relation_embedding_texts, related_representatives,
-    relation_embedding_key, relation_match_tokens,
+    relation_embedding_key, relation_embedding_norm, relation_match_tokens,
 };
 pub use ownership::{
     ApplicationSha, InvalidOwnershipValue, OwnershipRecord, OwnershipTarget, OwnershipVersion,

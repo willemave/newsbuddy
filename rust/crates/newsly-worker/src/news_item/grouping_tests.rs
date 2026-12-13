@@ -900,3 +900,75 @@ async fn reprocessing_a_member_does_not_resurrect_its_merged_root(pool: PgPool) 
     .unwrap();
     assert_eq!(roots, [(child, 1), (target, 2)]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: PgPool) {
+    use super::super::relation_preparation::{load_vectors, save_vectors};
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let first = story(&pool, "one", "https://example.com/one").await;
+    let second = story(&pool, "two", "https://example.com/two").await;
+    let plan = prepared(&pool, first, "Ocean research").await;
+    let item = &plan.mutation.as_ref().unwrap().item_document;
+    let texts = newsly_domain::prepare_relation_embedding_texts(item, &[]);
+    let mut conn = pool.acquire().await.unwrap();
+    let vectors = vec![vec![0.3, 0.7]; texts.len()];
+    let expected = vec![Some(vec![0.3, 0.7]); texts.len()];
+    for owner in [first, second] {
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![owner; texts.len()],
+            "model",
+            &vectors,
+        )
+        .await
+        .unwrap();
+    }
+    for damaged in ["[0,0]", "[1e200,0]", "[1e400,1]", "[null,1]"] {
+        sqlx::query(
+            "UPDATE news_relation_embeddings SET vector=$1::text::jsonb WHERE news_item_id=$2",
+        )
+        .bind(damaged)
+        .bind(first)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first, second], "model")
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first], "model")
+                .await
+                .unwrap(),
+            vec![None; texts.len()]
+        );
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![first; texts.len()],
+            "model",
+            &vectors,
+        )
+        .await
+        .unwrap();
+        // A late competing response must preserve the first valid repair.
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![first; texts.len()],
+            "model",
+            &vec![vec![0.5, 0.5]; texts.len()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first], "model")
+                .await
+                .unwrap(),
+            expected
+        );
+    }
+}

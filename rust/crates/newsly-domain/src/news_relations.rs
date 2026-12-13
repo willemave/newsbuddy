@@ -135,6 +135,24 @@ pub struct RelationEmbeddingText {
     pub text: String,
 }
 
+/// The relation matcher rejects near-zero squared lengths as well as non-finite ones.
+///
+/// # Errors
+/// Returns the same error for cached and freshly supplied vectors.
+pub fn relation_embedding_norm(vector: &[f64], id: &str) -> Result<f64, InvalidEmbeddingBundle> {
+    let squared_norm = vector
+        .iter()
+        .map(|component| component.powi(2))
+        .sum::<f64>();
+    if !squared_norm.is_finite() {
+        return Err(InvalidEmbeddingBundle::NonFiniteVector { id: id.to_owned() });
+    }
+    if squared_norm <= f64::EPSILON {
+        return Err(InvalidEmbeddingBundle::ZeroNormVector { id: id.to_owned() });
+    }
+    Ok(squared_norm.sqrt())
+}
+
 /// One vector from a language-neutral embedding bundle.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -181,18 +199,7 @@ impl EmbeddingVectorStore {
                     actual: item.vector.len(),
                 });
             }
-            let squared_norm = item
-                .vector
-                .iter()
-                .map(|component| component.powi(2))
-                .sum::<f64>();
-            if !squared_norm.is_finite() {
-                return Err(InvalidEmbeddingBundle::NonFiniteVector { id: item.id });
-            }
-            if squared_norm <= f64::EPSILON {
-                return Err(InvalidEmbeddingBundle::ZeroNormVector { id: item.id });
-            }
-            let norm = squared_norm.sqrt();
+            let norm = relation_embedding_norm(&item.vector, &item.id)?;
             let normalized = item
                 .vector
                 .into_iter()
@@ -285,6 +292,8 @@ pub struct RelationMatchResult {
 pub enum InvalidEmbeddingBundle {
     #[error("embedding dimensions must be greater than zero")]
     ZeroDimensions,
+    #[error("expected {expected} embeddings, received {actual}")]
+    CountMismatch { expected: usize, actual: usize },
     #[error("embedding item {id} must have a nonempty id and lowercase text SHA-256")]
     InvalidIdentity { id: String },
     #[error("embedding item {id} has {actual} dimensions; expected {expected}")]

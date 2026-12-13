@@ -1,10 +1,22 @@
 //! Private exact-text artifacts. Source identity remains the cache authorization boundary.
 use newsly_domain::{EmbeddingVector, EmbeddingVectorStore, RelationEmbeddingText};
 use newsly_providers::RelevantLink;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Row, postgres::PgRow};
 
 const ENCODER_VERSION: i32 = 1;
 const PROVIDER: &str = "openrouter";
+
+fn decode_vector(value: &str) -> Option<Vec<f64>> {
+    let vector = serde_json::from_str::<Vec<f64>>(value).ok()?;
+    newsly_domain::relation_embedding_norm(&vector, "cached").ok()?;
+    Some(vector)
+}
+
+enum CachedVector {
+    Missing,
+    Valid(Vec<f64>),
+    Invalid,
+}
 
 /// Only current authorized source identities may supply a shared exact-text vector.
 /// This avoids first-document ownership churn when candidate order or membership changes.
@@ -21,28 +33,54 @@ pub(super) async fn load_vectors(
         .iter()
         .map(|text| text.text_sha256.clone())
         .collect::<Vec<_>>();
-    let values: Vec<Option<serde_json::Value>> = sqlx::query_scalar(
-        "SELECT cached.vector FROM unnest($1::text[]) WITH ORDINALITY requested(text_hash,position)
+    let values = sqlx::query(
+        "SELECT cached.vector::text FROM unnest($1::text[]) WITH ORDINALITY requested(text_hash,position)
          LEFT JOIN LATERAL (
              SELECT vector FROM news_relation_embeddings
              WHERE news_item_id=ANY($2) AND text_hash=requested.text_hash
                AND provider=$3 AND model=$4 AND encoder_version=$5
-               AND dimensions=jsonb_array_length(vector)
              ORDER BY news_item_id LIMIT 1
          ) cached ON true
          ORDER BY requested.position",
     )
-    .bind(hashes)
+    .bind(&hashes)
     .bind(authorized_sources)
     .bind(PROVIDER)
     .bind(model)
     .bind(ENCODER_VERSION)
-    .fetch_all(connection)
+    .try_map(|row: PgRow| {
+        Ok(match row.try_get::<Option<&str>, _>(0)? {
+            None => CachedVector::Missing,
+            Some(value) => decode_vector(value).map_or(CachedVector::Invalid, CachedVector::Valid),
+        })
+    })
+    .fetch_all(&mut *connection)
     .await?;
-    Ok(values
-        .into_iter()
-        .map(|value| value.and_then(|value| serde_json::from_value(value).ok()))
-        .collect())
+    let mut vectors = Vec::with_capacity(values.len());
+    for (hash, value) in hashes.into_iter().zip(values) {
+        let vector = match value {
+            CachedVector::Missing => None,
+            CachedVector::Valid(vector) => Some(vector),
+            // Only fetch additional copies if the preferred source is unusable.
+            CachedVector::Invalid => sqlx::query_scalar::<_, String>(
+                "SELECT vector::text FROM news_relation_embeddings
+                 WHERE news_item_id=ANY($1) AND text_hash=$2
+                   AND provider=$3 AND model=$4 AND encoder_version=$5
+                 ORDER BY news_item_id",
+            )
+            .bind(authorized_sources)
+            .bind(hash)
+            .bind(PROVIDER)
+            .bind(model)
+            .bind(ENCODER_VERSION)
+            .fetch_all(&mut *connection)
+            .await?
+            .iter()
+            .find_map(|value| decode_vector(value)),
+        };
+        vectors.push(vector);
+    }
+    Ok(vectors)
 }
 
 pub(super) fn vector_store(
@@ -50,7 +88,10 @@ pub(super) fn vector_store(
     vectors: Vec<Vec<f64>>,
 ) -> Result<EmbeddingVectorStore, newsly_domain::InvalidEmbeddingBundle> {
     if texts.len() != vectors.len() {
-        return Err(newsly_domain::InvalidEmbeddingBundle::ZeroDimensions);
+        return Err(newsly_domain::InvalidEmbeddingBundle::CountMismatch {
+            expected: texts.len(),
+            actual: vectors.len(),
+        });
     }
     let dimensions = vectors.first().map_or(1, Vec::len);
     EmbeddingVectorStore::new(
@@ -84,18 +125,54 @@ pub(super) async fn save_vectors(
         .iter()
         .map(|text| text.text_sha256.clone())
         .collect::<Vec<_>>();
-    sqlx::query(
+    let inserted = sqlx::query(
         "INSERT INTO news_relation_embeddings(news_item_id,provider,model,encoder_version,text_hash,dimensions,vector)
          SELECT source.id,$3,$4,$5,requested.text_hash,jsonb_array_length(prepared.vector),prepared.vector
          FROM unnest($1::bigint[],$2::text[]) WITH ORDINALITY requested(source_id,text_hash,position)
          JOIN news_items source ON source.id=requested.source_id
          JOIN jsonb_array_elements($6::jsonb) WITH ORDINALITY prepared(vector,position) ON prepared.position=requested.position
          ON CONFLICT DO NOTHING")
-        .bind(owners).bind(hashes).bind(PROVIDER).bind(model).bind(ENCODER_VERSION).bind(serde_json::json!(vectors))
+        .bind(owners).bind(&hashes).bind(PROVIDER).bind(model).bind(ENCODER_VERSION).bind(serde_json::json!(vectors))
         .execute(&mut *connection).await?;
+    if inserted.rows_affected() < owners.len() as u64 {
+        repair_conflicts(connection, owners, &hashes, model, vectors).await?;
+    }
     // Keep storage finite per item/model; current batches are far below this bound.
     sqlx::query("DELETE FROM news_relation_embeddings WHERE ctid IN (SELECT ctid FROM (SELECT ctid,row_number() OVER (PARTITION BY news_item_id ORDER BY created_at DESC,text_hash) AS n FROM news_relation_embeddings WHERE news_item_id=ANY($1)) old WHERE n>1024)")
         .bind(owners).execute(connection).await?;
+    Ok(())
+}
+
+// Recheck conflicts after insertion. A concurrent writer may already have repaired the row.
+async fn repair_conflicts(
+    connection: &mut PgConnection,
+    owners: &[i64],
+    hashes: &[String],
+    model: &str,
+    vectors: &[Vec<f64>],
+) -> Result<(), sqlx::Error> {
+    let existing: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT requested.position, cached.vector::text
+         FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY requested(id, hash, position)
+         JOIN news_relation_embeddings cached ON cached.news_item_id=requested.id AND cached.text_hash=requested.hash
+         WHERE cached.provider=$3 AND cached.model=$4 AND cached.encoder_version=$5",
+    )
+    .bind(owners).bind(hashes).bind(PROVIDER).bind(model).bind(ENCODER_VERSION)
+    .fetch_all(&mut *connection).await?;
+    for (position, observed) in existing {
+        if decode_vector(&observed).is_some() {
+            continue;
+        }
+        let index = usize::try_from(position - 1).expect("ordinality is positive");
+        sqlx::query(
+            "UPDATE news_relation_embeddings SET vector=$7, dimensions=jsonb_array_length($7)
+             WHERE news_item_id=$1 AND text_hash=$2 AND provider=$3 AND model=$4 AND encoder_version=$5
+               AND vector=$6::text::jsonb",
+        )
+        .bind(owners[index]).bind(&hashes[index]).bind(PROVIDER).bind(model).bind(ENCODER_VERSION)
+        .bind(observed).bind(serde_json::json!(&vectors[index]))
+        .execute(&mut *connection).await?;
+    }
     Ok(())
 }
 
