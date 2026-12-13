@@ -1,6 +1,6 @@
 //! Bounded, database-enforced read-only `PostgreSQL` inspection for operators.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
@@ -380,6 +380,11 @@ pub(crate) async fn run_query(
             count: columns.len(),
             maximum: MAX_QUERY_COLUMNS,
         });
+    }
+
+    let mut names = BTreeSet::new();
+    if columns.iter().any(|column| !names.insert(&column.name)) {
+        return Err(DatabaseOperatorError::DuplicateColumns);
     }
 
     let mut rows = Vec::new();
@@ -927,6 +932,8 @@ pub(crate) enum DatabaseOperatorError {
     SqlTooLong { maximum_bytes: usize },
     #[error("operator query returned {count} columns; maximum is {maximum}")]
     TooManyColumns { count: usize, maximum: usize },
+    #[error("query returns duplicate column names. Give each output column a distinct AS alias")]
+    DuplicateColumns,
     #[error("table {schema}.{table} does not exist or has no visible columns")]
     TableNotFound { schema: String, table: String },
     #[error("PostgreSQL operator query failed")]

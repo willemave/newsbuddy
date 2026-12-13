@@ -203,3 +203,22 @@ async fn postgres_read_only_transaction_blocks_mutating_functions(pool: PgPool) 
         .expect("fixture should remain readable");
     assert_eq!(value, 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn duplicate_query_columns_require_distinct_aliases(pool: PgPool) {
+    for (sql, raw) in [
+        ("SELECT 17 AS count, 12 AS count", false),
+        ("SELECT 17, 12 WHERE false", true),
+    ] {
+        let result = run_query(&pool, sql, 1, raw).await;
+        assert!(matches!(
+            result,
+            Err(DatabaseOperatorError::DuplicateColumns)
+        ));
+    }
+    let named = run_query(&pool, r#"SELECT 17 AS total, 12 AS "Total""#, 1, false)
+        .await
+        .unwrap();
+    assert_eq!(named.rows[0]["total"], 17);
+    assert_eq!(named.rows[0]["Total"], 12);
+}
