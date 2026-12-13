@@ -183,48 +183,40 @@ fn replay_variant(
 ) -> ReplayVariantResult {
     let mut results = Vec::new();
     let mut previous_active = HashMap::<usize, Option<String>>::new();
-    let mut retained = HashMap::<usize, Option<String>>::new();
+    let mut retained = Vec::<Option<String>>::new();
     let mut previous_clusters = Vec::<ClusterState>::new();
     let mut previous_predictor_centers = Vec::<Vec<f64>>::new();
-    let mut previous_window = HashSet::<usize>::new();
     let mut next_key = 1usize;
     let mut frozen_centers: Option<Vec<Vec<f64>>> = None;
     let mut incremental_centers = Vec::<(Vec<f64>, f64)>::new();
     let mut incremental_labels = HashMap::<usize, usize>::new();
     let mut processed = HashSet::<usize>::new();
-    let mut previous_cutoff = None;
+    // validate_and_prepare orders items by availability, then ID. Each checkpoint
+    // sees a prefix, and its time- and size-limited window is a suffix of that prefix.
+    let indices = (0..items.len()).collect::<Vec<_>>();
+    let mut previous_seen = 0;
 
     for &cutoff in checkpoints {
         let started = Instant::now();
-        let seen = items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| item.available_at <= cutoff)
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
+        let end = items.partition_point(|item| item.available_at <= cutoff);
+        let seen = &indices[..end];
+        let arrivals = &seen[previous_seen..];
         let window_start = cutoff.saturating_sub(i64::from(variant.lookback_days) * DAY_SECONDS);
-        let mut window = seen
+        let first = items[..end]
+            .partition_point(|item| item.available_at < window_start)
+            .max(end.saturating_sub(max_items));
+        let window = &seen[first..];
+        let shared = window
             .iter()
-            .copied()
-            .filter(|&index| items[index].available_at >= window_start)
-            .collect::<Vec<_>>();
-        if window.len() > max_items {
-            window = window.split_off(window.len() - max_items);
-        }
-        let window_set = window.iter().copied().collect::<HashSet<_>>();
+            .filter(|index| previous_active.contains_key(*index))
+            .count();
         let training_change = TrainingChange {
-            entered: window_set.difference(&previous_window).count(),
-            exited: previous_window.difference(&window_set).count(),
+            entered: window.len() - shared,
+            exited: previous_active.len() - shared,
         };
-
-        let arrivals = seen
-            .iter()
-            .copied()
-            .filter(|&index| previous_cutoff.is_none_or(|prior| items[index].available_at > prior))
-            .collect::<Vec<_>>();
         let pre_recluster = pre_recluster_fit(
             items,
-            &arrivals,
+            arrivals,
             &previous_predictor_centers,
             variant.match_threshold,
         );
@@ -233,21 +225,21 @@ fn replay_variant(
                 if frozen_centers.is_none() && !window.is_empty() {
                     let mut fit_variant = variant.clone();
                     fit_variant.confidence_threshold = None;
-                    let fitted = spherical_kmeans(items, &window, cutoff, &fit_variant, None);
+                    let fitted = spherical_kmeans(items, window, cutoff, &fit_variant, None);
                     frozen_centers = Some(fitted.centers);
                 }
                 let centers = frozen_centers.as_deref().unwrap_or(&[]);
                 assign_to_centers(
                     items,
-                    &window,
+                    window,
                     centers.to_vec(),
                     variant.confidence_threshold,
                 )
             }
             ReplayAlgorithm::IncrementalSurrogate => incremental_surrogate(
                 items,
-                &window,
-                &window,
+                window,
+                window,
                 variant,
                 &mut incremental_centers,
                 &mut incremental_labels,
@@ -264,29 +256,26 @@ fn replay_variant(
                 } else {
                     None
                 };
-                spherical_kmeans(items, &window, cutoff, variant, warm)
+                spherical_kmeans(items, window, cutoff, variant, warm)
             }
-            ReplayAlgorithm::NoveltyAware => novelty_aware(items, &window, variant),
+            ReplayAlgorithm::NoveltyAware => novelty_aware(items, window, variant),
         });
         let identity = match_identities(
-            &window,
+            window,
             &raw,
             &previous_active,
             &previous_clusters,
             variant.identity_similarity,
             &mut next_key,
         );
-        let mut current = HashMap::new();
+        retained.resize(end, None);
+        let mut current = HashMap::with_capacity(window.len());
         for (position, &item_index) in window.iter().enumerate() {
-            current.insert(
-                item_index,
-                raw.labels[position].map(|label| identity.keys[label].clone()),
-            );
+            let key = raw.labels[position].map(|label| identity.keys[label].clone());
+            retained[item_index].clone_from(&key);
+            current.insert(item_index, key);
         }
-        for (&item_index, label) in &current {
-            retained.insert(item_index, label.clone());
-        }
-        let clusters = build_cluster_states(&window, &raw, &identity.keys);
+        let clusters = build_cluster_states(window, &raw, &identity.keys);
         previous_predictor_centers = match variant.algorithm {
             ReplayAlgorithm::FrozenInitial => frozen_centers.clone().unwrap_or_default(),
             ReplayAlgorithm::IncrementalSurrogate => incremental_centers
@@ -298,8 +287,8 @@ fn replay_variant(
             }
         };
         let metrics = metrics(
-            &window,
-            &seen,
+            window,
+            seen,
             &raw,
             &current,
             &previous_active,
@@ -318,11 +307,11 @@ fn replay_variant(
         let mut assignments = seen
             .iter()
             .map(|&item_index| {
-                let active_position = window.iter().position(|&index| index == item_index);
+                let active_position = item_index.checked_sub(first);
                 ReplayAssignment {
                     item_id: items[item_index].id.clone(),
                     event_id: items[item_index].event_id.clone(),
-                    cluster_key: retained.get(&item_index).cloned().flatten(),
+                    cluster_key: retained[item_index].clone(),
                     state: if active_position.is_some() {
                         AssignmentState::Active
                     } else {
@@ -344,8 +333,7 @@ fn replay_variant(
         });
         previous_active = current;
         previous_clusters = clusters;
-        previous_window = window_set;
-        previous_cutoff = Some(cutoff);
+        previous_seen = end;
     }
     ReplayVariantResult {
         label: variant.label.clone(),

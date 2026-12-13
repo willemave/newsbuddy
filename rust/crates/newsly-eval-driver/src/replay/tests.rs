@@ -379,3 +379,49 @@ fn earliest_checkpoint_includes_items_at_the_cutoff() {
     let metrics = &result.variants[0].checkpoints[0].metrics;
     assert_eq!((metrics.n_seen, metrics.n_window), (1, 1));
 }
+
+#[test]
+fn replay_keeps_expired_and_capped_items_without_reusing_their_window_scores() {
+    let mut config = variant(ReplayAlgorithm::FrozenInitial);
+    config.lookback_days = 1;
+    config.k = 1;
+    let request = ReplayNewsLensesRequest {
+        schema_version: 1,
+        items: vec![
+            item("d", 2 * DAY_SECONDS, &[0.0, 1.0]),
+            item("b", DAY_SECONDS, &[1.0, 0.0]),
+            item("a", 0, &[1.0, 0.0]),
+            item("c", DAY_SECONDS, &[1.0, 0.0]),
+        ],
+        checkpoints: vec![0, DAY_SECONDS, 2 * DAY_SECONDS, 4 * DAY_SECONDS],
+        variants: vec![config],
+        max_items: 2,
+    };
+    let result = replay_news_lenses(&request).unwrap();
+    let steps = &result.variants[0].checkpoints;
+    assert_eq!(steps[2].training_change.entered, 1);
+    assert_eq!(steps[2].training_change.exited, 1);
+    assert_eq!(steps[2].metrics.new_arrival_count, 1);
+    let rows = &steps[2].assignments;
+    assert_eq!(rows.len(), 4);
+    for old in &rows[..2] {
+        assert!(matches!(old.state, AssignmentState::Retained));
+        assert_eq!(old.cluster_key, steps[0].assignments[0].cluster_key);
+        assert_eq!((old.cosine_to_center, old.margin), (None, None));
+    }
+    for (row, score) in rows[2..].iter().zip([1.0, 0.0]) {
+        assert!(matches!(row.state, AssignmentState::Active));
+        assert_eq!(
+            (row.cosine_to_center, row.margin),
+            (Some(score), Some(score))
+        );
+    }
+    assert_eq!(steps[3].training_change.exited, 2);
+    assert_eq!(steps[3].metrics.n_window, 0);
+    assert!(
+        steps[3]
+            .assignments
+            .iter()
+            .all(|row| matches!(row.state, AssignmentState::Retained))
+    );
+}
