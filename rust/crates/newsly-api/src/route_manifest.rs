@@ -87,30 +87,31 @@ impl RoutePolicy {
         if self.method != method.as_str() {
             return false;
         }
-        let template_segments = path_segments(&self.path);
-        let request_segments = path_segments(path);
-        template_segments.len() == request_segments.len()
-            && template_segments
-                .iter()
-                .zip(request_segments)
-                .all(|(template, actual)| {
-                    (template.starts_with('{') && template.ends_with('}')) || *template == actual
-                })
+        let mut requested = path_segments(path);
+        for template in path_segments(&self.path) {
+            let Some(actual) = requested.next() else {
+                return false;
+            };
+            if template != actual && !is_parameter(template) {
+                return false;
+            }
+        }
+        requested.next().is_none()
     }
 
     fn literal_segment_count(&self) -> usize {
         path_segments(&self.path)
-            .into_iter()
-            .filter(|segment| !(segment.starts_with('{') && segment.ends_with('}')))
+            .filter(|segment| !is_parameter(segment))
             .count()
     }
 }
 
-fn path_segments(path: &str) -> Vec<&str> {
-    path.trim_end_matches('/')
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect()
+fn is_parameter(segment: &str) -> bool {
+    segment.starts_with('{') && segment.ends_with('}')
+}
+
+fn path_segments(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/').filter(|segment| !segment.is_empty())
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,6 +159,14 @@ mod tests {
             "getJob"
         );
         assert!(manifest.find(&Method::POST, "/api/jobs/42").is_none());
+        assert!(manifest.find(&Method::GET, "/api/jobs/42/extra").is_none());
+        assert!(manifest.find(&Method::GET, "/api/jobs/").is_none());
+        assert_eq!(
+            manifest
+                .find(&Method::GET, "/api//jobs/42/")
+                .map(RoutePolicy::operation_id),
+            Some("getJob")
+        );
     }
 
     #[test]
