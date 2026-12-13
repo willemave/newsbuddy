@@ -287,26 +287,32 @@ pub(super) async fn ready_news(
         .collect::<Vec<_>>();
     let failed =
         news_lens_embeddings::preparation_failed_many(&mut connection, &missing, model).await?;
-    for (source, vector) in pending.iter().zip(loaded) {
+    for ((source, vector), (id, hash)) in pending.iter().zip(loaded).zip(keyed) {
         if let Some(vector) = vector {
             result.sources.push(source.clone());
             result.vectors.push(vector);
         } else if failed.contains(&source.source_id) {
             result.failed.push(source.clone());
         } else {
-            result.requests.push(request(source.source_id));
+            result.requests.push(request(id, model, &hash));
         }
     }
     Ok(result)
 }
 
-pub(super) fn request(id: i64) -> EnqueueRequest {
+fn request(id: i64, model: &str, hash: &str) -> EnqueueRequest {
     let mut request = EnqueueRequest::new(TaskType::PrepareNewsLens);
     request.priority = 10;
-    request.payload = Some(serde_json::Map::from_iter([(
-        "news_item_id".into(),
-        serde_json::json!(id),
-    )]));
+    // The worker checks all three fields against current input before calling the provider.
+    request.payload = Some(serde_json::Map::from_iter([
+        ("news_item_id".into(), id.into()),
+        ("embedding_model".into(), model.into()),
+        ("input_hash".into(), hash.into()),
+        (
+            "encoder_version".into(),
+            news_lens_embeddings::ENCODER_VERSION.into(),
+        ),
+    ]));
     request.dedupe = Some(true);
     request.dedupe_key = Some(format!("news-lens:{id}"));
     request
@@ -322,13 +328,16 @@ mod tests {
     async fn foreground_preparation_promotes_the_existing_global_task(pool: sqlx::PgPool) {
         newsly_db::run_migrations(&pool).await.unwrap();
         let queue = QueueKernel::new(pool.clone());
-        let mut first = request(1);
+        let mut first = request(1, "test", "first");
         first.priority = -10;
         let old = queue.enqueue(first).await.unwrap();
-        let mut second = request(2);
+        let mut second = request(2, "test", "second");
         second.priority = -10;
         let needed = queue.enqueue(second).await.unwrap();
-        assert_eq!(queue.enqueue(request(2)).await.unwrap(), needed);
+        assert_eq!(
+            queue.enqueue(request(2, "test", "updated")).await.unwrap(),
+            needed
+        );
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM processing_tasks WHERE task_type='prepare_news_lens'",
         )
@@ -397,6 +406,17 @@ mod readiness_tests {
         assert_eq!(
             ready.requests[0].payload.as_ref().unwrap()["news_item_id"],
             pending[1].source_id
+        );
+
+        let task = ready.requests[0].payload.as_ref().unwrap();
+        assert_eq!(task["embedding_model"], "test-model");
+        assert_eq!(
+            task["encoder_version"],
+            news_lens_embeddings::ENCODER_VERSION
+        );
+        assert_eq!(
+            task["input_hash"],
+            news_lens_embeddings::input_hash(&pending[1].source.embedding_text())
         );
 
         let seed = newsly_db::PreparedBriefingRefreshSeed {
