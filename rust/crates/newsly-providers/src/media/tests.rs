@@ -62,6 +62,16 @@ fn recognizes_only_supported_youtube_video_shapes() {
     assert!(!is_youtube_url("https://youtu.be/"));
 }
 
+fn episode_document(body: &[u8]) -> crate::public_http::PublicDocument {
+    crate::public_http::PublicDocument {
+        effective_url: newsly_extraction::PublicUrl::parse(
+            "https://publisher.example/new/feed.xml",
+        )
+        .unwrap(),
+        body: body.to_vec(),
+    }
+}
+
 #[test]
 fn apple_episode_audio_matching_preserves_non_latin_title_identity() {
     let feed = r#"<rss version="2.0"><channel><title>Show</title>
@@ -69,13 +79,13 @@ fn apple_episode_audio_matching_preserves_non_latin_title_identity() {
         <item><title>人工智能</title><enclosure url="https://cdn.example/right.mp3" type="audio/mpeg"/></item>
     </channel></rss>"#;
     assert_eq!(
-        super::resolve_feed_audio(feed.as_bytes(), "人工智能")
+        super::resolve_feed_audio(&episode_document(feed.as_bytes()), "人工智能")
             .unwrap()
             .as_deref(),
         Some("https://cdn.example/right.mp3")
     );
     assert_eq!(
-        super::resolve_feed_audio(feed.as_bytes(), "经济发展").unwrap(),
+        super::resolve_feed_audio(&episode_document(feed.as_bytes()), "经济发展").unwrap(),
         None
     );
 }
@@ -87,7 +97,7 @@ fn apple_episode_audio_matching_rejects_empty_title_evidence() {
     </channel></rss>"#;
     for title in ["", "?!", "the and of"] {
         assert_eq!(
-            super::resolve_feed_audio(feed, title).unwrap(),
+            super::resolve_feed_audio(&episode_document(feed), title).unwrap(),
             None,
             "{title}"
         );
@@ -104,7 +114,9 @@ fn apple_episode_audio_matching_retains_case_insensitive_and_fuzzy_matches() {
         "Building reliable distributed systems (interview)",
     ] {
         assert_eq!(
-            super::resolve_feed_audio(feed, title).unwrap().as_deref(),
+            super::resolve_feed_audio(&episode_document(feed), title)
+                .unwrap()
+                .as_deref(),
             Some("https://cdn.example/right.mp3"),
             "{title}"
         );
@@ -118,7 +130,7 @@ fn apple_episode_audio_matching_distinguishes_cyrillic_words_with_shared_digits(
         <item><title>Выпуск 12</title><enclosure url="https://cdn.example/right.mp3" type="audio/mpeg"/></item>
     </channel></rss>"#;
     assert_eq!(
-        super::resolve_feed_audio(feed.as_bytes(), "ВЫПУСК 12")
+        super::resolve_feed_audio(&episode_document(feed.as_bytes()), "ВЫПУСК 12")
             .unwrap()
             .as_deref(),
         Some("https://cdn.example/right.mp3")
@@ -132,7 +144,21 @@ fn apple_episode_audio_matching_does_not_infer_identity_from_only_mixed_script_o
     </channel></rss>"#;
     // Two shared tokens do not meet the existing fuzzy threshold of three.
     assert_eq!(
-        super::resolve_feed_audio(feed.as_bytes(), "EP12 人工智能").unwrap(),
+        super::resolve_feed_audio(&episode_document(feed.as_bytes()), "EP12 人工智能").unwrap(),
         None
+    );
+}
+
+#[test]
+fn apple_episode_audio_resolves_relative_enclosures_after_redirects() {
+    let feed = br##"<rss version="2.0"><channel><title>Show</title>
+        <item><title>Episode twenty</title><enclosure url="#episode" type="audio/mpeg"/></item>
+        <item><title>Episode twenty</title><enclosure url="episodes/20.mp3" type="audio/mpeg"/></item>
+    </channel></rss>"##;
+    assert_eq!(
+        super::resolve_feed_audio(&episode_document(feed), "Episode twenty")
+            .unwrap()
+            .as_deref(),
+        Some("https://publisher.example/new/episodes/20.mp3")
     );
 }

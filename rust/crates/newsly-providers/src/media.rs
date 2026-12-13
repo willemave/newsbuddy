@@ -13,7 +13,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::feed_validation::entry_audio_url;
-use crate::public_http::{PublicHttpError, send_public};
+use crate::public_http::{PublicDocument, PublicHttpError, PublicResponse, send_public};
 
 const DEFAULT_MAX_MEDIA_BYTES: u64 = 500_000_000;
 const APPLE_LOOKUP_MAX_BYTES: u64 = 2_000_000;
@@ -165,7 +165,8 @@ impl MediaGateway {
     ) -> Result<DownloadedMedia, MediaGatewayError> {
         let response = self
             .send_public_get(raw_url, Some("audio/*,application/octet-stream"))
-            .await?;
+            .await?
+            .response;
         reject_html_media(response.headers())?;
         if response
             .content_length()
@@ -417,10 +418,10 @@ impl MediaGateway {
                 query.append_pair("country", &country.to_ascii_lowercase());
             }
         }
-        let lookup_bytes = self
-            .fetch_public_bytes(lookup.as_str(), APPLE_LOOKUP_MAX_BYTES, "application/json")
+        let lookup_document = self
+            .fetch_public_document(lookup.as_str(), APPLE_LOOKUP_MAX_BYTES, "application/json")
             .await?;
-        let lookup: ItunesLookupResponse = serde_json::from_slice(&lookup_bytes)?;
+        let lookup: ItunesLookupResponse = serde_json::from_slice(&lookup_document.body)?;
         let feed_url = lookup
             .results
             .iter()
@@ -440,10 +441,10 @@ impl MediaGateway {
         });
         let audio_url = match (&feed_url, &episode_title) {
             (Some(feed_url), Some(episode_title)) => {
-                let feed_bytes = self
-                    .fetch_public_bytes(feed_url, APPLE_FEED_MAX_BYTES, "application/rss+xml")
+                let feed_document = self
+                    .fetch_public_document(feed_url, APPLE_FEED_MAX_BYTES, "application/rss+xml")
                     .await?;
-                resolve_feed_audio(&feed_bytes, episode_title)?
+                resolve_feed_audio(&feed_document, episode_title)?
             }
             _ => None,
         };
@@ -454,13 +455,16 @@ impl MediaGateway {
         })
     }
 
-    async fn fetch_public_bytes(
+    async fn fetch_public_document(
         &self,
         raw_url: &str,
         max_bytes: u64,
         accept: &str,
-    ) -> Result<Vec<u8>, MediaGatewayError> {
-        let response = self.send_public_get(raw_url, Some(accept)).await?;
+    ) -> Result<PublicDocument, MediaGatewayError> {
+        let PublicResponse {
+            effective_url,
+            response,
+        } = self.send_public_get(raw_url, Some(accept)).await?;
         if response
             .content_length()
             .is_some_and(|length| length > max_bytes)
@@ -477,15 +481,18 @@ impl MediaGateway {
             }
             body.extend_from_slice(&chunk);
         }
-        Ok(body)
+        Ok(PublicDocument {
+            effective_url,
+            body,
+        })
     }
 
     async fn send_public_get(
         &self,
         raw_url: &str,
         accept: Option<&str>,
-    ) -> Result<reqwest::Response, MediaGatewayError> {
-        send_public(
+    ) -> Result<PublicResponse, MediaGatewayError> {
+        let result = send_public(
             raw_url,
             self.config.request_timeout,
             Duration::from_secs(15),
@@ -495,10 +502,12 @@ impl MediaGateway {
             false,
         )
         .await
-        .map(|result| result.response)
-        .map_err(map_public_http_error)?
-        .error_for_status()
-        .map_err(MediaGatewayError::Transport)
+        .map_err(map_public_http_error)?;
+        result
+            .response
+            .error_for_status_ref()
+            .map_err(MediaGatewayError::Transport)?;
+        Ok(result)
     }
 }
 
@@ -549,13 +558,12 @@ struct ItunesLookupItem {
 }
 
 fn resolve_feed_audio(
-    bytes: &[u8],
+    document: &PublicDocument,
     target_title: &str,
 ) -> Result<Option<String>, MediaGatewayError> {
-    let normalized = crate::feed_document::preserve_direct_media_urls(bytes)
-        .map_err(|error| MediaGatewayError::Feed(error.to_string()))?;
-    let feed = feed_rs::parser::parse(normalized.as_slice())
-        .map_err(|error| MediaGatewayError::Feed(error.to_string()))?;
+    let base_url = document.effective_url.as_str();
+    let feed =
+        crate::feed_document::parse(&document.body, base_url).map_err(MediaGatewayError::Feed)?;
     let target_tokens = title_tokens(target_title);
     if target_tokens.is_empty() {
         return Ok(None);
@@ -570,6 +578,9 @@ fn resolve_feed_audio(
         let Some(audio_url) = entry_audio_url(&entry) else {
             continue;
         };
+        if audio_url.split('#').next() == base_url.split('#').next() {
+            continue;
+        }
         let tokens = title_tokens(entry_title);
         if tokens == target_tokens {
             return Ok(Some(audio_url));

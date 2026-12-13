@@ -40,18 +40,11 @@ pub(super) fn normalize_feed_document_at(
     bytes: &[u8],
     base_url: &str,
 ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
-    let normalized = crate::feed_document::preserve_direct_media_urls(bytes)
-        .map_err(|error| ScrapeGatewayError::Feed(error.to_string()))?;
-    let base = Url::parse(base_url).ok();
+    let feed = crate::feed_document::parse(bytes, base_url).map_err(ScrapeGatewayError::Feed)?;
     let feed_urls = [base_url, target.feed_url.as_str()]
         .into_iter()
         .filter_map(normalize_http_url)
         .collect::<BTreeSet<_>>();
-    let feed = feed_rs::parser::Builder::new()
-        .base_uri(base.as_ref())
-        .build()
-        .parse(normalized.as_slice())
-        .map_err(|error| ScrapeGatewayError::Feed(error.to_string()))?;
     let feed_metadata = FeedMetadata {
         title: feed
             .title
