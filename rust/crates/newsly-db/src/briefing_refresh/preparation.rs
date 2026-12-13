@@ -15,6 +15,8 @@ use super::{
         source_from_news, visible_cohort_news_sql, visible_news_sql, visible_pending_news_sql,
     },
 };
+use crate::news_filter::{EVALUATOR_VERSION, admitted_news_sql};
+use crate::news_filter_preferences::NewsFilterPreferenceRecord;
 
 // Bound normal catch-up as well as the frozen first cohort. Full rebuilds retain
 // their complete source set; unprocessed normal sources remain durable for later sweeps.
@@ -89,7 +91,7 @@ pub async fn prepare_briefing_refresh(
         full,
         &unavailable_ids,
         filter_pass.examined && !filter_pass.more_work,
-        preference.enabled,
+        &preference,
     )
     .await?;
     let news_seed_ms = news_started.elapsed().as_millis() as u64;
@@ -326,11 +328,14 @@ pub(crate) async fn seed_news_pending(
     user_id: i64,
     full: bool,
 ) -> Result<usize, sqlx::Error> {
-    let enabled = crate::news_filter_preferences::load_current(transaction, user_id)
-        .await?
-        .enabled;
-    seed_filtered_news_pending(transaction, user_id, full, &[], false, enabled).await
+    let preference = crate::news_filter_preferences::load_current(transaction, user_id).await?;
+    seed_filtered_news_pending(transaction, user_id, full, &[], false, &preference).await
 }
+
+const NEWS_SEED_ORDER: &str = r"ORDER BY row_number() OVER (
+    PARTITION BY news.platform, news.raw_metadata::jsonb #>> '{aggregator,topic}'
+    ORDER BY COALESCE(news.published_at, news.ingested_at) DESC, news.id DESC
+), COALESCE(news.published_at, news.ingested_at) DESC, news.id DESC";
 
 async fn seed_filtered_news_pending(
     transaction: &mut Transaction<'_, Postgres>,
@@ -338,7 +343,7 @@ async fn seed_filtered_news_pending(
     full: bool,
     unavailable_ids: &[i64],
     examined_all: bool,
-    filter_enabled: bool,
+    preference: &NewsFilterPreferenceRecord,
 ) -> Result<usize, sqlx::Error> {
     let active_run = sqlx::query_as::<_, (i64, bool, bool)>("SELECT id::bigint, news_seeded, news_seed_settled FROM onboarding_first_edition_runs WHERE user_id=$1::bigint AND status='active' ORDER BY id DESC LIMIT 1 FOR UPDATE")
         .bind(user_id).fetch_optional(&mut **transaction).await?;
@@ -347,20 +352,23 @@ async fn seed_filtered_news_pending(
         .map(|(id, _, _)| id);
     if let Some((run_id, seeded, settled)) = active_run {
         if !seeded {
-            sqlx::query(AssertSqlSafe(format!(r#"
-                WITH visible_news AS ({visible_news}), ranked AS (
-                    SELECT n.id, COALESCE(n.published_at,n.ingested_at) AS arrival,
-                           row_number() OVER (PARTITION BY n.platform, n.raw_metadata::jsonb #>> '{{aggregator,topic}}' ORDER BY COALESCE(n.published_at,n.ingested_at) DESC, n.id DESC) AS source_rank
-                    FROM visible_news n WHERE (NOT $5::boolean OR news_filter_admits($1,n.id,n.id=ANY($4::bigint[]))) AND NOT EXISTS (
-                        SELECT 1 FROM news_item_read_status r JOIN news_items m ON m.id=r.news_item_id
-                        WHERE r.user_id=$1::bigint AND COALESCE(m.representative_news_item_id,m.id)=n.id
-                    )
-                )
+            let admitted_news = admitted_news_sql(&visible_news_sql());
+            sqlx::query(AssertSqlSafe(format!(
+                r"WITH admitted_news AS ({admitted_news})
                 INSERT INTO onboarding_first_edition_items(run_id,source_kind,source_id)
-                SELECT $2::bigint::integer,'news',id FROM ranked ORDER BY source_rank,arrival DESC,id DESC LIMIT $3
-                ON CONFLICT DO NOTHING
-            "#, visible_news=visible_news_sql())))
-                .bind(user_id).bind(run_id).bind(NEWS_REFRESH_BATCH_SIZE).bind(unavailable_ids).bind(filter_enabled).execute(&mut **transaction).await?;
+                SELECT $8::bigint::integer,'news',news.id FROM admitted_news AS news
+                {NEWS_SEED_ORDER} LIMIT $3 ON CONFLICT DO NOTHING"
+            )))
+            .bind(user_id)
+            .bind(true)
+            .bind(NEWS_REFRESH_BATCH_SIZE)
+            .bind(unavailable_ids)
+            .bind(preference.enabled)
+            .bind(preference.revision)
+            .bind(EVALUATOR_VERSION)
+            .bind(run_id)
+            .execute(&mut **transaction)
+            .await?;
             // Leave an empty corpus open until ready news actually arrives.
             sqlx::query("UPDATE onboarding_first_edition_runs SET news_seeded=$2 OR EXISTS(SELECT 1 FROM onboarding_first_edition_items WHERE run_id=$1::bigint AND source_kind='news') WHERE id=$1::bigint")
                 .bind(run_id).bind(examined_all).execute(&mut **transaction).await?;
@@ -380,56 +388,34 @@ async fn seed_filtered_news_pending(
         }
     }
     let visible_news = if cohort_run_id.is_some() {
-        visible_cohort_news_sql("$6")
+        visible_cohort_news_sql("$8")
     } else {
         visible_news_sql()
     };
+    let admitted_news = admitted_news_sql(&visible_news);
     let query = sqlx::query(AssertSqlSafe(format!(
-        r#"
-        WITH visible_news AS ({visible_news})
+        r"WITH admitted_news AS ({admitted_news})
         INSERT INTO briefing_pending_sources (
             user_id, lens_key, source_kind, source_id, enqueued_at, filter_revision, filter_input_hash, filter_outcome
         )
         SELECT $1::bigint::integer, NULL, 'news', news.id,
-               timezone('UTC', clock_timestamp()),
-               COALESCE((SELECT revision FROM news_filter_preferences WHERE user_id=$1::bigint ORDER BY revision DESC LIMIT 1),0),
-               news_filter_input_hash(news::news_items),
+               timezone('UTC', clock_timestamp()), $6::bigint, news_filter_input_hash(news::news_items),
                CASE WHEN news.id=ANY($4::bigint[]) THEN 'unavailable' ELSE 'decided' END
-        FROM visible_news AS news
-        WHERE (NOT $5::boolean OR news_filter_admits($1,news.id,news.id=ANY($4::bigint[]))) AND NOT EXISTS (
-              SELECT 1 FROM briefing_pending_sources p
-              WHERE p.user_id = $1::bigint AND p.source_kind = 'news' AND p.source_id = news.id
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM news_items AS member
-            JOIN news_item_read_status AS read_status ON read_status.news_item_id = member.id
-            WHERE read_status.user_id = $1::bigint
-              AND coalesce(member.representative_news_item_id, member.id) = news.id
+        FROM admitted_news AS news
+        WHERE NOT EXISTS (
+            SELECT 1 FROM briefing_pending_sources p
+            WHERE p.user_id = $1::bigint AND p.source_kind = 'news' AND p.source_id = news.id
         )
-          AND (
-              $2::boolean IS TRUE OR NOT EXISTS (
-                  SELECT 1
-                  FROM briefing_segments AS segment,
-                       jsonb_array_elements_text(segment.source_keys::jsonb) AS source_key(value)
-                  WHERE segment.user_id = $1::bigint
-                    AND segment.status IN ('active', 'degraded')
-                    AND source_key.value = 'news:' || news.id::text
-              )
-          )
-        ORDER BY row_number() OVER (
-            PARTITION BY news.platform, news.raw_metadata::jsonb #>> '{{aggregator,topic}}'
-            ORDER BY COALESCE(news.published_at,news.ingested_at) DESC, news.id DESC
-        ), COALESCE(news.published_at,news.ingested_at) DESC, news.id DESC
-        LIMIT $3
-        ON CONFLICT (user_id, source_kind, source_id) DO NOTHING
-        "#
+        {NEWS_SEED_ORDER} LIMIT $3
+        ON CONFLICT (user_id, source_kind, source_id) DO NOTHING"
     )))
     .bind(user_id)
     .bind(full)
     .bind((!full).then_some(NEWS_REFRESH_BATCH_SIZE))
     .bind(unavailable_ids)
-    .bind(filter_enabled);
+    .bind(preference.enabled)
+    .bind(preference.revision)
+    .bind(EVALUATOR_VERSION);
     let query = if let Some(run_id) = cohort_run_id {
         query.bind(run_id)
     } else {

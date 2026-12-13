@@ -737,6 +737,9 @@ async fn outside_window_only_onboarding_settles_without_provider_candidates(pool
     assert_eq!(used, 0);
 }
 
+#[path = "admission_tests.rs"]
+mod admission_tests;
+
 #[path = "publication_tests.rs"]
 mod publication_tests;
 

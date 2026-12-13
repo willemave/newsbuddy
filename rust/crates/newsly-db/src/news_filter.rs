@@ -89,6 +89,37 @@ const PUBLISHED_NEWS_CTE: &str = r"published_news AS (
       AND key_elem.source_key LIKE 'news:%'
 )";
 
+// Set-based equivalent of news_filter_admits for a locked preference. Opening the first
+// cohort and rebuilding a full edition both include published stories. Appends skip them.
+// Evaluate the seven-day cutoff before hashing evidence or probing the decision cache.
+pub(crate) fn admitted_news_sql(visible_news: &str) -> String {
+    format!(
+        r"WITH {PUBLISHED_NEWS_CTE}, visible_news AS ({visible_news})
+        SELECT news.*
+        FROM visible_news AS news
+        LEFT JOIN published_news AS published ON published.source_key = 'news:' || news.id::text
+        WHERE (NOT $5::boolean OR ($2::boolean AND published.source_key IS NOT NULL)
+               OR COALESCE(news.published_at, news.ingested_at) >= timezone('UTC', now()) - interval '7 days')
+          AND CASE
+            WHEN published.source_key IS NOT NULL THEN $2::boolean
+            WHEN NOT $5::boolean THEN TRUE
+            ELSE COALESCE((
+                SELECT NOT (d.choice = 'no_match' AND d.no_match_probability >= 0.90)
+                FROM news_filter_decisions d
+                WHERE d.user_id = $1::bigint AND d.news_item_id = news.id
+                  AND d.revision = $6::bigint AND d.evaluator_version = $7::text
+                  AND d.input_hash = news_filter_input_hash(news::news_items)
+            ), news.id = ANY($4::bigint[]))
+          END
+          AND NOT EXISTS (
+              SELECT 1 FROM news_items member
+              JOIN news_item_read_status reads ON reads.news_item_id = member.id
+              WHERE reads.user_id = $1::bigint
+                AND COALESCE(member.representative_news_item_id, member.id) = news.id
+          )"
+    )
+}
+
 // Static module-owned SQL fragments only; runtime values are always bound.
 fn evidence_columns() -> &'static str {
     r"news.id::bigint AS news_item_id, news_filter_input_hash(news) AS input_hash,
