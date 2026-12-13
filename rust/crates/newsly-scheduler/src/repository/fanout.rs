@@ -125,17 +125,7 @@ impl SchedulerRepository {
         } else {
             vec![request]
         };
-        for id in ids {
-            let mut warm = EnqueueRequest::new(TaskType::PrepareNewsLens);
-            warm.priority = -10;
-            warm.payload = Some(Map::from_iter([(
-                "news_item_id".to_owned(),
-                Value::from(id),
-            )]));
-            warm.dedupe = Some(true);
-            warm.dedupe_key = Some(format!("news-lens:{id}"));
-            requests.push(warm);
-        }
+        requests.extend(ids.into_iter().map(EnqueueRequest::prepare_news_lens));
         let considered = requests.len();
         let result = self
             .queue

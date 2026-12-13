@@ -8,6 +8,7 @@
 mod compatibility_json;
 mod kernel;
 mod model;
+mod news_lens;
 mod notifications;
 mod ownership;
 mod submission;

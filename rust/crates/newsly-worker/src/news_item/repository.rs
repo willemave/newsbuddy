@@ -452,14 +452,7 @@ pub(super) async fn apply_processing(
             .execute(&mut **transaction)
             .await?;
         }
-        let mut prepare = EnqueueRequest::new(TaskType::PrepareNewsLens);
-        prepare.priority = -10;
-        prepare.payload = Some(Map::from_iter([(
-            "news_item_id".to_owned(),
-            json!(representative_id),
-        )]));
-        prepare.dedupe = Some(true);
-        prepare.dedupe_key = Some(format!("news-lens:{representative_id}"));
+        let prepare = EnqueueRequest::prepare_news_lens(representative_id);
         queue
             .enqueue_many_in_transaction(transaction, vec![prepare])
             .await?;

@@ -336,20 +336,13 @@ pub(super) async fn ready_news(
 }
 
 fn request(id: i64, model: &str, hash: &str) -> EnqueueRequest {
-    let mut request = EnqueueRequest::new(TaskType::PrepareNewsLens);
+    let mut request = EnqueueRequest::prepare_news_lens_for_input(
+        id,
+        model,
+        hash,
+        news_lens_embeddings::ENCODER_VERSION,
+    );
     request.priority = 10;
-    // The worker checks all three fields against current input before calling the provider.
-    request.payload = Some(serde_json::Map::from_iter([
-        ("news_item_id".into(), id.into()),
-        ("embedding_model".into(), model.into()),
-        ("input_hash".into(), hash.into()),
-        (
-            "encoder_version".into(),
-            news_lens_embeddings::ENCODER_VERSION.into(),
-        ),
-    ]));
-    request.dedupe = Some(true);
-    request.dedupe_key = Some(format!("news-lens:{id}"));
     request
 }
 
