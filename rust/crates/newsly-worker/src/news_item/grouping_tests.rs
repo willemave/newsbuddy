@@ -812,3 +812,34 @@ async fn cluster_urls_follow_the_same_evidence_as_the_summary(pool: PgPool) {
         )
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn exact_bridge_moves_every_cluster_member_to_the_newest_root(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    sqlx::query(
+        r#"INSERT INTO news_items
+            (ingest_key, visibility_scope, status, article_url, ingested_at, created_at)
+           SELECT 'bridge-' || n, 'global', 'ready', 'https://example.com/bridge',
+                  now() - n * interval '1 minute', now()
+           FROM generate_series(1, 6) n"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE news_items SET representative_news_item_id = id - 3 WHERE id > 3")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = story(&pool, "incoming", "https://example.com/bridge").await;
+    let plan = prepared(&pool, id, "Science instrument observes planets").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let members: Vec<(Option<i32>, i32)> = sqlx::query_as(
+        "SELECT representative_news_item_id, cluster_size FROM news_items ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(members.len(), 7);
+    assert_eq!(members[0], (None, 7));
+    assert_eq!(members[1..], [(Some(1), 7); 6]);
+}

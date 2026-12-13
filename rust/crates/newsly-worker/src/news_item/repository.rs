@@ -950,32 +950,23 @@ async fn reconcile_relation(
             merged_representatives.push(candidate_id);
         }
     }
-    for merged_id in &merged_representatives {
+    if representative_id != plan.snapshot.id {
+        merged_representatives.push(plan.snapshot.id);
+    }
+    if !merged_representatives.is_empty() {
         sqlx::query(
             r#"
             UPDATE news_items
             SET representative_news_item_id = $2,
                 updated_at = timezone('UTC', clock_timestamp())
-            WHERE id = $1::bigint OR representative_news_item_id = $1::bigint
+            WHERE id = ANY($1::bigint[]) OR representative_news_item_id = ANY($1::bigint[])
             "#,
         )
-        .bind(*merged_id)
+        .bind(&merged_representatives)
         .bind(representative_id)
         .execute(&mut **transaction)
         .await?;
     }
-    sqlx::query(
-        r#"
-        UPDATE news_items
-        SET representative_news_item_id = CASE WHEN id = $2::bigint THEN NULL ELSE $2 END,
-            updated_at = timezone('UTC', clock_timestamp())
-        WHERE id = $1::bigint OR ($1 <> $2 AND representative_news_item_id = $1::bigint)
-        "#,
-    )
-    .bind(plan.snapshot.id)
-    .bind(representative_id)
-    .execute(&mut **transaction)
-    .await?;
     recompute_cluster(transaction, representative_id).await?;
     Ok(representative_id)
 }
@@ -1056,21 +1047,24 @@ async fn recompute_cluster(
     .bind(size)
     .execute(&mut **transaction)
     .await?;
-    sqlx::query(
-        r#"
-        UPDATE news_items
-        SET
-            representative_news_item_id = CASE WHEN id = $1::bigint THEN NULL ELSE $1 END,
-            cluster_size = $2,
-            updated_at = timezone('UTC', clock_timestamp())
-        WHERE id = ANY($3)
-        "#,
-    )
-    .bind(representative_id)
-    .bind(size)
-    .bind(rows.iter().map(|row| row.id).collect::<Vec<_>>())
-    .execute(&mut **transaction)
-    .await?;
+    if rows.len() > 1 {
+        sqlx::query(
+            r#"
+            UPDATE news_items
+            SET cluster_size = $2, updated_at = timezone('UTC', clock_timestamp())
+            WHERE id = ANY($1::bigint[])
+            "#,
+        )
+        .bind(
+            rows.iter()
+                .map(|row| row.id)
+                .filter(|id| *id != representative_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(size)
+        .execute(&mut **transaction)
+        .await?;
+    }
     Ok(())
 }
 
