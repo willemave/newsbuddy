@@ -124,14 +124,16 @@ pub(super) async fn prepare_dig_deeper_turn(
         (session_id, message_id, prompt)
     } else {
         let session = get_or_create_dig_deeper_session(transaction, user_id, &content).await?;
-        let prompt = request
+        let initial_message = request
             .payload
             .get("initial_message")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .unwrap_or(build_dig_deeper_prompt(transaction, &content).await?);
+            .filter(|value| !value.is_empty());
+        let prompt = match initial_message {
+            Some(message) => message.to_owned(),
+            None => build_dig_deeper_prompt(transaction, &content).await?,
+        };
         validate_bounded_text(&prompt, 1, 10_000, "dig_deeper prompt")?;
         let context = processing_context_for_session(&session, &prompt, "queue");
         let transcript = processing_transcript(&prompt, Utc::now());
@@ -639,5 +641,82 @@ pub(super) fn fallback_nonempty(value: &str, fallback: &str) -> String {
         fallback.to_owned()
     } else {
         value.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[sqlx::test]
+    async fn supplied_dig_deeper_prompt_needs_no_discussion_read(pool: sqlx::PgPool) {
+        let user_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (apple_id, email, is_admin, is_active) VALUES ('dig', 'dig@example.test', false, true) RETURNING id::bigint"
+        ).fetch_one(&pool).await.unwrap();
+        let content_id: i64 = sqlx::query_scalar(
+            "INSERT INTO contents(content_type, url, title, status, is_aggregate, content_metadata)
+             VALUES ('article','https://example.test/dig','An article','completed',false,'{}') RETURNING id::bigint"
+        ).fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO content_status (user_id,content_id,status) VALUES ($1::bigint::integer,$2::bigint::integer,'inbox')")
+            .bind(user_id).bind(content_id).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO content_discussions(content_id,status,discussion_data)
+            VALUES ($1::bigint::integer,'completed',$2)",
+        )
+        .bind(content_id)
+        .bind(json!({"compact_comments":["Useful counterexample"]}))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut blocker = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE content_discussions IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocker)
+            .await
+            .unwrap();
+        let supplied = prepare_prompt(&pool, user_id, content_id, "  Verify the data  ").await;
+        blocker.rollback().await.unwrap();
+        assert_eq!(supplied, "Verify the data");
+
+        let fallback = prepare_prompt(&pool, user_id, content_id, "   ").await;
+        assert!(fallback.contains("Useful counterexample"));
+    }
+
+    async fn prepare_prompt(
+        pool: &sqlx::PgPool,
+        user_id: i64,
+        content_id: i64,
+        prompt: &str,
+    ) -> String {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL lock_timeout='100ms'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let payload = json!({"user_id":user_id,"initial_message":prompt});
+        let queue_task_id = sqlx::query_scalar(
+            "INSERT INTO processing_tasks(task_type, payload, status, queue_name, content_id, owner_user_id,
+                  executor_runtime, executor_version, executor_namespace)
+             VALUES ('dig_deeper', $1, 'processing', 'chat', $2::bigint::integer, $3::bigint::integer, 'rust',1,'dig_deeper')
+             RETURNING id::bigint"
+        ).bind(&payload).bind(content_id).bind(user_id).fetch_one(&mut *tx).await.unwrap();
+        let request = PrepareChatTask {
+            queue_task_id,
+            queue_task_kind: QueuedChatTaskKind::DigDeeper,
+            owner_user_id: user_id,
+            content_id: Some(content_id),
+            payload: payload.as_object().unwrap(),
+            stream_generation: 0,
+            max_retries: 3,
+            history_message_limit: 30,
+        };
+        let ChatTaskPreparationOutcome::Ready(snapshot) =
+            prepare_chat_task(&mut tx, &request).await.unwrap()
+        else {
+            panic!("expected a ready chat task");
+        };
+        tx.rollback().await.unwrap();
+        snapshot.context.user_prompt
     }
 }
