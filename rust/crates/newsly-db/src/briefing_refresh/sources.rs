@@ -2,8 +2,8 @@
 use crate::news_visibility::{SUBSCRIBED_AGGREGATORS_CTE, visible_news_predicate};
 
 use super::{
-    AssertSqlSafe, BriefingRefreshSource, HashMap, HashSet, Map, NaiveDateTime, Postgres,
-    SourceContentRow, SourceNewsRow, Transaction, Value,
+    AssertSqlSafe, BriefingRefreshSource, HashMap, Map, NaiveDateTime, Postgres, SourceContentRow,
+    SourceNewsRow, Transaction, Value,
 };
 use crate::briefing::parse_source_ids;
 
@@ -98,51 +98,6 @@ pub(crate) async fn load_eligible_sources_for_keys(
         }
     }
     Ok(sources)
-}
-
-pub(super) async fn load_read_source_keys(
-    transaction: &mut Transaction<'static, Postgres>,
-    user_id: i64,
-    keys: &[String],
-) -> Result<HashSet<String>, sqlx::Error> {
-    let (content_ids, news_ids) = parse_source_ids(keys);
-    let mut read = HashSet::new();
-    if !content_ids.is_empty() {
-        for id in sqlx::query_scalar::<_, i64>(
-            "SELECT DISTINCT content_id::bigint FROM content_read_status WHERE user_id = $1::bigint AND content_id = ANY($2::bigint[])",
-        )
-        .bind(user_id)
-        .bind(&content_ids)
-        .fetch_all(&mut **transaction)
-        .await?
-        {
-            read.insert(format!("content:{id}"));
-        }
-    }
-    if !news_ids.is_empty() {
-        for id in sqlx::query_scalar::<_, i64>(
-            r#"
-            SELECT requested.id::bigint
-            FROM unnest($2::bigint[]) AS requested(id)
-            JOIN news_items AS requested_news ON requested_news.id = requested.id
-            WHERE EXISTS (
-                SELECT 1 FROM news_items AS member
-                JOIN news_item_read_status AS read_status ON read_status.news_item_id = member.id
-                WHERE read_status.user_id = $1::bigint
-                  AND coalesce(member.representative_news_item_id, member.id) =
-                      coalesce(requested_news.representative_news_item_id, requested_news.id)
-            )
-            "#,
-        )
-        .bind(user_id)
-        .bind(&news_ids)
-        .fetch_all(&mut **transaction)
-        .await?
-        {
-            read.insert(format!("news:{id}"));
-        }
-    }
-    Ok(read)
 }
 
 pub(super) fn visible_news_sql() -> String {

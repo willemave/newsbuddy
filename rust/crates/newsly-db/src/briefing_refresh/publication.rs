@@ -7,7 +7,7 @@ use super::{
     DEFAULT_MASTHEAD_DECK, HashSet, NaiveDateTime, Postgres, PreparedBriefingRefresh, Transaction,
     Utc, Value, json,
     preparation::{ensure_state, lock_state},
-    sources::{json_strings, load_eligible_sources_for_keys, load_read_source_keys, u64_to_i32},
+    sources::{json_strings, load_eligible_sources_for_keys, u64_to_i32},
 };
 
 pub async fn apply_briefing_refresh(
@@ -405,7 +405,7 @@ pub(super) async fn retire_read_segments(
         .iter()
         .flat_map(|(_, keys)| json_strings(keys))
         .collect::<Vec<_>>();
-    let read = load_read_source_keys(transaction, user_id, &all_keys).await?;
+    let read = crate::briefing::read_source_keys(transaction, user_id, &all_keys).await?;
     let ids = segments
         .into_iter()
         .filter_map(|(id, keys)| {

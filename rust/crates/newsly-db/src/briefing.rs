@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgConnection, PgPool, Postgres, Transaction};
 use thiserror::Error;
 
 mod narration;
@@ -838,16 +838,27 @@ async fn read_source_keys_pool(
     pool: &PgPool,
     user_id: i64,
     source_keys: &[String],
-) -> Result<HashSet<String>, BriefingRepositoryError> {
+) -> Result<HashSet<String>, sqlx::Error> {
+    if source_keys.is_empty() {
+        return Ok(HashSet::new());
+    }
+    read_source_keys(&mut *pool.acquire().await?, user_id, source_keys).await
+}
+
+pub(crate) async fn read_source_keys(
+    connection: &mut PgConnection,
+    user_id: i64,
+    source_keys: &[String],
+) -> Result<HashSet<String>, sqlx::Error> {
     let (content_ids, news_ids) = parse_source_ids(source_keys);
-    let content = read_content_ids(pool, user_id, &content_ids).await?;
+    let content = read_content_ids(&mut *connection, user_id, &content_ids).await?;
     let news = if news_ids.is_empty() {
         Vec::new()
     } else {
         sqlx::query_scalar::<_, i64>(read_news_keys_sql())
             .bind(user_id)
             .bind(&news_ids)
-            .fetch_all(pool)
+            .fetch_all(connection)
             .await?
     };
     Ok(content
