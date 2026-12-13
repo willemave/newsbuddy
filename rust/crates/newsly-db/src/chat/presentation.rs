@@ -2,36 +2,40 @@ use std::collections::{BTreeSet, HashMap};
 
 use newsly_domain::truncate_chars;
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, FromRow, PgPool, Postgres, Transaction};
 
 use super::{
     ArticlePresentation, AssistantScreenContext, ContentPresentationRow, NewsPresentationRow,
-    load_visible_content_in_transaction, load_visible_news_in_transaction,
+    VISIBLE_CONTENT_CLAUSE, VISIBLE_NEWS_CLAUSE,
 };
 
 #[derive(Debug, Clone, FromRow)]
 struct BatchContentPresentationRow {
     id: i64,
-    url: String,
-    title: Option<String>,
-    source: Option<String>,
-    content_metadata: Value,
+    #[sqlx(flatten)]
+    content: ContentPresentationRow,
 }
 
 #[derive(Debug, Clone, FromRow)]
 struct BatchNewsPresentationRow {
     id: i64,
-    platform: Option<String>,
-    source_type: Option<String>,
-    source_label: Option<String>,
-    canonical_story_url: Option<String>,
-    article_url: Option<String>,
-    article_domain: Option<String>,
-    discussion_url: Option<String>,
-    summary_key_points: Value,
-    summary_text: Option<String>,
-    raw_metadata: Value,
+    #[sqlx(flatten)]
+    news: NewsPresentationRow,
 }
+
+const BATCH_CONTENT_PRESENTATION_SQL: &str = r"
+    SELECT id::bigint AS id, url, title, source, content_metadata
+    FROM contents
+    WHERE id = ANY($1::bigint[])
+";
+
+const BATCH_NEWS_PRESENTATION_SQL: &str = r"
+    SELECT id::bigint AS id, platform, source_type, source_label,
+           canonical_story_url, article_url, article_domain, discussion_url,
+           summary_key_points, summary_text, raw_metadata
+    FROM news_items
+    WHERE id = ANY($1::bigint[])
+";
 
 pub(super) async fn load_contents_by_ids(
     pool: &PgPool,
@@ -40,35 +44,11 @@ pub(super) async fn load_contents_by_ids(
     if content_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query_as::<_, BatchContentPresentationRow>(
-        r"
-        SELECT
-            id::bigint AS id,
-            url,
-            title,
-            source,
-            content_metadata
-        FROM contents
-        WHERE id = ANY($1::bigint[])
-        ",
-    )
-    .bind(content_ids)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            (
-                row.id,
-                ContentPresentationRow {
-                    url: row.url,
-                    title: row.title,
-                    source: row.source,
-                    content_metadata: row.content_metadata,
-                },
-            )
-        })
-        .collect())
+    let rows = sqlx::query_as::<_, BatchContentPresentationRow>(BATCH_CONTENT_PRESENTATION_SQL)
+        .bind(content_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.content)).collect())
 }
 
 pub(super) async fn load_news_by_ids(
@@ -78,47 +58,41 @@ pub(super) async fn load_news_by_ids(
     if news_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query_as::<_, BatchNewsPresentationRow>(
-        r"
-        SELECT
-            id::bigint AS id,
-            platform,
-            source_type,
-            source_label,
-            canonical_story_url,
-            article_url,
-            article_domain,
-            discussion_url,
-            summary_key_points,
-            summary_text,
-            raw_metadata
-        FROM news_items
-        WHERE id = ANY($1::bigint[])
-        ",
-    )
-    .bind(news_ids)
-    .fetch_all(pool)
+    let rows = sqlx::query_as::<_, BatchNewsPresentationRow>(BATCH_NEWS_PRESENTATION_SQL)
+        .bind(news_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.news)).collect())
+}
+
+async fn load_visible_contents_by_ids(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: i64,
+    content_ids: &[i64],
+) -> Result<HashMap<i64, ContentPresentationRow>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, BatchContentPresentationRow>(AssertSqlSafe(format!(
+        "{BATCH_CONTENT_PRESENTATION_SQL} AND {VISIBLE_CONTENT_CLAUSE}"
+    )))
+    .bind(content_ids)
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            (
-                row.id,
-                NewsPresentationRow {
-                    platform: row.platform,
-                    source_type: row.source_type,
-                    source_label: row.source_label,
-                    canonical_story_url: row.canonical_story_url,
-                    article_url: row.article_url,
-                    article_domain: row.article_domain,
-                    discussion_url: row.discussion_url,
-                    summary_key_points: row.summary_key_points,
-                    summary_text: row.summary_text,
-                    raw_metadata: row.raw_metadata,
-                },
-            )
-        })
-        .collect())
+    Ok(rows.into_iter().map(|row| (row.id, row.content)).collect())
+}
+
+async fn load_visible_news_by_ids(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: i64,
+    news_ids: &[i64],
+) -> Result<HashMap<i64, NewsPresentationRow>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, BatchNewsPresentationRow>(AssertSqlSafe(format!(
+        "{BATCH_NEWS_PRESENTATION_SQL} AND {VISIBLE_NEWS_CLAUSE}"
+    )))
+    .bind(news_ids)
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.news)).collect())
 }
 
 pub(super) async fn load_waiting_content_ids(
@@ -313,11 +287,10 @@ pub(crate) async fn build_screen_context_snapshot(
         push_unique_positive(&mut content_ids, Some(id));
     }
     if !content_ids.is_empty() {
+        let mut contents = load_visible_contents_by_ids(transaction, user_id, &content_ids).await?;
         let mut content_lines = Vec::new();
         for content_id in content_ids {
-            let Some(content) =
-                load_visible_content_in_transaction(transaction, user_id, content_id).await?
-            else {
+            let Some(content) = contents.remove(&content_id) else {
                 continue;
             };
             let source = content
@@ -360,11 +333,10 @@ pub(crate) async fn build_screen_context_snapshot(
         push_unique_positive(&mut news_item_ids, Some(id));
     }
     if !news_item_ids.is_empty() {
+        let mut news = load_visible_news_by_ids(transaction, user_id, &news_item_ids).await?;
         let mut news_lines = Vec::new();
         for news_item_id in news_item_ids {
-            let Some(news) =
-                load_visible_news_in_transaction(transaction, user_id, news_item_id).await?
-            else {
+            let Some(news) = news.remove(&news_item_id) else {
                 continue;
             };
             let source = first_non_empty([
