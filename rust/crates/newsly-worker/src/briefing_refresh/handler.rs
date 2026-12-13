@@ -202,7 +202,7 @@ async fn execute_refresh(
         task_id = plan.task_id,
         user_id,
         cached_sources = readiness.sources.len(),
-        missing_sources = readiness.requests.len(),
+        missing_sources = readiness.missing.keys.len(),
         failed_sources = readiness.failed.len(),
         "Briefing shared-vector readiness checked"
     );
@@ -210,9 +210,8 @@ async fn execute_refresh(
     semantic_seed.lens_assignment.pending_sources = readiness.sources;
     let mut cached_vectors = readiness.vectors;
     let failed_sources = readiness.failed;
-    let missing = readiness.requests;
-    let waiting_for_embeddings = !missing.is_empty();
-    let mut waiting_for_news = waiting_for_embeddings || filter_pass.more_work;
+    let missing = readiness.missing;
+    let mut waiting_for_news = !missing.keys.is_empty() || filter_pass.more_work;
     let lens_planning_started = std::time::Instant::now();
     let category_usage = crate::agent_usage::AgentUsageRecorder::new(
         services.pool.clone(),
@@ -358,7 +357,7 @@ async fn execute_refresh(
         };
         if let Err(error) = services
             .queue
-            .enqueue_many_in_transaction(&mut transaction, missing)
+            .enqueue_many_in_transaction(&mut transaction, missing.requests())
             .await
         {
             return plain_failure(error.to_string(), true);
@@ -404,7 +403,7 @@ async fn execute_refresh(
                 .and_then(Value::as_u64)
                 .unwrap_or(0),
             waiting_for_news,
-            waiting_for_embeddings,
+            missing,
         ),
     )
 }

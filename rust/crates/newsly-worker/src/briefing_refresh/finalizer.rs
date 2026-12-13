@@ -1,3 +1,4 @@
+use super::warm_news::MissingNewsEmbeddings;
 use std::error::Error;
 
 use chrono::{Duration, Utc};
@@ -24,7 +25,7 @@ pub(super) struct BriefingRefreshFinalizer {
     config: BriefingRefreshConfig,
     stale_recoveries: u64,
     waiting_for_news: bool,
-    waiting_for_embeddings: bool,
+    missing: MissingNewsEmbeddings,
 }
 
 impl BriefingRefreshFinalizer {
@@ -34,7 +35,7 @@ impl BriefingRefreshFinalizer {
         config: BriefingRefreshConfig,
         stale_recoveries: u64,
         waiting_for_news: bool,
-        waiting_for_embeddings: bool,
+        missing: MissingNewsEmbeddings,
     ) -> Self {
         Self {
             queue,
@@ -42,7 +43,7 @@ impl BriefingRefreshFinalizer {
             config,
             stale_recoveries,
             waiting_for_news,
-            waiting_for_embeddings,
+            missing,
         }
     }
 
@@ -72,7 +73,7 @@ impl BriefingRefreshFinalizer {
         }
         let initial: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM onboarding_first_edition_runs WHERE user_id=$1::bigint AND status='active' AND news_seeded AND NOT news_seed_settled)")
             .bind(user_id).fetch_one(&mut **transaction).await?;
-        let delay = next_sweep_delay(
+        let mut delay = next_sweep_delay(
             initial,
             outcome.stale,
             self.stale_recoveries,
@@ -81,32 +82,26 @@ impl BriefingRefreshFinalizer {
             outcome.next_sweep_delay_seconds,
             self.config.sweep_seconds,
         );
-        let mut request = sweep_request(user_id, delay);
-        if self.waiting_for_embeddings {
-            request
-                .payload
-                .as_mut()
-                .expect("sweep payload")
-                .insert("waiting_for_news_embeddings".to_owned(), Value::Bool(true));
+        let waiting = !self.missing.keys.is_empty();
+        // Full rebuilds already assign every source, including those without a vector.
+        if waiting
+            && !outcome.stale
+            && self.publication.prepared.mode != newsly_db::BriefingRefreshMode::Full
+            && self.missing.any_ready(transaction).await?
+        {
+            delay = 0;
         }
+        let mut request = sweep_request(user_id, delay);
         if initial {
             request.priority = 10;
-        }
-        if outcome.stale
-            && let Some(payload) = &mut request.payload
-        {
-            payload.insert(
-                "stale_recoveries".into(),
-                Value::from(self.stale_recoveries.saturating_add(1).min(3)),
-            );
         }
         enqueue_next_sweep(
             &self.queue,
             transaction,
             self.publication.prepared.task_id,
             request,
-            self.stale_recoveries,
-            outcome.stale,
+            outcome.stale.then_some(self.stale_recoveries),
+            waiting,
         )
         .await?;
         tracing::info!(
@@ -167,8 +162,7 @@ fn next_sweep_delay(
     if initial && !stale && appended_segments > 0 {
         repository_delay.min(5)
     } else if waiting_for_news && !stale {
-        // Vector completion normally wakes this task. A short recovery poll also
-        // covers completion just before the successor becomes visible.
+        // Keep a bounded poll for missing work even when no wake arrives.
         5
     } else if stale && !recover && initial {
         60
@@ -189,9 +183,9 @@ async fn enqueue_next_sweep(
     queue: &QueueKernel,
     transaction: &mut Transaction<'static, Postgres>,
     current_task_id: i64,
-    request: EnqueueRequest,
-    previous_recoveries: u64,
-    stale: bool,
+    mut request: EnqueueRequest,
+    previous_recoveries: Option<u64>,
+    waiting: bool,
 ) -> Result<(), newsly_queue::QueueError> {
     // The exact claim is already locked. Release its key so a successful sweep can
     // atomically create its successor instead of deduplicating against itself.
@@ -202,32 +196,42 @@ async fn enqueue_next_sweep(
     .bind(&request.dedupe_key)
     .execute(&mut **transaction)
     .await?;
-    advance_pending_sweep(transaction, &request, previous_recoveries, stale).await?;
-    queue
-        .enqueue_many_in_transaction(transaction, vec![request])
-        .await?;
-    Ok(())
-}
-
-async fn advance_pending_sweep(
-    transaction: &mut Transaction<'static, Postgres>,
-    request: &EnqueueRequest,
-    previous_recoveries: u64,
-    stale: bool,
-) -> Result<(), sqlx::Error> {
-    let recoveries = if stale {
-        previous_recoveries.saturating_add(1).min(3)
-    } else {
-        0
-    };
-    // A coalesced future sweep must not swallow this earlier recovery obligation.
-    sqlx::query("UPDATE processing_tasks SET available_at=CASE WHEN retry_count=0 THEN LEAST(available_at,$2) ELSE available_at END, payload=(COALESCE(payload,'{}'::json)::jsonb || jsonb_build_object('stale_recoveries',$4::bigint,'waiting_for_news_embeddings',COALESCE((payload->>'waiting_for_news_embeddings')::boolean,false) OR $5))::json WHERE owner_user_id=$1::bigint AND task_type='briefing_refresh' AND status='pending' AND dedupe_key=$3")
-        .bind(request.owner_user_id)
-        .bind(request.available_at.map(|value| value.naive_utc()))
-        .bind(&request.dedupe_key)
-        .bind(i64::try_from(recoveries).unwrap_or(3))
-        .bind(request.payload.as_ref().and_then(|p| p.get("waiting_for_news_embeddings")).and_then(Value::as_bool).unwrap_or(false))
-        .execute(&mut **transaction).await?;
+    let user_id = request.owner_user_id;
+    let payload = request
+        .payload
+        .as_mut()
+        .expect("sweep request has a payload");
+    let recoveries = previous_recoveries.map_or(0, |prior| prior.saturating_add(1).min(3));
+    if recoveries > 0 {
+        payload.insert("stale_recoveries".into(), recoveries.into());
+    }
+    if waiting {
+        payload.insert("waiting_for_news_embeddings".into(), true.into());
+    }
+    let batch =
+        super::enqueue_and_pull_forward_briefing_refreshes(transaction, queue, vec![request])
+            .await?;
+    if !batch.inserted_task_ids.is_empty() {
+        return Ok(());
+    }
+    // ON CONFLICT has resolved concurrent insertions. Only now can the marker
+    // reliably be merged into the pending task that won the unique key.
+    sqlx::query(
+        r"UPDATE processing_tasks SET payload = (
+            COALESCE(payload, '{}'::json)::jsonb || jsonb_build_object(
+                'stale_recoveries', $3::bigint,
+                'waiting_for_news_embeddings',
+                COALESCE((payload->>'waiting_for_news_embeddings')::boolean, false) OR $4
+            )
+        )::json WHERE owner_user_id=$1::bigint AND task_type='briefing_refresh'
+            AND status='pending' AND id=$2::bigint",
+    )
+    .bind(user_id)
+    .bind(batch.task_ids[0])
+    .bind(i64::try_from(recoveries).unwrap_or(3))
+    .bind(waiting)
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 
@@ -296,7 +300,7 @@ mod tests {
         let task_id = queue.enqueue(sweep_request(user_id, 600)).await.unwrap();
         let request = sweep_request(user_id, 5);
         let mut tx = pool.begin().await.unwrap();
-        advance_pending_sweep(&mut tx, &request, u64::MAX, true)
+        enqueue_next_sweep(&queue, &mut tx, 0, request.clone(), Some(u64::MAX), false)
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -342,7 +346,7 @@ mod tests {
             finalization.transaction_mut(),
             current,
             sweep_request(user_id, 30),
-            0,
+            None,
             false,
         )
         .await
@@ -377,17 +381,11 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        let mut request = sweep_request(user_id, 5);
-        request
-            .payload
-            .as_mut()
-            .unwrap()
-            .insert("waiting_for_news_embeddings".into(), Value::Bool(true));
         let mut tx = pool.begin().await.unwrap();
-        advance_pending_sweep(&mut tx, &request, 0, false)
+        enqueue_next_sweep(&queue, &mut tx, 0, sweep_request(user_id, 5), None, true)
             .await
             .unwrap();
-        advance_pending_sweep(&mut tx, &sweep_request(user_id, 0), 0, false)
+        enqueue_next_sweep(&queue, &mut tx, 0, sweep_request(user_id, 0), None, false)
             .await
             .unwrap();
         tx.commit().await.unwrap();

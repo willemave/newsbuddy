@@ -23,10 +23,7 @@ pub(crate) async fn enqueue_and_pull_forward_briefing_refreshes(
     transaction: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     queue: &newsly_queue::QueueKernel,
     requests: Vec<newsly_queue::EnqueueRequest>,
-) -> Result<(), newsly_queue::QueueError> {
-    if requests.is_empty() {
-        return Ok(());
-    }
+) -> Result<newsly_queue::EnqueueBatchResult, newsly_queue::QueueError> {
     let mut dedupe_keys = Vec::with_capacity(requests.len());
     let mut deadlines = Vec::with_capacity(requests.len());
     for request in &requests {
@@ -36,10 +33,10 @@ pub(crate) async fn enqueue_and_pull_forward_briefing_refreshes(
             deadlines.push(available_at.naive_utc());
         }
     }
-    queue
+    let batch = queue
         .enqueue_many_in_transaction(transaction, requests)
         .await?;
-    if !dedupe_keys.is_empty() {
+    if batch.task_ids.len() != batch.inserted_task_ids.len() && !dedupe_keys.is_empty() {
         let pulled_ready: bool = sqlx::query_scalar(
             r"
             WITH locked AS MATERIALIZED (
@@ -79,7 +76,7 @@ pub(crate) async fn enqueue_and_pull_forward_briefing_refreshes(
             .await?;
         }
     }
-    Ok(())
+    Ok(batch)
 }
 
 fn split_model_spec(value: &str) -> (&str, &str) {

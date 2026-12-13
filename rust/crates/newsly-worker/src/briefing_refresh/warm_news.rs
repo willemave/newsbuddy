@@ -250,12 +250,44 @@ async fn expedite_waiting_refreshes(
     Ok(())
 }
 
+#[derive(Debug, Default, Clone)]
+pub(super) struct MissingNewsEmbeddings {
+    pub model: String,
+    pub keys: Vec<(i64, String)>,
+}
+
+impl MissingNewsEmbeddings {
+    pub(super) fn requests(&self) -> Vec<EnqueueRequest> {
+        self.keys
+            .iter()
+            .map(|(id, hash)| request(*id, &self.model, hash))
+            .collect()
+    }
+
+    pub(super) async fn any_ready(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<bool, sqlx::Error> {
+        let ids = self.keys.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        // Serialize only with the embedding finalizer's FOR UPDATE. A fresh snapshot
+        // then sees completed work, or its writer sees the sweep after we commit.
+        sqlx::query(
+            "SELECT id FROM news_items WHERE id=ANY($1::bigint[]) ORDER BY id FOR KEY SHARE",
+        )
+        .bind(ids)
+        .execute(&mut **tx)
+        .await?;
+        let vectors = news_lens_embeddings::load_many(tx, &self.keys, &self.model).await?;
+        Ok(vectors.iter().any(Option::is_some))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ReadyNews {
     pub sources: Vec<newsly_db::BriefingUnassignedSource>,
     pub vectors: Vec<Vec<f64>>,
     pub failed: Vec<newsly_db::BriefingUnassignedSource>,
-    pub requests: Vec<EnqueueRequest>,
+    pub missing: MissingNewsEmbeddings,
 }
 
 /// Missing or failed news never removes ready siblings from the composition pass.
@@ -279,22 +311,25 @@ pub(super) async fn ready_news(
         .collect::<Vec<_>>();
     let mut connection = pool.acquire().await?;
     let loaded = news_lens_embeddings::load_many(&mut connection, &keyed, model).await?;
-    let missing = keyed
-        .iter()
+    let mut missing = keyed
+        .into_iter()
         .zip(&loaded)
         .filter(|(_, vector)| vector.is_none())
-        .map(|(key, _)| key.clone())
+        .map(|(key, _)| key)
         .collect::<Vec<_>>();
     let failed =
         news_lens_embeddings::preparation_failed_many(&mut connection, &missing, model).await?;
-    for ((source, vector), (id, hash)) in pending.iter().zip(loaded).zip(keyed) {
+    missing.retain(|(id, _)| !failed.contains(id));
+    result.missing = MissingNewsEmbeddings {
+        model: model.into(),
+        keys: missing,
+    };
+    for (source, vector) in pending.iter().zip(loaded) {
         if let Some(vector) = vector {
             result.sources.push(source.clone());
             result.vectors.push(vector);
         } else if failed.contains(&source.source_id) {
             result.failed.push(source.clone());
-        } else {
-            result.requests.push(request(id, model, &hash));
         }
     }
     Ok(result)
@@ -402,13 +437,10 @@ mod readiness_tests {
         assert_eq!(ready.sources, vec![pending[0].clone()]);
         assert_eq!(ready.vectors, vec![vec![0.2, 0.8]]);
         assert_eq!(ready.failed, vec![pending[2].clone()]);
-        assert_eq!(ready.requests.len(), 1);
-        assert_eq!(
-            ready.requests[0].payload.as_ref().unwrap()["news_item_id"],
-            pending[1].source_id
-        );
-
-        let task = ready.requests[0].payload.as_ref().unwrap();
+        let work = ready.missing.requests();
+        assert_eq!(work.len(), 1);
+        let task = work[0].payload.as_ref().unwrap();
+        assert_eq!(task["news_item_id"], pending[1].source_id);
         assert_eq!(task["embedding_model"], "test-model");
         assert_eq!(
             task["encoder_version"],
@@ -472,6 +504,186 @@ mod readiness_tests {
 #[cfg(test)]
 mod wakeup_tests {
     use super::*;
+
+    use crate::briefing_refresh::finalizer::BriefingRefreshFinalizer;
+    use newsly_db::{BriefingRefreshMode, BriefingRefreshPublication, PreparedBriefingRefresh};
+    use newsly_queue::{
+        ClaimRequest, ClaimRuntimeScope, FencedFinalization, QueueKernel, TaskQueue,
+    };
+
+    async fn race_fixture(
+        pool: &sqlx::PgPool,
+    ) -> (
+        EmbeddingFinalizer,
+        BriefingRefreshFinalizer,
+        FencedFinalization,
+        i64,
+    ) {
+        newsly_db::run_migrations(pool).await.unwrap();
+        let embedding = source(pool).await;
+        let sweep = waiting_task(pool, embedding.news_item_id, "race", false, 0, "pending").await;
+        let user_id:i64 = sqlx::query_scalar(
+            "UPDATE processing_tasks SET dedupe_key='briefing_refresh:' || owner_user_id || ':sweep',
+                payload=(payload::jsonb || '{\"mode\":\"sweep\"}'::jsonb)::json
+             WHERE id=$1::bigint RETURNING owner_user_id::bigint"
+        ).bind(sweep).fetch_one(pool).await.unwrap();
+        let queue = QueueKernel::new(pool.clone());
+        let mut request = EnqueueRequest::new(TaskType::BriefingRefresh);
+        request.owner_user_id = Some(user_id);
+        request.payload = serde_json::json!({"user_id":user_id,"mode":"append"})
+            .as_object()
+            .cloned();
+        let task_id = queue.enqueue(request).await.unwrap();
+        let scope = ClaimRuntimeScope::namespaces(
+            newsly_domain::RuntimeOwner::Rust,
+            [newsly_domain::ResourceKey::new("briefing_refresh").unwrap()],
+        )
+        .unwrap();
+        let claim = queue
+            .claim(&ClaimRequest::for_queue("race", TaskQueue::Llm, scope))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(claim.id, task_id);
+        let missing = MissingNewsEmbeddings {
+            model: embedding.model.clone(),
+            keys: vec![(embedding.news_item_id, embedding.input_hash.clone())],
+        };
+        let publication = BriefingRefreshPublication {
+            prepared: PreparedBriefingRefresh {
+                task_id,
+                user_id,
+                mode: BriefingRefreshMode::Append,
+                starting_version: 0,
+                prepared_state_changed: false,
+                append_batches: vec![],
+                compaction_batches: vec![],
+            },
+            append_segments: vec![],
+            compactions: vec![],
+            embedding_usage: vec![],
+            finalized_at: chrono::Utc::now(),
+        };
+        let fence = queue
+            .begin_fenced_finalization(&claim, &TaskResult::ok(), 3)
+            .await
+            .unwrap()
+            .unwrap();
+        let config = crate::briefing_refresh::BriefingRefreshWorkerConfig::from_env()
+            .unwrap()
+            .repository;
+        let refresh = BriefingRefreshFinalizer::new(queue, publication, config, 0, true, missing);
+        (EmbeddingFinalizer { embedding }, refresh, fence, sweep)
+    }
+
+    async fn wait_for_lock(pool: &sqlx::PgPool, blocked: i32) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let waiting: bool =
+                    sqlx::query_scalar("SELECT cardinality(pg_blocking_pids($1)) > 0")
+                        .bind(blocked)
+                        .fetch_one(pool)
+                        .await
+                        .unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the second finalizer must wait on the first");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn embedding_commits_first_and_the_refresh_wakes_its_coalesced_successor(
+        pool: sqlx::PgPool,
+    ) {
+        let (embedding, refresh, mut fence, sweep) = race_fixture(&pool).await;
+        let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+            .await
+            .unwrap();
+        listener
+            .listen(&TaskQueue::Llm.notify_channel())
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        embedding.apply(&mut tx).await.unwrap();
+        let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut **fence.transaction_mut())
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(refresh.apply(fence.transaction_mut()), async {
+            wait_for_lock(&pool, pid).await;
+            tx.commit().await.unwrap();
+        });
+        assert!(matches!(result.unwrap(), TaskFinalizerResult::Keep));
+        fence.finish().await.unwrap().unwrap();
+        assert!(available(&pool, sweep).await <= chrono::Utc::now().naive_utc());
+        let wake = tokio::time::timeout(std::time::Duration::from_secs(2), listener.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(wake.channel(), TaskQueue::Llm.notify_channel());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn refresh_commits_first_and_the_embedding_wakes_its_successor(pool: sqlx::PgPool) {
+        let (embedding, refresh, mut fence, sweep) = race_fixture(&pool).await;
+        refresh.apply(fence.transaction_mut()).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(embedding.apply(&mut tx), async {
+            wait_for_lock(&pool, pid).await;
+            fence.finish().await.unwrap().unwrap();
+        });
+        assert!(matches!(result.unwrap(), TaskFinalizerResult::Keep));
+        assert!(available(&pool, sweep).await > chrono::Utc::now().naive_utc());
+        tx.commit().await.unwrap();
+        assert!(available(&pool, sweep).await <= chrono::Utc::now().naive_utc());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn concurrent_sweep_insertion_keeps_the_embedding_wake(pool: sqlx::PgPool) {
+        let (embedding, refresh, mut fence, sweep) = race_fixture(&pool).await;
+        // Simulate ingestion reserving the same unique key while an append is finalizing.
+        let key: String =
+            sqlx::query_scalar("SELECT dedupe_key FROM processing_tasks WHERE id=$1::bigint")
+                .bind(sweep)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        sqlx::query("UPDATE processing_tasks SET dedupe_key=NULL WHERE id=$1::bigint")
+            .bind(sweep)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut writer = pool.begin().await.unwrap();
+        sqlx::query("UPDATE processing_tasks SET dedupe_key=$2 WHERE id=$1::bigint")
+            .bind(sweep)
+            .bind(key)
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut **fence.transaction_mut())
+            .await
+            .unwrap();
+        let (result, ()) = tokio::join!(refresh.apply(fence.transaction_mut()), async {
+            wait_for_lock(&pool, pid).await;
+            writer.commit().await.unwrap();
+        });
+        assert!(matches!(result.unwrap(), TaskFinalizerResult::Keep));
+        fence.finish().await.unwrap().unwrap();
+        assert!(available(&pool, sweep).await > chrono::Utc::now().naive_utc());
+        let mut tx = pool.begin().await.unwrap();
+        embedding.apply(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(available(&pool, sweep).await <= chrono::Utc::now().naive_utc());
+    }
 
     async fn source(pool: &sqlx::PgPool) -> PreparedNewsEmbedding {
         let id: i64 = sqlx::query_scalar("INSERT INTO news_items(ingest_key,visibility_scope,platform,status,summary_text,raw_metadata,ingested_at,created_at) VALUES('wakeup','global','hackernews','ready','Original summary','{}',now(),now()) RETURNING id::bigint")
