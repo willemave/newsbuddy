@@ -189,10 +189,18 @@ fn configured_source_preserves_retry_policy_and_target_identity() {
     assert_eq!(outcome.required_config_ids, [42]);
     assert!(outcome.failed_without_progress());
     assert!(outcome.retryable_failure());
-    assert_eq!(outcome.result.unwrap_err().retry_after, Some(120));
+    let result = outcome.task_result();
+    assert!(!result.success);
+    assert!(result.retryable);
+    assert_eq!(result.retry_delay_seconds, Some(120));
+    assert_eq!(
+        result.error_message.as_deref(),
+        Some("Scraper sources failed: podcast")
+    );
     let empty = configured_source_outcome("podcast".to_owned(), None);
     assert!(empty.required_config_ids.is_empty());
     assert!(!empty.failed_without_progress());
+    assert!(empty.task_result().success);
 }
 
 const ARTICLE_FEED_WITH_ARCHIVE: &[u8] = br#"<feed xmlns="http://www.w3.org/2005/Atom">

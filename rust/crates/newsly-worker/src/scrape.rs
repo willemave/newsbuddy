@@ -232,41 +232,14 @@ async fn execute_scrape(
         Ok(outcome) => outcome,
         Err(error) => return HandlerExecution::from_result(error),
     };
-    let outcomes = vec![outcome];
-    let failed_sources = outcomes
-        .iter()
-        .filter(|outcome| outcome.failed_without_progress() || outcome.retryable_failure())
-        .map(|outcome| outcome.source.clone())
-        .collect::<Vec<_>>();
-    let mut task_result = if failed_sources.is_empty() {
-        TaskResult::ok()
-    } else {
-        TaskResult::fail(
-            Some(format!(
-                "Scraper sources failed: {}",
-                failed_sources.join(", ")
-            )),
-            outcomes.iter().any(SourceOutcome::retryable_failure),
-        )
-    };
-    task_result.retry_delay_seconds = outcomes
-        .iter()
-        .filter_map(|outcome| {
-            outcome
-                .result
-                .as_ref()
-                .err()
-                .and_then(|error| error.retry_after)
-        })
-        .max();
     HandlerExecution::with_finalizer(
-        task_result,
+        outcome.task_result(),
         ScrapeFinalizer {
             task_id: task.task_id,
             queue: services.queue.clone(),
             request,
             prepared,
-            outcomes,
+            outcomes: vec![outcome],
         },
     )
 }
@@ -450,6 +423,21 @@ struct SourceOutcome {
 }
 
 impl SourceOutcome {
+    fn task_result(&self) -> TaskResult {
+        let retryable = self.retryable_failure();
+        if self.failed_without_progress() || retryable {
+            let mut result = TaskResult::fail(
+                Some(format!("Scraper sources failed: {}", self.source)),
+                retryable,
+            );
+            if let Err(error) = &self.result {
+                result.retry_delay_seconds = error.retry_after;
+            }
+            return result;
+        }
+        TaskResult::ok()
+    }
+
     fn retryable_failure(&self) -> bool {
         match &self.result {
             Err(error) => error.retryable,
