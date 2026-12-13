@@ -995,7 +995,8 @@ async fn recompute_cluster(
                 ELSE summary_key_points
             END,
             article_url = COALESCE($4, $5, article_url),
-            canonical_story_url = COALESCE($5, $4, canonical_story_url),
+            -- A member's article link need not replace the root's known exact key.
+            canonical_story_url = COALESCE($5, canonical_story_url),
             article_domain = COALESCE($6, article_domain),
             raw_metadata = $7,
             representative_news_item_id = NULL,
