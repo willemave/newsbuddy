@@ -74,23 +74,15 @@ pub(super) fn build_infographic_prompt(
         key_points.push(overview.clone());
     }
     let clues = {
-        let mut values = key_points
-            .iter()
-            .take(3)
+        let values = std::iter::once(overview.as_str())
+            .chain(key_points.iter().take(3).map(String::as_str))
             .filter(|value| !value.is_empty())
-            .cloned()
             .collect::<Vec<_>>();
-        if !overview.is_empty() {
-            values.insert(0, overview.clone());
+        if values.is_empty() {
+            clamp_text(&display_title, 280)
+        } else {
+            clamp_text(&values.join(" ; "), 280)
         }
-        clamp_text(
-            &if values.is_empty() {
-                display_title.clone()
-            } else {
-                values.join(" ; ")
-            },
-            280,
-        )
     };
     let subject = clamp_text(
         key_points

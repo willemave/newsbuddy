@@ -241,13 +241,13 @@ impl ChatPartitionHandler {
             .await
         {
             Ok(run) => Ok(CompletedChatWork {
-                output_text: run.outcome.output_text.clone(),
+                output_text: run.outcome.output_text,
                 transcript: run.turn_transcript,
                 render_metadata: run.render_metadata,
                 tool_names: run.tool_names,
                 model_provider: run.model_provider,
-                model_name: run.outcome.model_name.clone(),
-                usage: run.outcome.usage.clone(),
+                model_name: run.outcome.model_name,
+                usage: run.outcome.usage,
             }),
             Err(ChatAgentError::Cancelled) => Err(ChatExecutionError::OwnershipLost),
             Err(error) => Err(ChatExecutionError::Terminal(error.to_string())),
