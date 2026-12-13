@@ -154,10 +154,9 @@ impl ContentAnalysisGateway {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| truncate_chars(value, MAX_INSTRUCTION_CHARS));
-        let page_text = clip_middle(page_text, MAX_ANALYSIS_TEXT_CHARS);
-        let word_count = page_text.split_whitespace().count();
+        let (word_count, evidence) = analysis_evidence(page_text);
         let prompt = format!(
-            "URL: {url}\nWORD COUNT: {word_count}\nINSTRUCTION: {}\n\nPAGE CONTENT:\n{page_text}",
+            "URL: {url}\nWORD COUNT: {word_count}\nINSTRUCTION: {}\n\nPAGE CONTENT:\n{evidence}",
             instruction.as_deref().unwrap_or("None")
         );
         let (document, outcome) = self
@@ -198,6 +197,12 @@ impl ContentAnalysisGateway {
             provider_response_id: outcome.provider_response_id,
         })
     }
+}
+
+fn analysis_evidence(page_text: &str) -> (usize, String) {
+    // Classification uses the full source length even though model evidence is bounded.
+    let word_count = page_text.split_whitespace().count();
+    (word_count, clip_middle(page_text, MAX_ANALYSIS_TEXT_CHARS))
 }
 
 fn validate_document(
@@ -323,7 +328,17 @@ pub enum ContentAnalysisGatewayError {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentAnalysisDocument, validate_document};
+    use super::{ContentAnalysisDocument, analysis_evidence, validate_document};
+
+    #[test]
+    fn analysis_prompt_reports_full_page_length_with_bounded_evidence() {
+        let page_text = format!("{}ending", "evidence ".repeat(3_500));
+        let (word_count, evidence) = analysis_evidence(&page_text);
+        assert_eq!(word_count, 3_501);
+        assert!(evidence.chars().count() <= super::MAX_ANALYSIS_TEXT_CHARS);
+        assert!(evidence.contains(super::PAGE_CONTENT_TRUNCATION_MARKER));
+        assert!(evidence.ends_with("ending"));
+    }
 
     #[test]
     fn rejects_links_without_an_instruction() {
