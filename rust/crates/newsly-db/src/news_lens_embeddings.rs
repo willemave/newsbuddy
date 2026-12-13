@@ -1,7 +1,7 @@
 //! Vectors for the exact text consumed by personalized news lens assignment.
 use crate::BriefingRefreshSource;
 use crate::briefing_refresh::SourceNewsRow;
-use sqlx::{PgConnection, Row};
+use sqlx::{FromRow, PgConnection, Row};
 
 pub const ENCODER_VERSION: i32 = 1;
 
@@ -123,6 +123,111 @@ pub async fn source(
     Ok(row.map(|r| crate::briefing_refresh::sources::source_from_news(&r)))
 }
 
+#[derive(FromRow)]
+struct ScheduledStory {
+    #[sqlx(flatten)]
+    story: SourceNewsRow,
+    observed_at: chrono::NaiveDateTime,
+}
+
+#[derive(Debug)]
+pub struct ScheduledPreparations {
+    pub considered: usize,
+    pub missing: Vec<(i64, String)>,
+}
+
+/// A poll can change the source timestamp without changing any encoder input.
+/// Only the embedding worker may publish a vector or settle a waiting refresh.
+pub async fn scheduled_preparations(
+    connection: &mut PgConnection,
+    model: &str,
+) -> Result<ScheduledPreparations, sqlx::Error> {
+    let rows = sqlx::query_as::<_, ScheduledStory>(
+        r"
+        SELECT n.id::bigint, n.summary_text, n.summary_key_points, n.raw_metadata,
+               n.article_url, n.canonical_story_url, n.canonical_item_url,
+               n.published_at, n.processed_at, n.ingested_at, n.created_at,
+               COALESCE(n.updated_at, n.created_at) AS observed_at
+        FROM news_items n
+        WHERE n.status = 'ready' AND n.visibility_scope = 'global'
+          AND n.representative_news_item_id IS NULL
+          AND COALESCE(n.published_at, n.ingested_at) > timezone('UTC', now()) - interval '7 days'
+          AND NOT EXISTS (
+              SELECT 1 FROM news_lens_embeddings e
+              WHERE e.news_item_id = n.id AND e.model = $1 AND e.encoder_version = $2
+                AND timezone('UTC', e.checked_at) >= COALESCE(n.updated_at, n.created_at)
+          )
+        -- Do not fill the batch with cooling jobs. Only an exact failed input
+        -- can suppress preparation, even if the failure arrived after an edit.
+        ORDER BY EXISTS (
+            SELECT 1 FROM processing_tasks t
+            WHERE t.task_type = 'prepare_news_lens' AND t.status = 'failed'
+              AND t.payload->>'news_item_id' = n.id::text AND t.payload->>'embedding_model' = $1
+              AND t.completed_at >= timezone('UTC', now()) - interval '6 hours'
+        ), n.ingested_at DESC, n.id DESC
+        LIMIT 128
+        ",
+    )
+    .bind(model)
+    .bind(ENCODER_VERSION)
+    .fetch_all(&mut *connection)
+    .await?;
+    let considered = rows.len();
+    let (inputs, observed): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .map(|row| {
+            let source = crate::briefing_refresh::sources::source_from_news(&row.story);
+            let input = (source.id, input_hash(&source.embedding_text()));
+            (input, row.observed_at)
+        })
+        .unzip();
+    let cached = load_many(connection, &inputs, model).await?;
+    let mut missing = Vec::new();
+    let mut ids = Vec::new();
+    let mut hashes = Vec::new();
+    let mut times = Vec::new();
+    for ((input, version), vector) in inputs.into_iter().zip(observed).zip(cached) {
+        if vector.is_some() {
+            ids.push(input.0);
+            hashes.push(input.1);
+            times.push(version);
+        } else {
+            missing.push(input);
+        }
+    }
+    if !ids.is_empty() {
+        // This advisory freshness check must not wait for a publishing worker.
+        // Only advance to the version we read, so concurrent edits stay eligible.
+        sqlx::query(
+            r"
+            WITH verified AS (
+                SELECT e.news_item_id, timezone('UTC', v.observed_at) AS seen
+                FROM unnest($1::bigint[], $2::text[], $3::timestamp[]) v(id, hash, observed_at)
+                JOIN news_lens_embeddings e ON e.news_item_id = v.id AND e.input_hash = v.hash
+                WHERE e.model = $4 AND e.encoder_version = $5
+                  AND e.checked_at < timezone('UTC', v.observed_at)
+                FOR NO KEY UPDATE OF e SKIP LOCKED
+            )
+            UPDATE news_lens_embeddings e SET checked_at = verified.seen
+            FROM verified WHERE e.news_item_id = verified.news_item_id AND e.model = $4
+            ",
+        )
+        .bind(ids)
+        .bind(hashes)
+        .bind(times)
+        .bind(model)
+        .bind(ENCODER_VERSION)
+        .execute(&mut *connection)
+        .await?;
+    }
+    let failed = preparation_failed_many(connection, &missing, model).await?;
+    missing.retain(|(id, _)| !failed.contains(id));
+    Ok(ScheduledPreparations {
+        considered,
+        missing,
+    })
+}
+
 pub async fn record_usage<'executor, E>(
     executor: E,
     task_id: i64,
@@ -196,7 +301,7 @@ pub async fn preparation_failed_many(
               AND t.completed_at >= timezone('UTC', now()) - interval '6 hours'
               AND t.payload->>'embedding_model' = $3
               AND t.payload->>'input_hash' = wanted.input_hash
-              AND (t.payload->>'encoder_version')::integer = $4
+              AND t.payload->>'encoder_version' = $4::integer::text
         )
         ",
     )
@@ -216,17 +321,6 @@ pub async fn preparation_failed(
     model: &str,
     text: &str,
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        r"SELECT EXISTS(SELECT 1 FROM processing_tasks t
-        WHERE t.task_type='prepare_news_lens' AND t.payload->>'news_item_id'=$1::bigint::text
-          AND t.status='failed' AND t.completed_at >= timezone('UTC',now())-interval '6 hours'
-          AND t.payload->>'embedding_model'=$2 AND t.payload->>'input_hash'=$3
-          AND (t.payload->>'encoder_version')::integer=$4)",
-    )
-    .bind(id)
-    .bind(model)
-    .bind(input_hash(text))
-    .bind(ENCODER_VERSION)
-    .fetch_one(connection)
-    .await
+    let failed = preparation_failed_many(connection, &[(id, input_hash(text))], model).await?;
+    Ok(failed.contains(&id))
 }
