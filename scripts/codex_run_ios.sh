@@ -78,4 +78,4 @@ newsly_launch_authenticated_app \
   "${simulator_udid}" org.willemaw.newsly "${api_host}" "${api_port}" \
   "${api_use_https}" "${debug_user_id}"
 
-exec npx serve-sim@0.1.47 "$simulator_udid"
+exec npx serve-sim@0.1.50 "$simulator_udid"

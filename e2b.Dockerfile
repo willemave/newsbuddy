@@ -37,7 +37,7 @@ RUN apt-get update \
     && mkdir -p /opt/newsly-agent /opt/ms-playwright \
     && cd /opt/newsly-agent \
     && npm init --yes \
-    && npm install --save-exact playwright@1.62.1 \
+    && npm install --save-exact playwright@1.66.0 \
     && npx playwright install --with-deps chromium \
     && chmod -R a+rX /opt/newsly-agent /opt/ms-playwright \
     && mkdir -p /data/workspace \

@@ -4635,3 +4635,9 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Changes:** Added Create Deck immediately before the Newsbuddy icon on News detail. Reused the article deck creation sheet and the News source request. The server saves the linked article, then waits for readable source text before starting generation.
 - **Validation:** The `newsly` scheme passed 19 focused tests on iPhone 17e (iOS 26.5). On the real Briefing News detail route, a loopback API fixture received the News item ID and typed focus, returned HTTP 202, and the app dismissed the sheet and showed “Deck started.” Screenshots and request evidence are in `/tmp/newsly-briefing-create-deck-evidence/`.
 - **Remaining:** Live provider generation was outside local validation.
+
+### 2026-12-16 — `daneel/deps-20261216` — Dependency upgrades only
+
+- Retained the Python extractor and refreshed its lock and the evaluation lock. Updated 29 direct Rust dependencies, Deck Kit, Lefthook, E2B template tooling and the simulator helper. Excluded the experimental Rust reader and its dependencies.
+- The extractor suite passed 67 tests. Deck Kit rendered locally, the E2B template check passed and both pinned npm archive hashes matched. The workspace passed 1,292 Rust tests (nine ignored), 219 evaluations, Clippy, formatting, architecture, SQLx and public contract checks. Native iOS release checks were outside this validation.
+- Publish the updated E2B template before rolling out dependent workers. No template was published during local validation.

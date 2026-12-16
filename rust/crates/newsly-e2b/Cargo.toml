@@ -13,27 +13,27 @@ workspace = true
 [dependencies]
 async-stream = "=0.3.6"
 base64.workspace = true
-buffa = { version = "=0.9.1", features = ["json"] }
-bytes = { version = "=1.11.1", features = ["serde"] }
+buffa = { version = "=0.9.2", features = ["json"] }
+bytes = { version = "=1.12.2", features = ["serde"] }
 chrono.workspace = true
-connectrpc = { version = "=0.9.0", features = ["client-tls"] }
+connectrpc = { version = "=0.9.1", features = ["client-tls"] }
 futures-util.workspace = true
-http = "=1.4.0"
+http = "=1.6.0"
 reqwest.workspace = true
-semver = "=1.0.27"
+semver = "=1.0.28"
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
-tokio-stream = "=0.1.18"
+tokio-stream = "=0.1.19"
 tokio-util.workspace = true
 tracing.workspace = true
 url = { workspace = true, features = ["serde"] }
 uuid.workspace = true
-webpki-roots = "=1.0.6"
+webpki-roots = "=1.0.12"
 
 [build-dependencies]
 connectrpc-build = "=0.9.0"
-protoc-bin-vendored = "=3.2.0"
+protoc-bin-vendored = "=3.3.0"
 sha2.workspace = true

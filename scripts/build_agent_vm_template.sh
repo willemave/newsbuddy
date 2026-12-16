@@ -3,11 +3,11 @@ set -euo pipefail
 
 readonly template_name="newsly-agent"
 readonly cli_package="@e2b/cli"
-readonly cli_version="2.18.0"
-readonly cli_integrity="sha512-SOSnh/sgcVaPnsQ4coYImqiFXpVslKgiFTE9ZJEfqJJ0Ngl+3tUGZlFFaEhxTX6340kAmzQz5QOwymdTBvb2RQ=="
+readonly cli_version="2.26.1"
+readonly cli_integrity="sha512-9XY1J97t9n9tWfzvKEGzCcBOXW/5eL5PuQLmGLcGHZrblObH54oqxQtm+sg9Dmx76iOf6k0Zwe1ea5XMGWbTRQ=="
 readonly sdk_package="e2b"
-readonly sdk_version="2.46.1"
-readonly sdk_integrity="sha512-OqYovS2oFrt4mk737CgfW/RoMadBYK84l5qjKpvbEoOB9KKxaZIXm7YUwOKSRTlijrrwDRX7oZlyPoVXiCpyTw=="
+readonly sdk_version="2.67.1"
+readonly sdk_integrity="sha512-Ak3/rDA3hVpys+FB+YIzM+szK8ksx6u0ZaHn+IrlNHrVpbhddJ+5A42yKYVS3EIzKx39Uf4BwSgGDtg6lXUsnw=="
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dockerfile_path="$repo_root/e2b.Dockerfile"
