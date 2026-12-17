@@ -1311,14 +1311,8 @@ fn clean(value: Option<String>, max_chars: usize) -> Option<String> {
 }
 
 fn short_digest(value: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     let digest = Sha256::digest(value.as_bytes());
-    let mut output = String::with_capacity(16);
-    for byte in &digest[..8] {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
+    newsly_domain::hex_encode(&digest[..8])
 }
 
 #[derive(Debug, Error)]

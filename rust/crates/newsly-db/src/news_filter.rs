@@ -63,7 +63,9 @@ pub struct NewsFilterListSnapshot {
     pub news: Vec<crate::NewsItemProjection>,
 }
 
-const PUBLISHED_NEWS_CTE: &str = r"published_news AS (
+// Match JSONB key membership for both source kinds, including historical object
+// keys and string values. Callers bind the owning user as $1.
+pub(crate) const PUBLISHED_SOURCE_KEYS_CTE: &str = r"published_source_keys AS (
     SELECT DISTINCT key_elem.source_key
     FROM briefing_segments AS segment
     CROSS JOIN LATERAL (
@@ -86,8 +88,39 @@ const PUBLISHED_NEWS_CTE: &str = r"published_news AS (
     ) AS key_elem
     WHERE segment.user_id = $1::bigint
       AND segment.status IN ('active', 'degraded')
-      AND key_elem.source_key LIKE 'news:%'
+      AND key_elem.source_key IS NOT NULL
 )";
+
+// Set-based equivalent of news_filter_admits for a locked preference. Opening the first
+// cohort and rebuilding a full edition both include published stories. Appends skip them.
+// Evaluate the seven-day cutoff before hashing evidence or probing the decision cache.
+pub(crate) fn admitted_news_sql(visible_news: &str) -> String {
+    format!(
+        r"WITH {PUBLISHED_SOURCE_KEYS_CTE}, visible_news AS ({visible_news})
+        SELECT news.*
+        FROM visible_news AS news
+        LEFT JOIN published_source_keys AS published ON published.source_key = 'news:' || news.id::text
+        WHERE (NOT $5::boolean OR ($2::boolean AND published.source_key IS NOT NULL)
+               OR COALESCE(news.published_at, news.ingested_at) >= timezone('UTC', now()) - interval '7 days')
+          AND CASE
+            WHEN published.source_key IS NOT NULL THEN $2::boolean
+            WHEN NOT $5::boolean THEN TRUE
+            ELSE COALESCE((
+                SELECT NOT (d.choice = 'no_match' AND d.no_match_probability >= 0.90)
+                FROM news_filter_decisions d
+                WHERE d.user_id = $1::bigint AND d.news_item_id = news.id
+                  AND d.revision = $6::bigint AND d.evaluator_version = $7::text
+                  AND d.input_hash = news_filter_input_hash(news::news_items)
+            ), news.id = ANY($4::bigint[]))
+          END
+          AND NOT EXISTS (
+              SELECT 1 FROM news_items member
+              JOIN news_item_read_status reads ON reads.news_item_id = member.id
+              WHERE reads.user_id = $1::bigint
+                AND COALESCE(member.representative_news_item_id, member.id) = news.id
+          )"
+    )
+}
 
 // Static module-owned SQL fragments only; runtime values are always bound.
 fn evidence_columns() -> &'static str {
@@ -119,7 +152,7 @@ fn candidate_predicate() -> String {
         r"{}
     AND NOT EXISTS(SELECT 1 FROM news_item_read_status r JOIN news_items member ON member.id=r.news_item_id
         WHERE r.user_id=$1::bigint AND COALESCE(member.representative_news_item_id,member.id)=news.id)
-    AND NOT EXISTS(SELECT 1 FROM published_news AS published WHERE published.source_key = 'news:' || news.id::text)",
+    AND NOT EXISTS(SELECT 1 FROM published_source_keys AS published WHERE published.source_key = 'news:' || news.id::text)",
         recent_visible_predicate()
     )
 }
@@ -153,7 +186,7 @@ pub async fn prepare_refresh(
     }
     let lease_token=sqlx::query_scalar::<_,Uuid>("SELECT lease_token FROM processing_tasks WHERE id=$1::bigint AND owner_user_id=$2::bigint AND task_type='briefing_refresh' AND lease_token=$3 AND status='processing' AND lease_expires_at>timezone('UTC',clock_timestamp()) FOR SHARE")
         .bind(task_id).bind(user_id).bind(expected_lease).fetch_one(&mut **transaction).await?;
-    let mut candidates:Vec<NewsFilterCandidate>=sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_NEWS_CTE}
+    let mut candidates:Vec<NewsFilterCandidate>=sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_SOURCE_KEYS_CTE}
         SELECT {} FROM news_items news WHERE {}
         AND NOT EXISTS(SELECT 1 FROM news_filter_decisions d WHERE d.user_id=$1::bigint AND d.news_item_id=news.id
             AND d.revision=$2 AND d.input_hash=news_filter_input_hash(news) AND d.evaluator_version=$3)
@@ -391,7 +424,7 @@ async fn load_list_rows(
     } else {
         ""
     };
-    sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_NEWS_CTE}, preference AS (
+    sqlx::query_as(AssertSqlSafe(format!(r"{SUBSCRIBED_AGGREGATORS_CTE}, {PUBLISHED_SOURCE_KEYS_CTE}, preference AS (
        SELECT revision,enabled FROM news_filter_preferences WHERE user_id=$1::bigint ORDER BY revision DESC LIMIT 1
     ), items AS (
       SELECT news.id::bigint AS news_item_id,
@@ -401,7 +434,7 @@ async fn load_list_rows(
         WHEN d.choice='match' THEN 'matched'
         WHEN d.choice IS NOT NULL THEN 'uncertain'
         WHEN p.filter_outcome='unavailable' AND p.filter_revision=pref.revision AND p.filter_input_hash=news_filter_input_hash(news) THEN 'unavailable'
-        WHEN ('news:' || news.id::text) IN (SELECT source_key FROM published_news) THEN 'published'
+        WHEN ('news:' || news.id::text) IN (SELECT source_key FROM published_source_keys) THEN 'published'
         WHEN EXISTS(SELECT 1 FROM news_item_read_status r JOIN news_items member ON member.id=r.news_item_id WHERE r.user_id=$1::bigint AND COALESCE(member.representative_news_item_id,member.id)=news.id) THEN 'read'
         WHEN EXISTS(SELECT 1 FROM news_filter_daily_usage u WHERE u.user_id=$1::bigint AND u.day=(now() AT TIME ZONE 'UTC')::date AND u.background_count>=500) THEN 'deferred'
         ELSE 'pending' END AS filter_status

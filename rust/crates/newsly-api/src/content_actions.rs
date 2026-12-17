@@ -13,8 +13,7 @@ use newsly_db::{
     remove_content_from_knowledge as persist_knowledge_removal,
     reset_saved_content_for_reprocessing, save_content_to_knowledge as persist_knowledge_save,
 };
-use newsly_queue::{EnqueueRequest, QueueKernel, TaskType};
-use serde_json::{Map, Value};
+use newsly_queue::{EnqueueRequest, QueueKernel};
 
 use crate::auth::AuthenticatedUser;
 use crate::error::ApiError;
@@ -316,7 +315,12 @@ pub(super) async fn reprocess_knowledge_content(
             QueueKernel::new(state.database.pool().clone())
                 .enqueue_many_in_transaction(
                     &mut transaction,
-                    vec![analyze_request(content_id, current_user.id)],
+                    vec![EnqueueRequest::analyze_submission(
+                        content_id,
+                        current_user.id,
+                        None,
+                        false,
+                    )],
                 )
                 .await
                 .map_err(|error| internal_error(error, &request_id))?;
@@ -335,20 +339,6 @@ pub(super) async fn reprocess_knowledge_content(
         is_saved_to_knowledge: true,
         message: message.to_owned(),
     }))
-}
-
-/// `analyze_url` is the head of every content pipeline, so it re-derives type and platform and
-/// fans out to extraction, media, summarization, and image tasks as it would for a new save.
-fn analyze_request(content_id: i64, user_id: i64) -> EnqueueRequest {
-    let mut request = EnqueueRequest::new(TaskType::AnalyzeUrl);
-    request.content_id = Some(content_id);
-    request.payload = Some(Map::from_iter([(
-        "content_id".to_owned(),
-        Value::from(content_id),
-    )]));
-    request.dedupe = Some(true);
-    request.access_user_id = Some(user_id);
-    request
 }
 
 fn validate_content_id(content_id: i64, request_id: &str) -> Result<(), ApiError> {

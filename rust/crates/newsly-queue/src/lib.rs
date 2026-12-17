@@ -8,8 +8,10 @@
 mod compatibility_json;
 mod kernel;
 mod model;
+mod news_lens;
 mod notifications;
 mod ownership;
+mod submission;
 
 pub use compatibility_json::compatibility_canonical_json;
 pub use kernel::{

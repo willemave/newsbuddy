@@ -11,7 +11,7 @@ use newsly_contracts::{
 };
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
-use tokio::time::sleep;
+use tokio::time::{Instant as TokioInstant, sleep, timeout_at};
 use url::Url;
 
 use crate::api::SmokeApi;
@@ -784,18 +784,34 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<Option<T>>>,
 {
-    let deadline = Instant::now() + config.scenario_timeout;
+    let deadline = TokioInstant::now()
+        .checked_add(config.scenario_timeout)
+        .context("scenario timeout is too large")?;
+    let timeout_error = || {
+        anyhow::anyhow!(
+            "{label} did not complete within {:?}",
+            config.scenario_timeout
+        )
+    };
     loop {
-        if let Some(value) = check().await? {
+        if TokioInstant::now() >= deadline {
+            return Err(timeout_error());
+        }
+        let result = timeout_at(deadline, check())
+            .await
+            .map_err(|_| timeout_error())??;
+        if TokioInstant::now() >= deadline {
+            return Err(timeout_error());
+        }
+        if let Some(value) = result {
             return Ok(value);
         }
-        if Instant::now() >= deadline {
-            bail!(
-                "{label} did not complete within {:?}",
-                config.scenario_timeout
-            );
-        }
-        sleep(config.poll_interval).await;
+        sleep(
+            config
+                .poll_interval
+                .min(deadline.saturating_duration_since(TokioInstant::now())),
+        )
+        .await;
     }
 }
 
@@ -816,10 +832,62 @@ fn evidence<const N: usize>(values: [(&str, Value); N]) -> Map<String, Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::{Map, json};
     use url::Url;
 
-    use super::{distinct_deck_source_url, positive_result_id};
+    use super::{SmokeConfig, distinct_deck_source_url, poll, positive_result_id};
+
+    fn polling_config() -> SmokeConfig {
+        SmokeConfig {
+            base_url: Url::parse("http://127.0.0.1").unwrap(),
+            source_url: Url::parse("http://127.0.0.1/source").unwrap(),
+            run_id: "poll-test".to_owned(),
+            scenario_timeout: Duration::from_millis(20),
+            poll_interval: Duration::from_secs(1),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn polling_rejects_completion_after_deadline() {
+        let result = poll(&polling_config(), "delayed", || async {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            Ok(Some(42))
+        })
+        .await;
+        assert!(result.is_err(), "late success must not pass a smoke check");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn polling_bounds_the_interval_and_does_not_dispatch_again_after_expiry() {
+        let mut checks = 0;
+        let config = polling_config();
+        let result = tokio::time::timeout(
+            Duration::from_millis(300),
+            poll(&config, "pending", || {
+                checks += 1;
+                async { Ok::<Option<()>, anyhow::Error>(None) }
+            }),
+        )
+        .await
+        .expect("poll must expire before the one-second interval");
+        assert!(result.is_err());
+        assert_eq!(checks, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn polling_with_zero_budget_never_dispatches() {
+        let mut config = polling_config();
+        config.scenario_timeout = Duration::ZERO;
+        let result = poll(&config, "expired", || async {
+            panic!("expired poll must not dispatch a request");
+            #[allow(unreachable_code)]
+            Ok::<_, anyhow::Error>(Some(()))
+        })
+        .await;
+        assert!(result.is_err());
+    }
 
     #[test]
     fn action_identity_extraction_requires_positive_integer() {

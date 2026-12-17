@@ -107,3 +107,67 @@ async fn feed_backfill_preserves_normalized_metadata_and_existing_membership(poo
     .expect("membership should exist");
     assert_eq!(status, "archived");
 }
+
+#[sqlx::test]
+async fn scheduled_membership_matches_only_requested_exact_urls_for_this_user_and_type(
+    pool: PgPool,
+) {
+    use std::collections::BTreeSet;
+    let user = insert_user(&pool).await;
+    let other: i64 = sqlx::query_scalar(
+        "INSERT INTO users (apple_id, email, is_admin, is_active)
+         VALUES ('other', 'other@example.com', false, true) RETURNING id::bigint",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH inserted AS (
+           INSERT INTO contents (content_type, url, status, content_metadata, is_aggregate)
+           VALUES ('article', 'https://example.com/old', 'completed', '{}', false),
+                  ('article', 'https://example.com/other', 'completed', '{}', false),
+                  ('article', 'https://example.com/Archive', 'completed', '{}', false),
+                  ('podcast', 'https://example.com/audio', 'completed', '{}', false)
+           RETURNING id, url
+         )
+         INSERT INTO content_status (user_id, content_id, status, created_at, updated_at)
+         SELECT CASE WHEN url='https://example.com/other' THEN $2::bigint ELSE $1::bigint END,
+                id, 'archived', now(), now()
+         FROM inserted",
+    )
+    .bind(user)
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let candidates = [
+        "https://example.com/other",
+        "https://example.com/archive",
+        "https://example.com/audio",
+        "https://example.com/old",
+        "https://example.com/old",
+    ];
+    let scheduled = super::known_feed_urls(&pool, user, "article", Some(&candidates))
+        .await
+        .unwrap();
+    assert_eq!(
+        scheduled,
+        BTreeSet::from(["https://example.com/old".to_owned()])
+    );
+    let full = super::known_feed_urls(&pool, user, "article", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        full,
+        BTreeSet::from([
+            "https://example.com/old".to_owned(),
+            "https://example.com/Archive".to_owned()
+        ])
+    );
+    assert!(
+        super::known_feed_urls(&pool, user, "article", Some(&[]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

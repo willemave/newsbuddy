@@ -47,31 +47,39 @@ async fn apply(pool: &PgPool, plan: &ProcessFinalizationPlan) -> NewsApplyOutcom
     result
 }
 
-async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
-    let item = &plan.mutation.as_ref().unwrap().item_document;
-    let mut tx = pool.begin().await.unwrap();
-    let candidates = prefilter_relation_candidates(
-        item,
-        load_relation_candidates(&mut tx, &plan.snapshot, item)
-            .await
-            .unwrap(),
-    );
-    let documents = candidates
-        .iter()
-        .map(|candidate| candidate.document.clone())
-        .collect::<Vec<_>>();
-    let texts = newsly_domain::prepare_relation_embedding_texts(item, &documents);
-    let owners = super::super::relation_preparation::text_sources(item, &documents, &texts);
-    let vectors = vec![vec![1.0, 0.0]; texts.len()];
-    super::super::relation_preparation::save_vectors(
-        &mut tx,
-        &texts,
-        &owners,
-        "test-relation",
-        &vectors,
+async fn save_vectors(
+    connection: &mut sqlx::PgConnection,
+    texts: &[newsly_domain::RelationEmbeddingText],
+    owners: &[i64],
+    model: &str,
+    vectors: &[Vec<f64>],
+) {
+    let inputs = newsly_domain::RelationEmbeddingInputs {
+        texts: texts.to_vec(),
+        owners: owners.to_vec(),
+        source_ids: owners.to_vec(),
+    };
+    super::super::relation_preparation::complete_vectors(
+        connection,
+        &inputs,
+        model,
+        vec![None; texts.len()],
+        vectors,
     )
     .await
     .unwrap();
+}
+
+async fn warm_current(pool: &PgPool, plan: &ProcessFinalizationPlan) {
+    let item = &plan.mutation.as_ref().unwrap().item_document;
+    let mut tx = pool.begin().await.unwrap();
+    let candidates = load_relation_candidates(&mut tx, &plan.snapshot, item)
+        .await
+        .unwrap();
+    let newsly_domain::RelationEmbeddingInputs { texts, owners, .. } =
+        newsly_domain::RelationComparison::new(item, &candidates).embedding_inputs();
+    let vectors = vec![vec![1.0, 0.0]; texts.len()];
+    save_vectors(&mut tx, &texts, &owners, "test-relation", &vectors).await;
     tx.commit().await.unwrap();
 }
 
@@ -241,18 +249,17 @@ async fn relation_artifacts_reuse_exact_identities_and_cascade_with_sources(pool
     let plan = prepared(&pool, id, "Science instrument observes planets").await;
     let document = &plan.mutation.as_ref().unwrap().item_document;
     let texts = newsly_domain::prepare_relation_embedding_texts(document, &[]);
-    let owners = super::super::relation_preparation::text_sources(document, &[], &texts);
+    let owners = vec![document.id; texts.len()];
     let mut connection = pool.acquire().await.unwrap();
     let expected = vec![Some(vec![0.3, 0.7]); texts.len()];
-    super::super::relation_preparation::save_vectors(
+    save_vectors(
         &mut connection,
         &texts,
         &owners,
         "test-relation",
         &vec![vec![0.3, 0.7]; texts.len()],
     )
-    .await
-    .unwrap();
+    .await;
     assert_eq!(
         super::super::relation_preparation::load_vectors(
             &mut connection,
@@ -749,5 +756,236 @@ async fn unsuccessful_new_article_extraction_does_not_replay_on_grouping_content
             NewsApplyOutcome::Applied
         );
         tx.commit().await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn cluster_uses_the_richest_article_without_losing_a_known_exact_key(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let root_url = "https://example.com/root";
+    let member_url = "https://example.com/member";
+    let member = story(&pool, "earlier", member_url).await;
+    let root = story(&pool, "later", root_url).await;
+    let duplicate = story(&pool, "duplicate", root_url).await;
+    let mut tx = pool.begin().await.unwrap();
+    // "Title: A" contributes eight bytes. Both summaries have equal total
+    // evidence, so the newer row wins even with one fewer text section.
+    sqlx::query(
+        r#"UPDATE news_items SET status = 'ready',
+            summary_text = CASE WHEN id = $1 THEN 'representative' ELSE 'member' END,
+            raw_metadata = CASE WHEN id = $1 THEN '{"summary_version":1,"summary_kind":"short_news"}'::json ELSE '{"summary":{"title":"A"}}'::json END,
+            canonical_story_url = CASE WHEN id = $1 THEN article_url END,
+            representative_news_item_id = CASE WHEN id = $2 THEN $1 END
+           WHERE id IN ($1, $2)"#,
+    )
+    .bind(root)
+    .bind(member)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let read_root =
+        "SELECT summary_text, article_url, canonical_story_url FROM news_items WHERE id = $1";
+    recompute_cluster(&mut tx, root).await.unwrap();
+    let first: (String, String, String) = sqlx::query_as(read_root)
+        .bind(root)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        first,
+        (
+            "representative".to_owned(),
+            root_url.to_owned(),
+            root_url.to_owned()
+        )
+    );
+
+    sqlx::query("UPDATE news_items SET summary_text = 'richer member evidence' WHERE id = $1")
+        .bind(member)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    recompute_cluster(&mut tx, root).await.unwrap();
+    let second: (String, String, String) = sqlx::query_as(read_root)
+        .bind(root)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let matched = prepare_processing(&mut tx, duplicate)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(matched.reusable_representative_id, Some(root));
+    assert_eq!(
+        second,
+        (
+            "richer member evidence".to_owned(),
+            member_url.to_owned(),
+            root_url.to_owned()
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn exact_bridge_moves_every_cluster_member_to_the_newest_root(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    sqlx::query(
+        r#"INSERT INTO news_items
+            (ingest_key, visibility_scope, status, article_url, ingested_at, created_at)
+           SELECT 'bridge-' || n, 'global', 'ready', 'https://example.com/bridge',
+                  now() - n * interval '1 minute', now()
+           FROM generate_series(1, 6) n"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE news_items SET representative_news_item_id = id - 3 WHERE id > 3")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = story(&pool, "incoming", "https://example.com/bridge").await;
+    let plan = prepared(&pool, id, "Science instrument observes planets").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let members: Vec<(Option<i32>, i32)> = sqlx::query_as(
+        "SELECT representative_news_item_id, cluster_size FROM news_items ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(members.len(), 7);
+    assert_eq!(members[0], (None, 7));
+    assert_eq!(members[1..], [(Some(1), 7); 6]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn uninformative_title_needs_no_vectors_and_still_matches_by_url(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let first = story(&pool, "policy", "https://example.com/policy").await;
+    let plan = prepared(&pool, first, "Court denied access to public records").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let other = story(&pool, "other", "https://example.com/other").await;
+    let denied = prepared(&pool, other, "Access denied").await;
+    assert_eq!(apply(&pool, &denied).await, NewsApplyOutcome::Applied);
+    let same = story(&pool, "same", "https://example.com/policy").await;
+    let exact = prepared(&pool, same, "Access denied").await;
+    assert_eq!(apply(&pool, &exact).await, NewsApplyOutcome::Applied);
+    let roots: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT representative_news_item_id::bigint FROM news_items ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [None, None, Some(first)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn reprocessing_a_member_does_not_resurrect_its_merged_root(pool: PgPool) {
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let url = "https://example.com/event";
+    let old = story(&pool, "old-root", url).await;
+    let child = story(&pool, "child", url).await;
+    let target = story(&pool, "new-root", url).await;
+    sqlx::query(
+        "UPDATE news_items SET status = 'ready',
+         representative_news_item_id = CASE WHEN id = $1 THEN $2 END",
+    )
+    .bind(child)
+    .bind(old)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let plan = prepared(&pool, child, "Science instrument observes planets").await;
+    assert_eq!(apply(&pool, &plan).await, NewsApplyOutcome::Applied);
+    let roots: Vec<(i64, i32)> = sqlx::query_as(
+        "SELECT id::bigint, cluster_size FROM news_items WHERE representative_news_item_id IS NULL",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [(target, 3)]);
+
+    sqlx::query("UPDATE news_items SET article_url = 'https://example.com/other', canonical_story_url = NULL WHERE id = $1")
+        .bind(child)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let changed = prepared(&pool, child, "Unrelated cargo shipping forecast").await;
+    assert_eq!(apply(&pool, &changed).await, NewsApplyOutcome::Applied);
+    let roots: Vec<(i64, i32)> = sqlx::query_as(
+        "SELECT id::bigint, cluster_size FROM news_items WHERE representative_news_item_id IS NULL ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(roots, [(child, 1), (target, 2)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn invalid_relation_cache_cannot_hide_a_valid_copy_or_block_repair(pool: PgPool) {
+    use super::super::relation_preparation::load_vectors;
+    newsly_db::run_migrations(&pool).await.unwrap();
+    let first = story(&pool, "one", "https://example.com/one").await;
+    let second = story(&pool, "two", "https://example.com/two").await;
+    let plan = prepared(&pool, first, "Ocean research").await;
+    let item = &plan.mutation.as_ref().unwrap().item_document;
+    let texts = newsly_domain::prepare_relation_embedding_texts(item, &[]);
+    let mut conn = pool.acquire().await.unwrap();
+    let vectors = vec![vec![0.3, 0.7]; texts.len()];
+    let expected = vec![Some(vec![0.3, 0.7]); texts.len()];
+    for owner in [first, second] {
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![owner; texts.len()],
+            "model",
+            &vectors,
+        )
+        .await;
+    }
+    for damaged in ["[0,0]", "[1e200,0]", "[1e400,1]", "[null,1]"] {
+        sqlx::query(
+            "UPDATE news_relation_embeddings SET vector=$1::text::jsonb WHERE news_item_id=$2",
+        )
+        .bind(damaged)
+        .bind(first)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first, second], "model")
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first], "model")
+                .await
+                .unwrap(),
+            vec![None; texts.len()]
+        );
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![first; texts.len()],
+            "model",
+            &vectors,
+        )
+        .await;
+        // A late competing response must preserve the first valid repair.
+        save_vectors(
+            &mut conn,
+            &texts,
+            &vec![first; texts.len()],
+            "model",
+            &vec![vec![0.5, 0.5]; texts.len()],
+        )
+        .await;
+        assert_eq!(
+            load_vectors(&mut conn, &texts, &[first], "model")
+                .await
+                .unwrap(),
+            expected
+        );
     }
 }

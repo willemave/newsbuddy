@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
+use newsly_domain::sha256_hex;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use thiserror::Error;
 
@@ -351,7 +351,8 @@ pub async fn persist_scraped_news(
                 )::json,
                 status = CASE WHEN status = 'ready' AND $18 <> 'ready' THEN status ELSE $18 END,
                 published_at = COALESCE($19, published_at),
-                updated_at = timezone('UTC', now())
+                -- A poll may have started before the last embedding check.
+                updated_at = timezone('UTC', clock_timestamp())
             WHERE id = $1::bigint
             "#,
         )
@@ -900,7 +901,7 @@ fn news_ingest_key(record: &ScrapedNewsRecord) -> Result<String, ScrapeRepositor
         );
     }
     let encoded = serde_json::to_vec(&material)?;
-    Ok(hex_sha256(&encoded))
+    Ok(sha256_hex(&encoded))
 }
 
 fn config_fingerprint(row: &ScrapeConfigRow) -> String {
@@ -912,18 +913,7 @@ fn config_fingerprint(row: &ScrapeConfigRow) -> String {
         "feed_url": row.feed_url,
         "config": row.config,
     });
-    hex_sha256(&serde_json::to_vec(&value).expect("JSON values always serialize"))
-}
-
-fn hex_sha256(value: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = Sha256::digest(value);
-    let mut output = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
+    sha256_hex(&serde_json::to_vec(&value).expect("JSON values always serialize"))
 }
 
 fn normalize_source_name(value: &str) -> String {

@@ -7,7 +7,7 @@ use newsly_db::{
     FeedBackfillEntry, FeedBackfillOrigin, FeedBackfillPreparation, persist_feed_backfill,
     prepare_feed_backfill,
 };
-use newsly_providers::{FeedEntrySelection, FeedScrapeTarget, ScrapeGatewayError, ScrapedItem};
+use newsly_providers::{FeedScrapeTarget, ScrapeGatewayError, ScrapedItem};
 use newsly_queue::{EnqueueRequest, QueueKernel, TaskType};
 
 use crate::auth::AuthenticatedUser;
@@ -90,29 +90,26 @@ pub(crate) async fn download_more_from_series(
             ));
         }
     };
+    let target = FeedScrapeTarget {
+        config_id: plan.config_id,
+        user_id: current_user.id,
+        scraper_type: plan.scraper_type.clone(),
+        display_name: plan.display_name.clone(),
+        feed_url: plan.feed_url.clone(),
+        limit: payload.count,
+        fingerprint: "download-more".to_owned(),
+    };
+    let known = newsly_db::known_feed_urls(
+        state.database.pool(),
+        target.user_id,
+        target.content_type(),
+        None,
+    )
+    .await
+    .map_err(|error| internal_error(error, &request_id))?;
     let outcome = state
         .scrape
-        .fetch_feed(&FeedScrapeTarget {
-            known_urls: newsly_db::known_feed_urls(
-                state.database.pool(),
-                current_user.id,
-                if plan.scraper_type == "podcast_rss" {
-                    "podcast"
-                } else {
-                    "article"
-                },
-            )
-            .await
-            .map_err(|error| internal_error(error, &request_id))?,
-            entry_selection: FeedEntrySelection::SkipKnown,
-            config_id: plan.config_id,
-            user_id: current_user.id,
-            scraper_type: plan.scraper_type.clone(),
-            display_name: plan.display_name.clone(),
-            feed_url: plan.feed_url.clone(),
-            limit: payload.count,
-            fingerprint: "download-more".to_owned(),
-        })
+        .fetch_feed_backfill(&target, &known)
         .await
         .map_err(|error| scrape_provider_bad_gateway(&error, &request_id))?;
     if outcome.items.is_empty() && !outcome.item_errors.is_empty() {

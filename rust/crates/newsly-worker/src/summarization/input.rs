@@ -1,6 +1,6 @@
 use newsly_db::content_metadata::legacy_summarization_text;
+use newsly_domain::sha256_hex;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 const VIDEO_TRANSCRIPT_MARKER: &str = "[Embedded video transcript]";
 
@@ -33,8 +33,7 @@ pub(super) fn build_summarization_payload(
 
 pub(super) fn input_fingerprint(content_type: &str, payload: &str) -> String {
     let normalized = payload.split_whitespace().collect::<Vec<_>>().join(" ");
-    let digest = Sha256::digest(format!("{content_type}\n{normalized}").as_bytes());
-    hex_encode(&digest)
+    sha256_hex(format!("{content_type}\n{normalized}").as_bytes())
 }
 
 pub(super) fn summary_matches(metadata: &Value, fingerprint: &str) -> bool {
@@ -143,16 +142,6 @@ fn clean_text(value: Option<&Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    encoded
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -164,6 +153,10 @@ mod tests {
         assert_eq!(
             input_fingerprint("article", "one\n two"),
             input_fingerprint("article", " one   two ")
+        );
+        assert_eq!(
+            input_fingerprint("article", "one two"),
+            "5c3dc18c46fe8e3f624333aea4a7da657166afde3c001edb5389cd357715be6a"
         );
     }
 

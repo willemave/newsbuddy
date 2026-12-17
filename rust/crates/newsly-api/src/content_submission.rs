@@ -13,15 +13,12 @@ use newsly_db::{
     apply_content_submission,
 };
 use newsly_queue::{EnqueueRequest, QueueError, QueueKernel, TaskType};
-use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::auth::AuthenticatedUser;
 use crate::error::ApiError;
 use crate::gateway::RouteOwnershipStamp;
 use crate::write_support::{decode_json, internal_error};
 use crate::{AppState, request_id_from_headers};
-use newsly_domain::hex_encode;
 
 const MAX_HTTP_URL_CHARS: usize = 2_083;
 
@@ -97,7 +94,7 @@ pub(super) async fn submit_content(
     // Preserve the established observable enqueue ordering. A completed share-and-chat request is
     // handed to the chat queue before any optional reanalysis for the same content.
     if applied.enqueue_dig_deeper {
-        requests.push(dig_deeper_request(
+        requests.push(EnqueueRequest::dig_deeper(
             applied.content_id,
             current_user.id,
             normalized.chat_initial_message.as_deref(),
@@ -106,7 +103,12 @@ pub(super) async fn submit_content(
     let analyze_request_index =
         if applied.task_resolution == SubmissionTaskResolution::EnqueueAnalyze {
             let index = requests.len();
-            requests.push(analyze_request(&applied, &normalized, current_user.id));
+            requests.push(EnqueueRequest::analyze_submission(
+                applied.content_id,
+                current_user.id,
+                normalized.instruction.as_deref(),
+                normalized.crawl_links,
+            ));
             Some(index)
         } else {
             None
@@ -266,47 +268,6 @@ fn clean_optional(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
-}
-
-fn analyze_request(
-    applied: &newsly_db::AppliedContentSubmission,
-    normalized: &NormalizedSubmission,
-    user_id: i64,
-) -> EnqueueRequest {
-    let mut payload = Map::from_iter([("content_id".to_owned(), Value::from(applied.content_id))]);
-    if let Some(instruction) = &normalized.instruction {
-        payload.insert("instruction".to_owned(), Value::from(instruction.clone()));
-    }
-    if normalized.crawl_links {
-        payload.insert("crawl_links".to_owned(), Value::Bool(true));
-    }
-    let mut request = EnqueueRequest::new(TaskType::AnalyzeUrl);
-    request.content_id = Some(applied.content_id);
-    request.payload = Some(payload);
-    request.dedupe = Some(true);
-    request.access_user_id = Some(user_id);
-    request
-}
-
-fn dig_deeper_request(
-    content_id: i64,
-    user_id: i64,
-    initial_message: Option<&str>,
-) -> EnqueueRequest {
-    let mut payload = Map::from_iter([("user_id".to_owned(), Value::from(user_id))]);
-    if let Some(message) = initial_message {
-        payload.insert("initial_message".to_owned(), Value::from(message));
-    }
-    let digest = Sha256::digest(initial_message.unwrap_or_default().as_bytes());
-    let message_hash = hex_encode(&digest)[..16].to_owned();
-    let mut request = EnqueueRequest::new(TaskType::DigDeeper);
-    request.content_id = Some(content_id);
-    request.payload = Some(payload);
-    request.dedupe_key = Some(format!(
-        "dig_deeper|user:{user_id}|content:{content_id}|message:{message_hash}"
-    ));
-    request.owner_user_id = Some(user_id);
-    request
 }
 
 fn validation_error(message: impl Into<String>, request_id: &str) -> ApiError {

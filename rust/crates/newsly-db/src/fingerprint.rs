@@ -1,3 +1,4 @@
+use newsly_domain::sha256_hex;
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{PgConnection, query_scalar};
@@ -324,7 +325,7 @@ fn verify_hash(
     bytes: &[u8],
     expected_hash: &str,
 ) -> Result<(), FingerprintError> {
-    let actual_hash = hex_sha256(bytes);
+    let actual_hash = sha256_hex(bytes);
     if actual_hash != expected_hash {
         return Err(FingerprintError::EmbeddedHashMismatch {
             artifact,
@@ -333,10 +334,6 @@ fn verify_hash(
         });
     }
     Ok(())
-}
-
-fn hex_sha256(bytes: &[u8]) -> String {
-    newsly_domain::sha256_hex(bytes)
 }
 
 fn compare_snapshot(
@@ -349,10 +346,10 @@ fn compare_snapshot(
     }
     Err(FingerprintError::SnapshotMismatch {
         artifact,
-        expected_sha256: hex_sha256(
+        expected_sha256: sha256_hex(
             &serde_json::to_vec(expected).expect("serializing parsed JSON cannot fail"),
         ),
-        actual_sha256: hex_sha256(
+        actual_sha256: sha256_hex(
             &serde_json::to_vec(actual).expect("serializing parsed JSON cannot fail"),
         ),
         first_difference: first_difference(expected, actual, "$"),
@@ -436,14 +433,14 @@ fn compare_catalog_snapshot(
         artifact: "catalog inventory",
         expected_sha256: format!(
             "{} or {}",
-            hex_sha256(
+            sha256_hex(
                 &serde_json::to_vec(canonical).expect("serializing parsed JSON cannot fail")
             ),
-            hex_sha256(
+            sha256_hex(
                 &serde_json::to_vec(legacy_alembic).expect("serializing parsed JSON cannot fail")
             )
         ),
-        actual_sha256: hex_sha256(
+        actual_sha256: sha256_hex(
             &serde_json::to_vec(actual).expect("serializing parsed JSON cannot fail"),
         ),
         first_difference: format!(

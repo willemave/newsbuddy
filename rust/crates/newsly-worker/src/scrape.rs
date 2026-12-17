@@ -5,7 +5,7 @@ use std::sync::Arc;
 use newsly_db::{ScrapeConfigSnapshot, prepare_scrape_sources};
 use newsly_domain::AggregatorKey;
 use newsly_providers::{
-    FeedEntrySelection, FeedScrapeTarget, RedditScrapeTarget, ScrapeFailure, ScrapeGateway,
+    FeedHead, FeedScrapeTarget, RedditScrapeTarget, ScrapeFailure, ScrapeGateway,
     ScrapeProviderOutcome,
 };
 use newsly_queue::{OwnedWorkPlan, QueueKernel, TaskResult, TaskType};
@@ -219,7 +219,7 @@ async fn execute_scrape(
         );
     }
 
-    let Some(mut source_plan) = source_plans.pop() else {
+    let Some(source_plan) = source_plans.pop() else {
         return HandlerExecution::from_result(TaskResult::ok());
     };
     if !source_plans.is_empty() {
@@ -228,72 +228,18 @@ async fn execute_scrape(
             false,
         ));
     }
-    if let SourcePlanKind::Feed(targets) = &mut source_plan.kind {
-        for target in targets {
-            let content_type = if target.scraper_type == "podcast_rss" {
-                "podcast"
-            } else {
-                "article"
-            };
-            target.known_urls = match newsly_db::known_feed_urls(
-                &services.pool,
-                target.user_id,
-                content_type,
-            )
-            .await
-            {
-                Ok(urls) => urls,
-                Err(error) => {
-                    return HandlerExecution::from_result(TaskResult::fail(
-                        Some(error.to_string()),
-                        true,
-                    ));
-                }
-            };
-        }
-    }
-    let outcomes = vec![execute_source(&services.gateway, source_plan).await];
-
-    if lease.ownership_lost() {
-        return HandlerExecution::from_result(TaskResult::fail(
-            Some("scrape task ownership was lost during provider work".to_owned()),
-            true,
-        ));
-    }
-    let failed_sources = outcomes
-        .iter()
-        .filter(|outcome| outcome.failed_without_progress() || outcome.retryable_failure())
-        .map(|outcome| outcome.source.clone())
-        .collect::<Vec<_>>();
-    let mut task_result = if failed_sources.is_empty() {
-        TaskResult::ok()
-    } else {
-        TaskResult::fail(
-            Some(format!(
-                "Scraper sources failed: {}",
-                failed_sources.join(", ")
-            )),
-            outcomes.iter().any(SourceOutcome::retryable_failure),
-        )
+    let outcome = match execute_source(services, source_plan, &lease).await {
+        Ok(outcome) => outcome,
+        Err(error) => return HandlerExecution::from_result(error),
     };
-    task_result.retry_delay_seconds = outcomes
-        .iter()
-        .filter_map(|outcome| {
-            outcome
-                .result
-                .as_ref()
-                .err()
-                .and_then(|error| error.retry_after)
-        })
-        .max();
     HandlerExecution::with_finalizer(
-        task_result,
+        outcome.task_result(),
         ScrapeFinalizer {
             task_id: task.task_id,
             queue: services.queue.clone(),
             request,
             prepared,
-            outcomes,
+            outcomes: vec![outcome],
         },
     )
 }
@@ -426,8 +372,6 @@ fn feed_target(config: &ScrapeConfigSnapshot) -> Option<FeedScrapeTarget> {
         .or_else(|| clean_string(config.config.get("feed_url")))
         .or_else(|| clean_string(config.config.get("url")))?;
     Some(FeedScrapeTarget {
-        known_urls: std::collections::BTreeSet::new(),
-        entry_selection: FeedEntrySelection::StopAtKnown,
         config_id: config.id,
         user_id: config.user_id,
         scraper_type: config.scraper_type.clone(),
@@ -479,6 +423,21 @@ struct SourceOutcome {
 }
 
 impl SourceOutcome {
+    fn task_result(&self) -> TaskResult {
+        let retryable = self.retryable_failure();
+        if self.failed_without_progress() || retryable {
+            let mut result = TaskResult::fail(
+                Some(format!("Scraper sources failed: {}", self.source)),
+                retryable,
+            );
+            if let Err(error) = &self.result {
+                result.retry_delay_seconds = error.retry_after;
+            }
+            return result;
+        }
+        TaskResult::ok()
+    }
+
     fn retryable_failure(&self) -> bool {
         match &self.result {
             Err(error) => error.retryable,
@@ -494,8 +453,37 @@ impl SourceOutcome {
     }
 }
 
-async fn execute_source(gateway: &ScrapeGateway, plan: SourcePlan) -> SourceOutcome {
-    match plan.kind {
+async fn scheduled_feed_items(
+    pool: &PgPool,
+    target: &FeedScrapeTarget,
+    head: FeedHead,
+) -> Result<ScrapeProviderOutcome, sqlx::Error> {
+    let known = newsly_db::known_feed_urls(
+        pool,
+        target.user_id,
+        target.content_type(),
+        Some(&head.candidate_urls()),
+    )
+    .await?;
+    Ok(head.before_first_known(&known))
+}
+
+async fn execute_source(
+    services: &ScrapeWorkerServices,
+    plan: SourcePlan,
+    lease: &LeaseHealth,
+) -> Result<SourceOutcome, TaskResult> {
+    let gateway = &services.gateway;
+    let require_lease = || {
+        if lease.ownership_lost() {
+            return Err(TaskResult::fail(
+                Some("scrape task ownership was lost during provider work".to_owned()),
+                true,
+            ));
+        }
+        Ok(())
+    };
+    let outcome = match plan.kind {
         SourcePlanKind::Aggregator {
             key,
             required_config_ids,
@@ -511,10 +499,16 @@ async fn execute_source(gateway: &ScrapeGateway, plan: SourcePlan) -> SourceOutc
         },
         SourcePlanKind::Feed(targets) => {
             let result = if let Some(target) = targets.into_iter().next() {
-                let result = gateway
-                    .fetch_feed(&target)
-                    .await
-                    .map_err(ScrapeFailure::from);
+                let result = match gateway.fetch_feed_head(&target).await {
+                    Ok(head) => {
+                        require_lease()?;
+                        let items = scheduled_feed_items(&services.pool, &target, head)
+                            .await
+                            .map_err(|error| TaskResult::fail(Some(error.to_string()), true))?;
+                        Ok(items)
+                    }
+                    Err(error) => Err(ScrapeFailure::from(error)),
+                };
                 Some((target.config_id, result))
             } else {
                 None
@@ -539,7 +533,9 @@ async fn execute_source(gateway: &ScrapeGateway, plan: SourcePlan) -> SourceOutc
             }),
             discussion_catchup: true,
         },
-    }
+    };
+    require_lease()?;
+    Ok(outcome)
 }
 
 fn configured_source_outcome(

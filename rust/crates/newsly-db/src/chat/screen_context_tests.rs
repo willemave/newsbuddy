@@ -512,3 +512,238 @@ async fn c3_visibility_excludes_archived_sessions_and_supports_revocation_and_sa
             .contains("Revocable Deck Title")
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn screen_context_mixed_visibility_batches_preserve_order_and_primary_errors(pool: PgPool) {
+    use super::{StageAssistantTurnInput, StageChatTurnOutcome, stage_assistant_turn};
+    let user_id = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO users (apple_id,email,is_admin,is_active) VALUES ('batch-owner','batch@example.com',FALSE,TRUE) RETURNING id::bigint",
+    ).fetch_one(&pool).await.unwrap();
+    let other_id = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO users (apple_id,email,is_admin,is_active) VALUES ('batch-other','batch-other@example.com',FALSE,TRUE) RETURNING id::bigint",
+    ).fetch_one(&pool).await.unwrap();
+    let mut content_ids = Vec::new();
+    let mut news_ids = Vec::new();
+    for index in 0..13 {
+        let content_id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO contents (content_type,url,status,is_aggregate,title,content_metadata) VALUES ('article',$1,'completed',FALSE,$2,'{}') RETURNING id::bigint",
+        ).bind(format!("https://batch.test/{index}"))
+        .bind(format!("Content {index}"))
+        .fetch_one(&pool).await.unwrap();
+        if index < 6 || index == 12 {
+            sqlx::query(
+                "INSERT INTO content_status(user_id,content_id,status) VALUES ($1,$2,'inbox')",
+            )
+            .bind(user_id)
+            .bind(content_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        content_ids.push(content_id);
+        let news_id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO news_items(ingest_key,visibility_scope,owner_user_id,platform,status,summary_text,raw_metadata,created_at,ingested_at) VALUES ($1,'user',$2,'test','ready',$3,'{}',now(),now()) RETURNING id::bigint",
+        ).bind(format!("batch-news-{index}"))
+        .bind(if index < 6 || index == 12 { user_id } else { other_id })
+        .bind(format!("News {index}"))
+        .fetch_one(&pool).await.unwrap();
+        news_ids.push(news_id);
+    }
+    let context: AssistantScreenContext = serde_json::from_value(json!({
+        "screen_type":"knowledge_chat", "content_id":content_ids[12],
+        "visible_content_ids":content_ids[..12],
+        "visible_news_item_ids":news_ids[..12]
+    }))
+    .unwrap();
+    let mut transaction = pool.begin().await.unwrap();
+    let rendered = build_screen_context_snapshot(&mut transaction, user_id, &context)
+        .await
+        .unwrap();
+    let content_positions = [12, 0, 1, 2, 3, 4, 5].map(|index| {
+        rendered
+            .find(&format!("- [{}] ", content_ids[index]))
+            .unwrap()
+    });
+    let news_positions = [0, 1, 2, 3, 4, 5].map(|index| {
+        rendered
+            .find(&format!("- [news:{}] ", news_ids[index]))
+            .unwrap()
+    });
+    assert!(content_positions.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(news_positions.windows(2).all(|pair| pair[0] < pair[1]));
+    for index in 6..12 {
+        assert!(!rendered.contains(&format!("- [{}] ", content_ids[index])));
+        assert!(!rendered.contains(&format!("- [news:{}] ", news_ids[index])));
+    }
+    let duplicate_context: AssistantScreenContext = serde_json::from_value(json!({
+        "screen_type":"knowledge_chat", "news_item_id":news_ids[12],
+        "visible_content_ids":[content_ids[12],0,-1,content_ids[0],content_ids[0]],
+        "visible_news_item_ids":[news_ids[0],news_ids[12],0,-1,news_ids[0]]
+    }))
+    .unwrap();
+    let duplicates = build_screen_context_snapshot(&mut transaction, user_id, &duplicate_context)
+        .await
+        .unwrap();
+    assert!(
+        duplicates
+            .find(&format!("- [news:{}] ", news_ids[12]))
+            .unwrap()
+            < duplicates
+                .find(&format!("- [news:{}] ", news_ids[0]))
+                .unwrap()
+    );
+    assert_eq!(
+        duplicates
+            .matches(&format!("- [{}] ", content_ids[12]))
+            .count(),
+        1
+    );
+    assert_eq!(
+        duplicates
+            .matches(&format!("- [news:{}] ", news_ids[12]))
+            .count(),
+        1
+    );
+    assert_eq!(
+        duplicates
+            .matches(&format!("- [{}] ", content_ids[0]))
+            .count(),
+        1
+    );
+    assert_eq!(
+        duplicates
+            .matches(&format!("- [news:{}] ", news_ids[0]))
+            .count(),
+        1
+    );
+    transaction.rollback().await.unwrap();
+
+    for (primary_content, primary_news, expected) in [
+        (
+            Some(content_ids[6]),
+            None,
+            StageChatTurnOutcome::ContentNotFound,
+        ),
+        (
+            None,
+            Some(news_ids[6]),
+            StageChatTurnOutcome::NewsItemNotFound,
+        ),
+    ] {
+        let mut hidden_context = context.clone();
+        hidden_context.content_id = primary_content;
+        hidden_context.news_item_id = primary_news;
+        let mut transaction = pool.begin().await.unwrap();
+        assert_eq!(
+            stage_assistant_turn(
+                &mut transaction,
+                &StageAssistantTurnInput {
+                    user_id,
+                    session_id: None,
+                    user_prompt: "Explain",
+                    screen_context: &hidden_context,
+                }
+            )
+            .await
+            .unwrap(),
+            expected
+        );
+        transaction.rollback().await.unwrap();
+    }
+    if std::env::var_os("NEWSLY_CHAT_BENCHMARK").is_some() {
+        // Time the actual staging path, including primary content authorization,
+        // session creation/locking, snapshot rendering and message insertion.
+        for sample in 0..6 {
+            let started = std::time::Instant::now();
+            for _ in 0..50 {
+                let mut transaction = pool.begin().await.unwrap();
+                let outcome = stage_assistant_turn(
+                    &mut transaction,
+                    &StageAssistantTurnInput {
+                        user_id,
+                        session_id: None,
+                        user_prompt: "Explain",
+                        screen_context: &context,
+                    },
+                )
+                .await
+                .unwrap();
+                let StageChatTurnOutcome::Staged(staged) = outcome else {
+                    panic!("expected staged")
+                };
+                assert_eq!(
+                    staged.processing_context["session"]["context_snapshot"],
+                    rendered
+                );
+                transaction.rollback().await.unwrap();
+            }
+            println!(
+                "CHAT_STAGE_BENCH sample={sample} iterations=50 elapsed_us={} unique_content=13 unique_news=12 visible_content=7 visible_news=6 hidden_each=6 primary_content_visible=true",
+                started.elapsed().as_micros()
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn screen_context_news_visibility_uses_transaction_and_canonical_aggregator_rules(
+    pool: PgPool,
+) {
+    let user_id = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO users (apple_id,email,is_admin,is_active) VALUES ('news-screen','news-screen@example.com',FALSE,TRUE) RETURNING id::bigint",
+    ).fetch_one(&pool).await.unwrap();
+    let mut transaction = pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO user_scraper_configs(user_id,scraper_type,config,is_active) VALUES ($1,'aggregator',$2,TRUE),($1,'aggregator',$3,FALSE)")
+        .bind(user_id)
+        .bind(json!({"key":"active","topics":["science"]}))
+        .bind(json!({"key":"inactive"}))
+        .execute(&mut *transaction).await.unwrap();
+    let mut news_ids = Vec::new();
+    for (index, platform, metadata) in [
+        (
+            0,
+            "active",
+            json!({"summary":{"title":"Visible"},"aggregator":{"topic":"other","topics":["other","science"]}}),
+        ),
+        (
+            1,
+            "active",
+            json!({"summary":{"title":"Wrong Topic"},"aggregator":{"topic":"other"}}),
+        ),
+        (2, "inactive", json!({"summary":{"title":"Inactive"}})),
+    ] {
+        news_ids.push(sqlx::query_scalar::<_,i64>(
+            "INSERT INTO news_items(ingest_key,visibility_scope,platform,status,source_label,article_url,canonical_story_url,discussion_url,summary_text,summary_key_points,raw_metadata,created_at,ingested_at) VALUES ($1,'global',$2,'ready','Source','https://example.test/article','https://example.test/story','https://example.test/discussion','Summary',$3,$4,now(),now()) RETURNING id::bigint",
+        ).bind(format!("news-screen-{index}"))
+        .bind(platform).bind(json!(["One","Two","Three","Four","Five","Six"]))
+        .bind(metadata).fetch_one(&mut *transaction).await.unwrap());
+    }
+    let context: AssistantScreenContext = serde_json::from_value(json!({
+        "screen_type":"news", "news_item_id":news_ids[0],
+        "visible_content_ids":[i64::MAX],
+        "visible_news_item_ids":[news_ids[1],news_ids[0],news_ids[2],news_ids[0],i64::MAX]
+    }))
+    .unwrap();
+    let expected = format!(
+        "Screen Type: news\nVisible News Items:\n- [news:{}] Visible (Source)\n  Article URL: https://example.test/article\n  Story URL: https://example.test/story\n  Discussion URL: https://example.test/discussion\n  Summary: Summary\n  Key Points: One; Two; Three; Four; Five",
+        news_ids[0]
+    );
+    assert_eq!(
+        build_screen_context_snapshot(&mut transaction, user_id, &context)
+            .await
+            .unwrap(),
+        expected
+    );
+    // A change in this transaction must revoke access in the next statement.
+    sqlx::query("UPDATE user_scraper_configs SET is_active=FALSE WHERE user_id=$1")
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    assert_eq!(
+        build_screen_context_snapshot(&mut transaction, user_id, &context)
+            .await
+            .unwrap(),
+        "Screen Type: news"
+    );
+}

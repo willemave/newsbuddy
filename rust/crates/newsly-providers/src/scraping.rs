@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::provider_env::{ProviderEnvError, clean_env, secret_env, u64_from_env};
-use crate::public_http::{MAX_SOURCE_RESPONSE_BYTES, PublicHttpError, fetch_public};
+use crate::public_http::{
+    MAX_SOURCE_RESPONSE_BYTES, PublicDocument, PublicHttpError, fetch_public,
+};
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use newsly_domain::AggregatorKey;
@@ -23,21 +25,13 @@ mod brutalist;
 mod feed;
 mod papers;
 
-pub use feed::normalize_feed_document;
+pub use feed::{FeedHead, normalize_feed_head};
 
 const MAX_HN_CONCURRENCY: usize = 8;
 const DEFAULT_USER_AGENT: &str = "newsly-scraper/2.0 (+https://newsly.app)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FeedEntrySelection {
-    StopAtKnown,
-    SkipKnown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedScrapeTarget {
-    pub known_urls: BTreeSet<String>,
-    pub entry_selection: FeedEntrySelection,
     pub config_id: i64,
     pub user_id: i64,
     pub scraper_type: String,
@@ -190,19 +184,6 @@ impl ScrapeGateway {
         }
     }
 
-    /// Fetches and normalizes one configured RSS, Atom, Substack, or podcast feed.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the source cannot be fetched, parsed, or normalized.
-    pub async fn fetch_feed(
-        &self,
-        target: &FeedScrapeTarget,
-    ) -> Result<ScrapeProviderOutcome, ScrapeGatewayError> {
-        let bytes = self.fetch_public_bytes(&target.feed_url, None).await?;
-        normalize_feed_document(target, bytes.as_slice())
-    }
-
     /// Fetches all configured Reddit targets with one shared application access token.
     ///
     /// # Errors
@@ -339,7 +320,7 @@ impl ScrapeGateway {
             .map_err(|error| ScrapeGatewayError::Feed(error.to_string()))?;
         let feed_title = feed
             .title
-            .and_then(|value| clean(Some(value.content)))
+            .and_then(|value| clean(&value.content))
             .unwrap_or_else(|| key.display_name().to_owned());
         let anchor_selector = selector("a[href]")?;
         let mut items = Vec::new();
@@ -366,7 +347,7 @@ impl ScrapeGateway {
             let headline = entry
                 .title
                 .as_ref()
-                .and_then(|value| clean(Some(value.content.clone())))
+                .and_then(|value| clean(&value.content))
                 .or(anchor_title)
                 .unwrap_or_else(|| article_url.clone());
             let source_name = anchors
@@ -378,14 +359,12 @@ impl ScrapeGateway {
                 .unwrap_or_else(|| domain.clone().unwrap_or_default());
             let related = cluster_related_links(&anchors, &article_url, key, max_related);
             let published_at = entry.published.or(entry.updated);
-            let cluster_token = clean(Some(entry.id.clone())).or_else(|| {
+            let cluster_token = clean(&entry.id).or_else(|| {
                 Url::parse(&permalink)
                     .ok()
                     .and_then(|url| url.path_segments()?.next_back().map(ToOwned::to_owned))
             });
-            let summary_text = clean(Some(
-                fragment.root_element().text().collect::<Vec<_>>().join(" "),
-            ));
+            let summary_text = clean(&fragment.root_element().text().collect::<Vec<_>>().join(" "));
             let metadata = json!({
                 "platform": key.as_str(),
                 "source": domain,
@@ -449,7 +428,7 @@ impl ScrapeGateway {
             let header = block.select(&header_selector).next();
             let source_name = header
                 .and_then(|header| header.select(&title_selector).next())
-                .and_then(|title| clean(Some(title.text().collect::<Vec<_>>().join(" "))));
+                .and_then(|title| clean(&title.text().collect::<Vec<_>>().join(" ")));
             let source_url = header
                 .and_then(|header| header.select(&source_link_selector).next())
                 .and_then(|link| link.value().attr("href"))
@@ -469,7 +448,7 @@ impl ScrapeGateway {
                 if domain_of(&article_url) == domain_of(url) || !seen.insert(article_url.clone()) {
                     continue;
                 }
-                let Some(title) = clean(Some(anchor.text().collect::<Vec<_>>().join(" "))) else {
+                let Some(title) = clean(&anchor.text().collect::<Vec<_>>().join(" ")) else {
                     continue;
                 };
                 let domain = domain_of(&article_url);
@@ -534,7 +513,7 @@ impl ScrapeGateway {
             .error_for_status()?
             .json::<RedditTokenResponse>()
             .await?;
-        clean(Some(response.access_token)).ok_or(ScrapeGatewayError::RedditTokenMissing)
+        clean(&response.access_token).ok_or(ScrapeGatewayError::RedditTokenMissing)
     }
 
     async fn fetch_subreddit(
@@ -567,8 +546,9 @@ impl ScrapeGateway {
             }
             let discussion_url = format!("https://www.reddit.com{}", post.permalink);
             let is_self = post.is_self;
+            let canonical_discussion = normalize_http_url(&discussion_url);
             let url = if is_self {
-                normalize_http_url(&discussion_url)
+                canonical_discussion.clone()
             } else {
                 post.url
                     .as_deref()
@@ -578,11 +558,15 @@ impl ScrapeGateway {
             let Some(url) = url else {
                 continue;
             };
-            let subreddit =
-                clean(Some(post.subreddit.clone())).unwrap_or_else(|| target.subreddit.clone());
-            let author = clean(post.author.clone());
-            let selftext = clean(post.selftext.clone());
-            let summary_text = selftext.clone().or_else(|| Some(post.title.clone()));
+            let subreddit = clean(&post.subreddit).unwrap_or_else(|| target.subreddit.clone());
+            let author = post.author.as_deref().and_then(clean);
+            let selftext = post.selftext.as_deref().and_then(clean);
+            let summary = is_self.then(|| selftext.as_deref().unwrap_or(&post.title));
+            let summary_key_points = summary
+                .into_iter()
+                .map(|text| text.chars().take(220).collect())
+                .collect();
+            let summary_text = summary.map(|text| text.chars().take(500).collect());
             let raw_metadata = reddit_raw_metadata(
                 &post,
                 &url,
@@ -593,7 +577,7 @@ impl ScrapeGateway {
             );
             items.push(ScrapedItem::News(Box::new(ScrapedNewsItem {
                 url: url.clone(),
-                title: Some(post.title.clone()),
+                title: Some(post.title),
                 visibility_scope: "user".to_owned(),
                 owner_user_id: Some(target.user_id),
                 platform: "reddit".to_owned(),
@@ -601,25 +585,13 @@ impl ScrapeGateway {
                 source_label: Some(subreddit),
                 source_external_id: Some(post.id),
                 user_scraper_config_id: Some(target.config_id),
-                canonical_item_url: normalize_http_url(&discussion_url),
+                canonical_item_url: canonical_discussion.clone(),
                 canonical_story_url: Some(url.clone()),
-                article_url: Some(url.clone()),
                 article_domain: domain_of(&url),
-                discussion_url: normalize_http_url(&discussion_url),
-                summary_key_points: if is_self {
-                    summary_text
-                        .as_deref()
-                        .map(|value| value.chars().take(220).collect())
-                        .into_iter()
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                summary_text: if is_self {
-                    summary_text.map(|value| value.chars().take(500).collect())
-                } else {
-                    None
-                },
+                article_url: Some(url),
+                discussion_url: canonical_discussion,
+                summary_key_points,
+                summary_text,
                 raw_metadata,
                 status: if is_self { "ready" } else { "new" }.to_owned(),
                 published_at: post.created_utc.and_then(timestamp_from_seconds),
@@ -633,9 +605,19 @@ impl ScrapeGateway {
         source_url: &str,
         max_response_bytes: Option<usize>,
     ) -> Result<Vec<u8>, ScrapeGatewayError> {
+        self.fetch_public_document(source_url, max_response_bytes)
+            .await
+            .map(|document| document.body)
+    }
+
+    async fn fetch_public_document(
+        &self,
+        source_url: &str,
+        max_response_bytes: Option<usize>,
+    ) -> Result<PublicDocument, ScrapeGatewayError> {
         fetch_public(source_url, self.http_timeout, max_response_bytes, DEFAULT_USER_AGENT,
             "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.1")
-            .await.map(|document| document.body).map_err(|error| match error {
+            .await.map_err(|error| match error {
                 PublicHttpError::Status {status, retry_after} => ScrapeGatewayError::HttpStatus {status, retry_after},
                 PublicHttpError::Http(error) => ScrapeGatewayError::Http(error),
                 PublicHttpError::Url(error) => ScrapeGatewayError::PublicUrl(error),
@@ -652,7 +634,7 @@ fn cluster_anchors(fragment: &Html, selector: &Selector) -> Vec<(String, Option<
         .filter_map(|anchor| {
             let href = anchor.value().attr("href")?.trim();
             normalize_http_url(href).map(|url| {
-                let text = clean(Some(anchor.text().collect::<Vec<_>>().join(" ")));
+                let text = clean(&anchor.text().collect::<Vec<_>>().join(" "));
                 (url, text)
             })
         })
@@ -852,10 +834,9 @@ fn is_external_reddit_url(value: &str) -> bool {
     )
 }
 
-fn clean(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|value| !value.is_empty())
+fn clean(value: &str) -> Option<String> {
+    let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!normalized.is_empty()).then_some(normalized)
 }
 
 fn timestamp_from_seconds(value: f64) -> Option<DateTime<Utc>> {

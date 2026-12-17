@@ -27,6 +27,17 @@ pub(crate) struct TypeRef {
 }
 
 impl TypeRef {
+    fn reviewed_json(path: &str, policy: &Policy, nullable: bool) -> anyhow::Result<Self> {
+        ensure!(
+            policy.settings.untyped_fields.contains(path),
+            "{path}: untyped JSON requires an explicit allowlist entry"
+        );
+        Ok(Self {
+            kind: TypeKind::Untyped,
+            nullable,
+        })
+    }
+
     fn with_nullable(mut self, nullable: bool) -> Self {
         self.nullable |= nullable;
         self
@@ -440,10 +451,7 @@ impl Document {
             Some("object") => self.map_type(object, path, policy, nullable),
             Some("null") => bail!("{path}: bare null is only valid inside an optional union"),
             Some(other) => bail!("{path}: unsupported OpenAPI type {other}"),
-            None if object.is_empty() => Ok(TypeRef {
-                kind: TypeKind::Untyped,
-                nullable,
-            }),
+            None if object.is_empty() => TypeRef::reviewed_json(path, policy, nullable),
             None => bail!("{path}: schema has no supported type, ref, or optional union"),
         }
     }
@@ -541,19 +549,10 @@ impl Document {
             "{path}: closed inline object schemas are unsupported"
         );
         let value_type = if value_schema.as_bool() == Some(true) {
-            TypeRef {
-                kind: TypeKind::Untyped,
-                nullable: false,
-            }
+            TypeRef::reviewed_json(path, policy, false)?
         } else {
             self.parse_type(value_schema, path, policy)?
         };
-        if matches!(value_type.kind, TypeKind::Untyped) {
-            ensure!(
-                policy.settings.untyped_fields.contains(path),
-                "{path}: untyped JSON requires an explicit allowlist entry"
-            );
-        }
         Ok(TypeRef {
             kind: TypeKind::Map(Box::new(value_type)),
             nullable,
@@ -632,13 +631,10 @@ fn ensure_language_variant_names(name: &str, variants: &[UnionVariant]) -> anyho
 }
 
 fn swift_identifier(value: &str) -> String {
-    let words = value
-        .replace('-', "_")
-        .split('_')
+    let mut words = value
+        .split(['-', '_'])
         .filter(|part| !part.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>();
-    let mut words = words.into_iter();
+        .map(str::to_ascii_lowercase);
     let Some(first) = words.next() else {
         return String::new();
     };

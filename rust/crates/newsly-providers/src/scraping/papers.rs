@@ -78,13 +78,13 @@ pub(super) fn normalize_arxiv_listing(
         else {
             continue;
         };
-        let Some(title) = entry.title.and_then(|value| clean(Some(value.content))) else {
+        let Some(title) = entry.title.and_then(|value| clean(&value.content)) else {
             continue;
         };
         let authors = entry
             .authors
             .into_iter()
-            .filter_map(|person| clean(Some(person.name)))
+            .filter_map(|person| clean(&person.name))
             .collect::<Vec<_>>()
             .join(", ");
         let categories = entry
@@ -98,7 +98,7 @@ pub(super) fn normalize_arxiv_listing(
             arxiv_id,
             title,
             abstract_text: arxiv_abstract(description),
-            authors: clean(Some(authors)),
+            authors: clean(&authors),
             topic: Some(category),
             discussion_url: None,
             published_at,
@@ -134,7 +134,12 @@ pub(super) fn normalize_hf_daily_papers(
             ));
             continue;
         };
-        let Some(title) = clean(paper.title).or_else(|| clean(entry.title)) else {
+        let Some(title) = paper
+            .title
+            .as_deref()
+            .and_then(clean)
+            .or_else(|| entry.title.as_deref().and_then(clean))
+        else {
             errors.push(format!("hfpapers {arxiv_id} has no title"));
             continue;
         };
@@ -142,28 +147,32 @@ pub(super) fn normalize_hf_daily_papers(
             .authors
             .into_iter()
             .filter(|author| !author.hidden)
-            .filter_map(|author| clean(author.name))
+            .filter_map(|author| author.name.as_deref().and_then(clean))
             .collect::<Vec<_>>()
             .join(", ");
         let comment_count = entry.num_comments.unwrap_or(0);
         let organization = entry
             .organization
             .or(paper.organization)
-            .and_then(|organization| clean(organization.fullname));
+            .and_then(|organization| organization.fullname.as_deref().and_then(clean));
         items.push(paper_item(PaperInput {
             key: AggregatorKey::HfPapers,
             discussion_url: Some(format!("https://huggingface.co/papers/{arxiv_id}")),
             arxiv_id,
             title,
-            abstract_text: clean(paper.summary).or_else(|| clean(entry.summary)),
-            authors: clean(Some(authors)),
+            abstract_text: paper
+                .summary
+                .as_deref()
+                .and_then(clean)
+                .or_else(|| entry.summary.as_deref().and_then(clean)),
+            authors: clean(&authors),
             topic: None,
             published_at: entry.published_at.or(paper.published_at),
             details: json!({
                 "upvotes": paper.upvotes.unwrap_or(0),
                 "comments_count": comment_count,
                 "organization": organization,
-                "thumbnail_url": clean(entry.thumbnail),
+                "thumbnail_url": entry.thumbnail.as_deref().and_then(clean),
             }),
             comment_count: Some(comment_count),
         }));
@@ -251,7 +260,7 @@ fn arxiv_abstract(description: &str) -> Option<String> {
     let text = description
         .split_once("Abstract:")
         .map_or(description, |(_, abstract_text)| abstract_text);
-    clean(Some(text.to_owned()))
+    clean(text)
 }
 
 /// Extracts the identifier from `https://arxiv.org/abs/<id>[vN]`.

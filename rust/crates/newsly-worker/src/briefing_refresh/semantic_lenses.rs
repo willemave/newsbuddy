@@ -583,11 +583,9 @@ fn compatible_centroid<'a>(
     size: usize,
 ) -> Option<&'a Vec<f64>> {
     lens.centroid.as_ref().filter(|vector| {
-        !vector.is_empty()
-            && vector.len() == size
+        vector.len() == size
             && lens.centroid_model.as_deref() == Some(model)
-            && vector.iter().all(|v| v.is_finite())
-            && vector.iter().any(|v| *v != 0.0)
+            && newsly_domain::news_embedding_norm(vector).is_some()
     })
 }
 

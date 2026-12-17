@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, NaiveDateTime, Utc};
+use newsly_domain::sha256_hex;
 use newsly_domain::{
     AggregatorKey, NewsRelationDocument, RelationExactKey, aggregate_relation_representative,
     can_bridge_relation_clusters,
 };
 use newsly_queue::{EnqueueRequest, QueueKernel, TaskType};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
 
 use crate::content::{
@@ -18,13 +18,11 @@ use crate::content::{
 
 use super::input::{
     article_title, choose_article_url, exact_relation_key, existing_summary, metadata_tweet_body,
-    normalize_key_points, prefilter_relation_candidates, relation_search_query,
-    relevant_links_json, summary_json, summary_title,
+    normalize_key_points, relation_search_query, relevant_links_json, summary_json, summary_title,
 };
 use super::model::{
     BodyPointer, BodySource, EnrichmentFinalizationPlan, EnrichmentMutation, EnrichmentPreparation,
     NewsApplyOutcome, NewsSnapshot, ProcessFinalizationPlan, ProcessMutation, ProcessPreparation,
-    RelationCandidate,
 };
 
 const RELATED_LOOKBACK_DAYS: i64 = 14;
@@ -200,7 +198,7 @@ pub(super) async fn load_relation_candidates(
     transaction: &mut Transaction<'_, Postgres>,
     snapshot: &NewsSnapshot,
     item_document: &NewsRelationDocument,
-) -> Result<Vec<RelationCandidate>, NewsRepositoryError> {
+) -> Result<Vec<NewsRelationDocument>, NewsRepositoryError> {
     let floor = (Utc::now() - Duration::days(RELATED_LOOKBACK_DAYS)).naive_utc();
     let exact_key = item_document.exact_relation_key.as_ref();
     let title_query = relation_search_query(item_document.primary_title.as_deref());
@@ -278,8 +276,7 @@ pub(super) async fn load_relation_candidates(
         .into_iter()
         .map(|row| {
             let snapshot = snapshot_from_row(&row, BodySource::None);
-            let document = relation_document_from_snapshot(&snapshot);
-            RelationCandidate { document }
+            relation_document_from_snapshot(&snapshot)
         })
         .collect())
 }
@@ -391,55 +388,30 @@ pub(super) async fn apply_processing(
     {
         return Ok(NewsApplyOutcome::CandidateChanged);
     }
-    let candidates = prefilter_relation_candidates(
-        &mutation.item_document,
-        load_relation_candidates(transaction, &plan.snapshot, &mutation.item_document).await?,
-    );
-    let documents = candidates
-        .iter()
-        .map(|candidate| candidate.document.clone())
-        .collect::<Vec<_>>();
-    let exact = mutation
-        .item_document
-        .exact_relation_key
-        .as_ref()
-        .is_some_and(|key| {
-            documents
-                .iter()
-                .any(|document| document.exact_relation_key.as_ref() == Some(key))
-        });
-    let texts = if candidates.is_empty() || exact {
-        Vec::new()
-    } else {
-        newsly_domain::prepare_relation_embedding_texts(&mutation.item_document, &documents)
-    };
-    let authorized_sources = std::iter::once(plan.snapshot.id)
-        .chain(documents.iter().map(|document| document.id))
-        .collect::<Vec<_>>();
+    let candidates =
+        load_relation_candidates(transaction, &plan.snapshot, &mutation.item_document).await?;
+    let comparison = newsly_domain::RelationComparison::new(&mutation.item_document, &candidates);
+    let inputs = comparison.embedding_inputs();
     let vectors = super::relation_preparation::load_vectors(
         transaction,
-        &texts,
-        &authorized_sources,
+        &inputs.texts,
+        &inputs.source_ids,
         &mutation.relation_model,
     )
     .await?;
     let Some(vectors) = vectors.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(NewsApplyOutcome::CandidateChanged);
     };
-    let store = match super::relation_preparation::vector_store(&texts, vectors) {
+    let store = match super::relation_preparation::vector_store(&inputs.texts, vectors) {
         Ok(store) => store,
         Err(error) => {
             tracing::warn!(news_item_id=plan.snapshot.id, error=%error, "invalid cached relation input");
             return Ok(NewsApplyOutcome::CandidateChanged);
         }
     };
-    let relation = newsly_domain::related_representatives(
-        &mutation.item_document,
-        &documents,
-        mutation.relation_thresholds,
-        &store,
-    )
-    .map_err(|error| NewsRepositoryError::Relation(error.to_string()))?;
+    let relation = comparison
+        .score(mutation.relation_thresholds, &store)
+        .map_err(|error| NewsRepositoryError::Relation(error.to_string()))?;
     if relation.accepted_ids.is_empty() && !mutation.links_prepared {
         return Ok(NewsApplyOutcome::CandidateChanged);
     }
@@ -454,17 +426,12 @@ pub(super) async fn apply_processing(
     persist_summary(transaction, plan, mutation, &row.raw_metadata).await?;
     let representative_id = reconcile_relation(
         transaction,
-        plan,
-        mutation,
+        &row,
+        &mutation.item_document,
         &candidates,
         &relation.accepted_ids,
     )
     .await?;
-    if let Some(previous_root) = row.representative_news_item_id
-        && previous_root != representative_id
-    {
-        recompute_cluster(transaction, previous_root).await?;
-    }
     if representative_id == plan.snapshot.id {
         if let Some(links) = &mutation.relevant_links
             && !links.is_empty()
@@ -485,14 +452,7 @@ pub(super) async fn apply_processing(
             .execute(&mut **transaction)
             .await?;
         }
-        let mut prepare = EnqueueRequest::new(TaskType::PrepareNewsLens);
-        prepare.priority = -10;
-        prepare.payload = Some(Map::from_iter([(
-            "news_item_id".to_owned(),
-            json!(representative_id),
-        )]));
-        prepare.dedupe = Some(true);
-        prepare.dedupe_key = Some(format!("news-lens:{representative_id}"));
+        let prepare = EnqueueRequest::prepare_news_lens(representative_id);
         queue
             .enqueue_many_in_transaction(transaction, vec![prepare])
             .await?;
@@ -800,14 +760,7 @@ fn relation_document_from_snapshot(snapshot: &NewsSnapshot) -> NewsRelationDocum
 }
 
 fn stable_sha256(value: &Value) -> String {
-    let bytes = serde_json::to_vec(value).expect("JSON value serializes");
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut output, byte| {
-            use std::fmt::Write as _;
-            write!(output, "{byte:02x}").expect("writing to String cannot fail");
-            output
-        })
+    sha256_hex(&serde_json::to_vec(value).expect("JSON value serializes"))
 }
 
 fn exact_url_variant(key: Option<&RelationExactKey>, index: usize) -> String {
@@ -923,18 +876,18 @@ async fn persist_summary(
 
 async fn reconcile_relation(
     transaction: &mut Transaction<'static, Postgres>,
-    plan: &ProcessFinalizationPlan,
-    mutation: &ProcessMutation,
-    candidates: &[RelationCandidate],
+    row: &NewsRow,
+    item: &NewsRelationDocument,
+    candidates: &[NewsRelationDocument],
     accepted_ids: &[i64],
 ) -> Result<i64, NewsRepositoryError> {
     let by_id = candidates
         .iter()
-        .map(|candidate| (candidate.document.id, &candidate.document))
+        .map(|candidate| (candidate.id, candidate))
         .collect::<HashMap<_, _>>();
-    let representative_id = accepted_ids.first().copied().unwrap_or(plan.snapshot.id);
-    let representative_document = if representative_id == plan.snapshot.id {
-        &mutation.item_document
+    let representative_id = accepted_ids.first().copied().unwrap_or(row.id);
+    let representative_document = if representative_id == row.id {
+        item
     } else {
         by_id.get(&representative_id).copied().ok_or(
             NewsRepositoryError::MissingAcceptedCandidate(representative_id),
@@ -950,37 +903,34 @@ async fn reconcile_relation(
             merged_representatives.push(candidate_id);
         }
     }
-    for merged_id in &merged_representatives {
+    if representative_id != row.id {
+        merged_representatives.push(row.id);
+    }
+    if !merged_representatives.is_empty() {
         sqlx::query(
             r#"
             UPDATE news_items
             SET representative_news_item_id = $2,
                 updated_at = timezone('UTC', clock_timestamp())
-            WHERE id = $1::bigint OR representative_news_item_id = $1::bigint
+            WHERE id = ANY($1::bigint[]) OR representative_news_item_id = ANY($1::bigint[])
             "#,
         )
-        .bind(*merged_id)
+        .bind(&merged_representatives)
         .bind(representative_id)
         .execute(&mut **transaction)
         .await?;
     }
-    sqlx::query(
-        r#"
-        UPDATE news_items
-        SET representative_news_item_id = CASE WHEN id = $2::bigint THEN NULL ELSE $2 END,
-            updated_at = timezone('UTC', clock_timestamp())
-        WHERE id = $1::bigint OR ($1 <> $2 AND representative_news_item_id = $1::bigint)
-        "#,
-    )
-    .bind(plan.snapshot.id)
-    .bind(representative_id)
-    .execute(&mut **transaction)
-    .await?;
     recompute_cluster(transaction, representative_id).await?;
+    // A bridged former root is now a member. Rebuilding it would promote it again.
+    if let Some(previous_root) = row.representative_news_item_id
+        && previous_root != representative_id
+        && !merged_representatives.contains(&previous_root)
+    {
+        recompute_cluster(transaction, previous_root).await?;
+    }
     Ok(representative_id)
 }
 
-#[allow(clippy::too_many_lines)]
 async fn recompute_cluster(
     transaction: &mut Transaction<'static, Postgres>,
     representative_id: i64,
@@ -1017,14 +967,9 @@ async fn recompute_cluster(
     let aggregate = aggregate_relation_representative(representative_document, &documents);
     let evidence = rows
         .iter()
-        .max_by_key(|row| {
-            let document = documents
-                .iter()
-                .find(|document| document.id == row.id)
-                .expect("document follows row");
-            (document_evidence_len(document), row.ingested_at, row.id)
-        })
-        .expect("cluster has representative");
+        .find(|row| row.id == aggregate.evidence_id)
+        .expect("evidence document follows row");
+    let aggregate = aggregate.document;
     let cluster = cluster_payload(&rows, aggregate.primary_title.as_deref());
     let mut metadata = representative
         .raw_metadata
@@ -1042,7 +987,8 @@ async fn recompute_cluster(
                 WHEN json_array_length($3::json) > 0 THEN $3::json
                 ELSE summary_key_points
             END,
-            article_url = COALESCE($4, article_url),
+            article_url = COALESCE($4, $5, article_url),
+            -- A member's article link need not replace the root's known exact key.
             canonical_story_url = COALESCE($5, canonical_story_url),
             article_domain = COALESCE($6, article_domain),
             raw_metadata = $7,
@@ -1062,77 +1008,25 @@ async fn recompute_cluster(
     .bind(size)
     .execute(&mut **transaction)
     .await?;
-    sqlx::query(
-        r#"
-        UPDATE news_items
-        SET
-            representative_news_item_id = CASE WHEN id = $1::bigint THEN NULL ELSE $1 END,
-            cluster_size = $2,
-            updated_at = timezone('UTC', clock_timestamp())
-        WHERE id = ANY($3)
-        "#,
-    )
-    .bind(representative_id)
-    .bind(size)
-    .bind(rows.iter().map(|row| row.id).collect::<Vec<_>>())
-    .execute(&mut **transaction)
-    .await?;
+    if rows.len() > 1 {
+        sqlx::query(
+            r#"
+            UPDATE news_items
+            SET cluster_size = $2, updated_at = timezone('UTC', clock_timestamp())
+            WHERE id = ANY($1::bigint[])
+            "#,
+        )
+        .bind(
+            rows.iter()
+                .map(|row| row.id)
+                .filter(|id| *id != representative_id)
+                .collect::<Vec<_>>(),
+        )
+        .bind(size)
+        .execute(&mut **transaction)
+        .await?;
+    }
     Ok(())
-}
-
-fn document_evidence_len(document: &NewsRelationDocument) -> usize {
-    let title = document
-        .primary_title
-        .as_deref()
-        .and_then(super::input::clean_string)
-        .map(|title| format!("Title: {title}"));
-    let provenance = [
-        ("Domain", document.article_domain.as_deref()),
-        ("Source surface", document.source_label.as_deref()),
-        ("Platform", document.platform.as_deref()),
-    ]
-    .into_iter()
-    .filter_map(|(label, value)| {
-        value
-            .and_then(super::input::clean_string)
-            .map(|value| format!("{label}: {value}"))
-    })
-    .collect::<Vec<_>>()
-    .join("\n");
-    let key_points = document
-        .summary_key_points
-        .iter()
-        .take(5)
-        .filter_map(|point| super::input::clean_string(point))
-        .collect::<Vec<_>>();
-    let mut content = Vec::new();
-    if !key_points.is_empty() {
-        content.push(format!(
-            "Key points:\n{}",
-            key_points
-                .iter()
-                .map(|point| format!("- {point}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    if let Some(summary) = document
-        .summary_text
-        .as_deref()
-        .and_then(super::input::clean_string)
-    {
-        content.push(format!("Summary: {summary}"));
-    }
-    [
-        title,
-        (!provenance.is_empty()).then_some(provenance),
-        (!content.is_empty()).then(|| content.join("\n")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join("\n")
-    .len()
 }
 
 fn cluster_payload(rows: &[NewsRow], preferred_title: Option<&str>) -> Value {

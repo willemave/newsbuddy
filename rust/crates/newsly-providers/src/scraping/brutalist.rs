@@ -74,7 +74,7 @@ fn append_topic_items(
     let topic_base = Url::parse(topic_url).ok();
     let document = Html::parse_document(html);
     for heading in document.select(heading_selector) {
-        let source_name = clean(Some(heading.text().collect::<Vec<_>>().join(" ")))
+        let source_name = clean(&heading.text().collect::<Vec<_>>().join(" "))
             .map(|value| value.replace("[rss]", "").trim().to_owned());
         let Some(list) = next_element_matching(heading, "ul") else {
             continue;
@@ -103,7 +103,7 @@ fn append_topic_items(
                 }
                 continue;
             }
-            let Some(title) = clean(Some(anchor.text().collect::<Vec<_>>().join(" "))) else {
+            let Some(title) = clean(&anchor.text().collect::<Vec<_>>().join(" ")) else {
                 continue;
             };
             let domain = domain_of(&article_url);

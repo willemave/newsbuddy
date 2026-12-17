@@ -4,12 +4,11 @@ use chrono::{Duration, Utc};
 use newsly_db::content_metadata::is_deck_source_only;
 use newsly_queue::{EnqueueRequest, QueueError, QueueKernel, TaskType};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use thiserror::Error;
 
 use super::input::runtime_metadata_view;
-use super::model::{AppliedSummarization, PendingChatRequest};
+use super::model::AppliedSummarization;
 
 pub(super) async fn enqueue_summary_followups(
     transaction: &mut Transaction<'static, Postgres>,
@@ -70,37 +69,13 @@ async fn enqueue_pending_chats(
         if !active_user_exists(transaction, pending.user_id).await? {
             continue;
         }
-        requests.push(dig_deeper_request(applied.content_id, pending));
+        requests.push(EnqueueRequest::dig_deeper(
+            applied.content_id,
+            pending.user_id,
+            pending.initial_message.as_deref(),
+        ));
     }
     Ok(())
-}
-
-fn dig_deeper_request(content_id: i64, pending: &PendingChatRequest) -> EnqueueRequest {
-    let mut payload = Map::from_iter([("user_id".to_owned(), Value::from(pending.user_id))]);
-    if let Some(initial_message) = &pending.initial_message {
-        payload.insert(
-            "initial_message".to_owned(),
-            Value::String(initial_message.clone()),
-        );
-    }
-    let digest = Sha256::digest(
-        pending
-            .initial_message
-            .as_deref()
-            .unwrap_or_default()
-            .as_bytes(),
-    );
-    let mut request = EnqueueRequest::new(TaskType::DigDeeper);
-    request.content_id = Some(content_id);
-    request.payload = Some(payload);
-    request.owner_user_id = Some(pending.user_id);
-    request.dedupe = Some(true);
-    request.dedupe_key = Some(format!(
-        "dig_deeper|user:{}|content:{content_id}|message:{}",
-        pending.user_id,
-        &hex_encode(&digest)[..16]
-    ));
-    request
 }
 
 async fn image_is_eligible(
@@ -262,16 +237,6 @@ async fn active_user_exists(
     .bind(user_id)
     .fetch_one(&mut **transaction)
     .await
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    encoded
 }
 
 #[derive(Debug, Error)]

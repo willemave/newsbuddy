@@ -537,7 +537,17 @@ fn swift_non_optional_type(
             );
             enum_policy.swift_name()
         }
-        TypeKind::Model(name) | TypeKind::Union(name) => policy.swift_type_name(name),
+        TypeKind::Union(name) => {
+            let union = policy
+                .union_policy(name)
+                .with_context(|| format!("referenced union {name} is not registered"))?;
+            ensure!(
+                union.includes(target),
+                "referenced union {name} is not emitted for {target:?}"
+            );
+            union.swift_name()
+        }
+        TypeKind::Model(name) => policy.swift_type_name(name),
         TypeKind::List(item) => {
             ensure!(
                 !contains_datetime(item),
@@ -599,8 +609,12 @@ fn default_expr(
         TypeKind::Integer | TypeKind::Float => Some("0".to_owned()),
         TypeKind::Boolean => Some("false".to_owned()),
         TypeKind::List(_) => Some("[]".to_owned()),
-        TypeKind::Map(_) | TypeKind::Untyped => Some("[:]".to_owned()),
-        TypeKind::DateTime | TypeKind::Enum(_) | TypeKind::Model(_) | TypeKind::Union(_) => None,
+        TypeKind::Map(_) => Some("[:]".to_owned()),
+        TypeKind::Untyped
+        | TypeKind::DateTime
+        | TypeKind::Enum(_)
+        | TypeKind::Model(_)
+        | TypeKind::Union(_) => None,
     })
 }
 

@@ -128,18 +128,19 @@ impl ChatPartitionHandler {
             .await;
             return HandlerExecution::from_result(TaskResult::ok());
         }
-        let cancellation = CancellationToken::new();
-        let external_snapshot = snapshot.clone();
-        let mut execution = Box::pin(self.run_external(
-            &external_snapshot,
-            cancellation.child_token(),
-            lease.claim().clone(),
-        ));
-        let result = tokio::select! {
-            result = &mut execution => result,
-            () = lease.wait_for_ownership_loss() => {
-                cancellation.cancel();
-                execution.await
+        let result = {
+            let cancellation = CancellationToken::new();
+            let mut execution = Box::pin(self.run_external(
+                &snapshot,
+                cancellation.child_token(),
+                lease.claim().clone(),
+            ));
+            tokio::select! {
+                result = &mut execution => result,
+                () = lease.wait_for_ownership_loss() => {
+                    cancellation.cancel();
+                    execution.await
+                }
             }
         };
         let completed = match result {
@@ -240,13 +241,13 @@ impl ChatPartitionHandler {
             .await
         {
             Ok(run) => Ok(CompletedChatWork {
-                output_text: run.outcome.output_text.clone(),
+                output_text: run.outcome.output_text,
                 transcript: run.turn_transcript,
                 render_metadata: run.render_metadata,
                 tool_names: run.tool_names,
                 model_provider: run.model_provider,
-                model_name: run.outcome.model_name.clone(),
-                usage: run.outcome.usage.clone(),
+                model_name: run.outcome.model_name,
+                usage: run.outcome.usage,
             }),
             Err(ChatAgentError::Cancelled) => Err(ChatExecutionError::OwnershipLost),
             Err(error) => Err(ChatExecutionError::Terminal(error.to_string())),

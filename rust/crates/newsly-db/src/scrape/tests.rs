@@ -465,3 +465,34 @@ async fn cross_listing_reenriches_a_denied_story_for_an_existing_audience(pool: 
     assert!(!unchanged.reenrich_article);
     tx.rollback().await.unwrap();
 }
+
+#[sqlx::test]
+async fn an_existing_poll_transaction_does_not_backdate_a_changed_story(pool: PgPool) {
+    let mut news = record();
+    news.status = "ready".into();
+    news.summary_text = Some("First observation".into());
+    let mut seed = pool.begin().await.unwrap();
+    let id = persist_scraped_news(&mut seed, &news)
+        .await
+        .unwrap()
+        .news_item_id;
+    seed.commit().await.unwrap();
+
+    let mut poll = pool.begin().await.unwrap();
+    let checked_at: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT timezone('UTC', clock_timestamp())")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    news.summary_text = Some("Changed observation".into());
+    let changed = persist_scraped_news(&mut poll, &news).await.unwrap();
+    assert_eq!(changed.news_item_id, id);
+    let newer: bool =
+        sqlx::query_scalar("SELECT updated_at > $2 FROM news_items WHERE id = $1::bigint")
+            .bind(id)
+            .bind(checked_at)
+            .fetch_one(&mut *poll)
+            .await
+            .unwrap();
+    assert!(newer);
+}

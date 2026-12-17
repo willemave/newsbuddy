@@ -21,14 +21,15 @@ pub use news_lens_reclustering::{
     NewsLensClusterIdentity, NewsLensLineage, NewsLensLineageKind, NewsLensReclusterCluster,
     NewsLensReclusterDiagnostics, NewsLensReclusterExistingCluster, NewsLensReclusterStory,
     NewsLensReclusteringConfig, NewsLensReclusteringError, NewsLensReclusteringInput,
-    NewsLensReclusteringPlan, plan_news_lens_reclustering,
+    NewsLensReclusteringPlan, news_embedding_norm, plan_news_lens_reclustering,
 };
 pub use news_relations::{
-    EmbeddingVector, EmbeddingVectorStore, InvalidEmbeddingBundle, NewsRelationDocument,
-    RelationDecision, RelationDecisionOutcome, RelationEmbeddingText, RelationExactKey,
-    RelationMatchError, RelationMatchPath, RelationMatchResult, RelationThresholds,
-    aggregate_relation_representative, can_bridge_relation_clusters,
-    prepare_relation_embedding_texts, related_representatives, relation_embedding_key,
+    EmbeddingVector, EmbeddingVectorStore, InvalidEmbeddingBundle, NewsRelationAggregate,
+    NewsRelationDocument, RelationComparison, RelationDecision, RelationDecisionOutcome,
+    RelationEmbeddingInputs, RelationEmbeddingText, RelationExactKey, RelationMatchError,
+    RelationMatchPath, RelationMatchResult, RelationThresholds, aggregate_relation_representative,
+    can_bridge_relation_clusters, prepare_relation_embedding_texts, related_representatives,
+    relation_embedding_key, relation_embedding_norm, relation_match_tokens,
 };
 pub use ownership::{
     ApplicationSha, InvalidOwnershipValue, OwnershipRecord, OwnershipTarget, OwnershipVersion,

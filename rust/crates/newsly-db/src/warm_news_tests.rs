@@ -68,14 +68,20 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
         news_item_id: id,
         model: "test-model".into(),
         input_hash: embeddings::input_hash(&text),
-        vector: vec![0.1, 0.2],
+        update: embeddings::NewsEmbeddingUpdate::Store(vec![0.1, 0.2]),
     };
+    let reuse = embeddings::PreparedNewsEmbedding {
+        update: embeddings::NewsEmbeddingUpdate::Reuse,
+        ..e.clone()
+    };
+    assert!(!embeddings::save(&mut c, &reuse).await.unwrap());
     assert!(embeddings::save(&mut c, &e).await.unwrap());
+    assert!(embeddings::save(&mut c, &reuse).await.unwrap());
     assert_eq!(
         embeddings::load(&mut c, id, "test-model", &text)
             .await
             .unwrap(),
-        Some(e.vector.clone())
+        Some(vec![0.1, 0.2])
     );
     assert!(
         embeddings::load(&mut c, id, "other-model", &text)
@@ -83,8 +89,34 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
             .unwrap()
             .is_none()
     );
+    // The database constrains shape, so a legacy zero vector can still match the entire key.
+    sqlx::query("UPDATE news_lens_embeddings SET vector='[0,0]' WHERE news_item_id=$1::bigint")
+        .bind(id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        embeddings::load(&mut c, id, "test-model", &text)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(embeddings::save(&mut c, &e).await.unwrap());
+    assert_eq!(
+        embeddings::load(&mut c, id, "test-model", &text)
+            .await
+            .unwrap(),
+        Some(vec![0.1, 0.2])
+    );
+    for vector in [vec![], vec![0.0, 0.0], vec![f64::MAX, 1.0]] {
+        let invalid = embeddings::PreparedNewsEmbedding {
+            update: embeddings::NewsEmbeddingUpdate::Store(vector),
+            ..e.clone()
+        };
+        assert!(!embeddings::save(&mut c, &invalid).await.unwrap());
+    }
     let mut wrong_dimensions = e.clone();
-    wrong_dimensions.vector = vec![0.5];
+    wrong_dimensions.update = embeddings::NewsEmbeddingUpdate::Store(vec![0.5]);
     assert!(embeddings::save(&mut c, &wrong_dimensions).await.is_err());
     sqlx::query("UPDATE news_items SET summary_text='Changed' WHERE id=$1::bigint")
         .bind(id)
@@ -92,6 +124,7 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
         .await
         .unwrap();
     assert!(!embeddings::save(&mut c, &e).await.unwrap());
+    assert!(!embeddings::save(&mut c, &reuse).await.unwrap());
     let text = embeddings::source(&mut c, id)
         .await
         .unwrap()
@@ -105,7 +138,7 @@ async fn warm_embeddings_reuse_exact_input_and_reject_changed_sources(pool: PgPo
     );
     let mut invalid = e;
     invalid.input_hash = embeddings::input_hash(&text);
-    invalid.vector = vec![f64::NAN];
+    invalid.update = embeddings::NewsEmbeddingUpdate::Store(vec![f64::NAN]);
     assert!(!embeddings::save(&mut c, &invalid).await.unwrap());
 }
 
@@ -323,8 +356,20 @@ async fn embedding_failure_cooldown_uses_exact_input_model_and_terminal_time(poo
     let id = news(&pool, "failure").await;
     let text = "canonical news text";
     let payload = serde_json::json!({"news_item_id":id,"embedding_model":"test-model","input_hash":embeddings::input_hash(text),"encoder_version":embeddings::ENCODER_VERSION});
-    sqlx::query("INSERT INTO processing_tasks(task_type,status,queue_name,payload,error_message,completed_at,executor_runtime,executor_version,executor_namespace) VALUES('prepare_news_lens','failed','llm',$1,'Task execution deadline exceeded',timezone('UTC',now()),'rust',1,'prepare_news_lens')").bind(payload).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO processing_tasks(task_type,status,queue_name,payload,error_message,completed_at,executor_runtime,executor_version,executor_namespace) VALUES('prepare_news_lens','failed','llm',$1,'Task execution deadline exceeded',timezone('UTC',now()),'rust',1,'prepare_news_lens')").bind(&payload).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE processing_tasks SET payload = jsonb_set(payload::jsonb, '{encoder_version}', '\"invalid\"')::json")
+        .execute(&pool).await.unwrap();
     let mut c = pool.acquire().await.unwrap();
+    assert!(
+        !embeddings::preparation_failed(&mut c, id, "test-model", text)
+            .await
+            .unwrap()
+    );
+    sqlx::query("UPDATE processing_tasks SET payload = $1")
+        .bind(payload)
+        .execute(&mut *c)
+        .await
+        .unwrap();
     sqlx::query("SET TIME ZONE 'US/Pacific'")
         .execute(&mut *c)
         .await
@@ -450,4 +495,156 @@ async fn frozen_first_batch_rechecks_subscription_visibility_before_reseeding(po
     .await
     .unwrap();
     assert!(settled);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_busy_vector_does_not_block_the_scrape_tick_or_hide_an_edit(pool: PgPool) {
+    crate::run_migrations(&pool).await.unwrap();
+    let id = news(&pool, "concurrent-editor").await;
+    let model = "test-model";
+    let old_hash = embeddings::input_hash("Title\nPrepared summary");
+    sqlx::query("INSERT INTO news_lens_embedding_models VALUES ($1, 2)")
+        .bind(model)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO news_lens_embeddings
+         (news_item_id,model,input_hash,encoder_version,dimensions,vector,checked_at)
+         VALUES ($1::bigint::integer,$2,$3,1,2,'[1,0]',now()-interval '1 day')",
+    )
+    .bind(id)
+    .bind(model)
+    .bind(&old_hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("SELECT news_item_id FROM news_lens_embeddings FOR UPDATE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE news_items SET summary_text='Edited', updated_at=timezone('UTC',clock_timestamp())",
+    )
+    .execute(&mut *writer)
+    .await
+    .unwrap();
+
+    let mut tick = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '250ms'")
+        .execute(&mut *tick)
+        .await
+        .unwrap();
+    let before = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(before.considered, 1);
+    assert!(before.missing.is_empty());
+    tick.commit().await.unwrap();
+    writer.commit().await.unwrap();
+
+    let mut tick = pool.begin().await.unwrap();
+    let after = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(
+        after.missing,
+        [(id, embeddings::input_hash("Title\nEdited"))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_edited_story_is_not_buried_under_a_full_batch_of_recent_failures(pool: PgPool) {
+    crate::run_migrations(&pool).await.unwrap();
+    let edited = news(&pool, "oldest").await;
+    let model = "test-model";
+    sqlx::query(
+        r#"INSERT INTO news_items(ingest_key,visibility_scope,platform,status,summary_text,
+                raw_metadata,ingested_at,created_at)
+           SELECT 'cooling-' || n, 'global', 'hackernews', 'ready', 'Prepared summary',
+                  '{"summary":{"title":"Title"}}', now(), now()
+           FROM generate_series(1,512) n"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO processing_tasks(task_type,status,queue_name,payload,completed_at,
+                executor_runtime,executor_version,executor_namespace)
+         SELECT 'prepare_news_lens','failed','llm',
+                jsonb_build_object('news_item_id',id,'embedding_model',$1::text,
+                    'input_hash',$2::text,'encoder_version',1),
+                timezone('UTC',now()),'rust',1,'prepare_news_lens' FROM news_items",
+    )
+    .bind(model)
+    .bind(embeddings::input_hash("Title\nPrepared summary"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE news_items SET summary_text='Changed', updated_at=timezone('UTC',clock_timestamp())
+         WHERE id=$1::bigint",
+    )
+    .bind(edited)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tick = pool.begin().await.unwrap();
+    let batch = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(batch.considered, 512);
+    let expected = [(edited, embeddings::input_hash("Title\nChanged"))];
+    assert_eq!(batch.missing, expected);
+
+    // The old attempt can also finish after the edit.
+    sqlx::query(
+        "UPDATE processing_tasks SET completed_at=timezone('UTC',clock_timestamp())
+         WHERE payload->>'news_item_id'=$1::bigint::text",
+    )
+    .bind(edited)
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let late_failure = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(late_failure.missing, expected);
+
+    // Repeated scrapes touch timestamps even when all encoder inputs are unchanged.
+    sqlx::query(
+        "UPDATE news_items SET updated_at=timezone('UTC',clock_timestamp())
+         WHERE id IN (SELECT id FROM news_items ORDER BY id DESC LIMIT 128)",
+    )
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let touched = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(touched.missing, expected);
+
+    let cold = embeddings::scheduled_preparations(&mut tick, "new-model")
+        .await
+        .unwrap();
+    assert_eq!(cold.missing.len(), 128);
+    assert_eq!(cold.missing.first().unwrap().0, edited + 512);
+    assert_eq!(cold.missing.last().unwrap().0, edited + 385);
+
+    // Even when the whole feed was touched, never-failed work goes first.
+    let fresh = news(&pool, "newly-ready").await;
+    sqlx::query(
+        "UPDATE news_items SET updated_at=timezone('UTC',clock_timestamp()),
+             ingested_at=CASE WHEN id=$1::bigint THEN ingested_at-interval '1 day' ELSE ingested_at END",
+    )
+    .bind(fresh)
+    .execute(&mut *tick)
+    .await
+    .unwrap();
+    let backlog = embeddings::scheduled_preparations(&mut tick, model)
+        .await
+        .unwrap();
+    assert_eq!(backlog.missing.first().map(|(id, _)| *id), Some(fresh));
 }

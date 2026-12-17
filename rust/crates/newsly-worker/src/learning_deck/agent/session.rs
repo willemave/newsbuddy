@@ -13,14 +13,12 @@ use super::{
     policy::GenerationBudget,
     validation::DeckValidator,
 };
-use crate::learning_deck::{
-    artifacts::drafts::{DeckCandidate, digest},
-    browser::hosted_viewer_html,
-};
+use crate::learning_deck::{artifacts::drafts::DeckCandidate, browser::hosted_viewer_html};
 use newsly_db::{
     begin_learning_deck_generation, learning_deck_generation_is_owned, publish_learning_deck_draft,
     publish_learning_deck_progress,
 };
+use newsly_domain::sha256_hex;
 
 struct Attempt<'a> {
     runtime: &'a LearningDeckAgentRuntime,
@@ -492,13 +490,13 @@ fn input_fingerprint(
     interests: Option<&str>,
     tool_policy: &Map<String, Value>,
 ) -> Result<String, serde_json::Error> {
-    Ok(digest(&serde_json::to_vec(
+    Ok(sha256_hex(&serde_json::to_vec(
         &json!({"source":source,"interests":interests,"tool_policy":tool_policy,"prompt":include_str!("../../../../../assets/prompts/learning_decks/agent.md"),"deck_kit":crate::learning_deck::DECK_KIT_FILES.iter().map(|(path, bytes)| json!([path, String::from_utf8_lossy(bytes)])).collect::<Vec<_>>(),"validator":include_str!("../browser.rs"),"draft_version":1}),
     )?))
 }
 fn candidate_digest(candidate: &DeckCandidate) -> Result<String, serde_json::Error> {
-    Ok(digest(&serde_json::to_vec(
-        &json!({"html":candidate.index_html,"notes":candidate.source_notes,"metadata":candidate.source_metadata,"assets":candidate.assets.iter().map(|asset|json!({"path":asset.relative_path,"digest":digest(&asset.bytes)})).collect::<Vec<_>>()}),
+    Ok(sha256_hex(&serde_json::to_vec(
+        &json!({"html":candidate.index_html,"notes":candidate.source_notes,"metadata":candidate.source_metadata,"assets":candidate.assets.iter().map(|asset|json!({"path":asset.relative_path,"digest":sha256_hex(&asset.bytes)})).collect::<Vec<_>>()}),
     )?))
 }
 fn empty_outcome(model: &str) -> AgentOutcome {

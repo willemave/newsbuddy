@@ -1,8 +1,8 @@
 //! Private, immutable candidates. A draft is never a public artifact or proof of validation.
 use super::*;
+use newsly_domain::sha256_hex;
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
-use sha2::{Digest as _, Sha256};
 
 const DRAFT_VERSION: u32 = 1;
 const MAX_DRAFT_BYTES: usize = 20 * 1024 * 1024;
@@ -32,16 +32,6 @@ struct DraftAsset {
     relative_path: String,
     digest: String,
     bytes: usize,
-}
-
-pub(in crate::learning_deck) fn digest(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            write!(hex, "{byte:02x}").expect("writing into a String cannot fail");
-            hex
-        })
 }
 
 impl DeckCandidate {
@@ -101,7 +91,7 @@ impl LearningDeckArtifactStore {
         )?;
         let mut assets = Vec::new();
         for asset in &candidate.assets {
-            let digest = digest(&asset.bytes);
+            let digest = sha256_hex(&asset.bytes);
             let key = join_key(&prefix, &digest)?;
             newsly_db::track_artifact(&self.pool, &key, task_id).await?;
             self.put_bytes(&key, asset.bytes.clone(), "application/octet-stream")
@@ -176,7 +166,7 @@ impl LearningDeckArtifactStore {
             let Some(bytes) = self.get_bytes(&join_key(&prefix, &asset.digest)?).await? else {
                 return Ok(None);
             };
-            if bytes.len() != asset.bytes || digest(&bytes) != asset.digest {
+            if bytes.len() != asset.bytes || sha256_hex(&bytes) != asset.digest {
                 return Err(LearningDeckArtifactError::Contract(
                     "draft asset checksum mismatch".to_owned(),
                 ));
@@ -299,7 +289,7 @@ mod tests {
         assert!(
             tracked
                 .iter()
-                .any(|key| key.ends_with(&digest(&original.assets[0].bytes)))
+                .any(|key| key.ends_with(&sha256_hex(&original.assets[0].bytes)))
         );
         let second_key = store
             .store_draft(1, 2, 3, "input-fingerprint", &original)
@@ -320,7 +310,7 @@ mod tests {
             .await
             .unwrap();
         let prefix = store.draft_prefix(1, 2, 3, &key).unwrap();
-        let asset_key = join_key(&prefix, &digest(&original.assets[0].bytes)).unwrap();
+        let asset_key = join_key(&prefix, &sha256_hex(&original.assets[0].bytes)).unwrap();
         // Preserve the length so only digest verification can detect this corruption.
         let mut corrupt = original.assets[0].bytes.clone();
         corrupt[0] ^= 1;
@@ -345,7 +335,7 @@ mod tests {
             .await
             .unwrap();
         let prefix = store.draft_prefix(1, 2, 3, &key).unwrap();
-        let asset_key = join_key(&prefix, &digest(&original.assets[0].bytes)).unwrap();
+        let asset_key = join_key(&prefix, &sha256_hex(&original.assets[0].bytes)).unwrap();
         tokio::fs::remove_file(root.path().join(asset_key))
             .await
             .unwrap();

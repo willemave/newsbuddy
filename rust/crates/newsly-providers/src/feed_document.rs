@@ -6,6 +6,16 @@ use quick_xml::{NsReader, Writer};
 
 const MEDIA_RSS_NAMESPACE: &[u8] = b"http://search.yahoo.com/mrss/";
 
+pub(crate) fn parse(bytes: &[u8], base_url: &str) -> Result<feed_rs::model::Feed, String> {
+    let normalized = preserve_direct_media_urls(bytes).map_err(|error| error.to_string())?;
+    let base = reqwest::Url::parse(base_url).ok();
+    feed_rs::parser::Builder::new()
+        .base_uri(base.as_ref())
+        .build()
+        .parse(normalized.as_slice())
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn preserve_direct_media_urls(bytes: &[u8]) -> Result<Vec<u8>, quick_xml::Error> {
     // feed-rs also accepts JSON Feed; this adapter only handles XML.
     if bytes

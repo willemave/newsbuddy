@@ -734,12 +734,36 @@ pub enum ContentMiscRepositoryError {
 #[cfg(test)]
 mod tests;
 
-/// Include every existing membership, including archived content, when catching up a feed.
+/// Includes archived memberships. Scheduled polls check only their bounded
+/// candidates. Explicit backfill can skip arbitrarily far into the feed.
 pub async fn known_feed_urls(
     pool: &PgPool,
     user_id: i64,
     content_type: &str,
+    candidates: Option<&[&str]>,
 ) -> Result<std::collections::BTreeSet<String>, sqlx::Error> {
-    Ok(sqlx::query_scalar::<_, String>("SELECT content.url FROM contents AS content JOIN content_status AS membership ON membership.content_id = content.id WHERE membership.user_id = $1::bigint AND content.content_type = $2")
-        .bind(user_id).bind(content_type).fetch_all(pool).await?.into_iter().collect())
+    if candidates == Some(&[]) {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    let mut query = sqlx::QueryBuilder::<Postgres>::new(
+        "SELECT content.url FROM contents AS content
+         JOIN content_status AS membership ON membership.content_id = content.id
+         WHERE membership.user_id = ",
+    );
+    query
+        .push_bind(user_id)
+        .push("::bigint AND content.content_type = ")
+        .push_bind(content_type);
+    if let Some(urls) = candidates {
+        query
+            .push(" AND content.url = ANY(")
+            .push_bind(urls)
+            .push("::text[])");
+    }
+    Ok(query
+        .build_query_scalar()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect())
 }

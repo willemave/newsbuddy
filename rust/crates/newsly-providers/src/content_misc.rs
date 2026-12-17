@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -671,12 +670,7 @@ fn dedupe_podcast_hits(hits: &mut Vec<PodcastEpisodeHit>) {
 }
 
 fn stable_feed_id(feed_url: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(feed_url.as_bytes());
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
-    }
+    let encoded = newsly_domain::sha256_hex(feed_url.as_bytes());
     format!("feed-{}", &encoded[..20])
 }
 

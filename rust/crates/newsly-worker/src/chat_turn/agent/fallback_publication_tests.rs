@@ -117,7 +117,7 @@ impl Harness {
                 deadline: tokio::time::Instant::now() + Duration::from_secs(60),
                 cancellation: tool_cancellation.clone(),
             },
-            snapshot.clone(),
+            &snapshot,
         ));
         let events = Arc::new(ChatEvents::new(pool.clone(), &snapshot));
         Self {

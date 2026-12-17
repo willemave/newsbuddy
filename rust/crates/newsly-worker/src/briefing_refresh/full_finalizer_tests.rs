@@ -51,7 +51,7 @@ async fn stale_full_finalization_retains_intent_and_exhausts_neutral_conflict_bu
                 .repository,
             0,
             false,
-            false,
+            MissingNewsEmbeddings::default(),
         );
         let mut finalization = queue
             .begin_fenced_finalization(&claim, &TaskResult::ok(), 3)

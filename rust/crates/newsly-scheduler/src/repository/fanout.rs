@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use newsly_db::news_lens_embeddings;
 use newsly_queue::{EnqueueRequest, TaskType};
 use serde_json::{Map, Value};
 use sqlx::{Postgres, Transaction};
@@ -111,48 +112,34 @@ impl SchedulerRepository {
         ]));
         request.dedupe = Some(true);
         request.dedupe_key = Some("scheduled-scrape".to_owned());
-        let ids = sqlx::query_scalar::<_, i64>(r"
-            SELECT n.id::bigint FROM news_items n
-            WHERE n.status = 'ready' AND n.visibility_scope = 'global'
-              AND n.representative_news_item_id IS NULL
-              AND COALESCE(n.published_at, n.ingested_at) > timezone('UTC', now()) - interval '7 days'
-              AND NOT EXISTS (SELECT 1 FROM news_lens_embeddings e WHERE e.news_item_id = n.id AND e.model=$1 AND e.encoder_version=$2 AND timezone('UTC',e.checked_at) >= COALESCE(n.updated_at,n.created_at))
-              AND NOT EXISTS (SELECT 1 FROM processing_tasks t WHERE t.task_type='prepare_news_lens' AND t.payload->>'news_item_id'=n.id::text AND t.status='failed' AND t.payload->>'embedding_model'=$1 AND t.completed_at>=COALESCE(n.updated_at,n.created_at) AND t.completed_at>=timezone('UTC',now())-interval '6 hours')
-            ORDER BY n.ingested_at DESC, n.id DESC LIMIT 128
-        ").bind(&config.lens_embedding_model).bind(newsly_db::news_lens_embeddings::ENCODER_VERSION).fetch_all(&mut **transaction).await?;
+        let model = &config.lens_embedding_model;
+        let warm = news_lens_embeddings::scheduled_preparations(transaction, model).await?;
         let mut requests = if backpressure {
             Vec::new()
         } else {
             vec![request]
         };
-        for id in ids {
-            let mut warm = EnqueueRequest::new(TaskType::PrepareNewsLens);
-            warm.priority = -10;
-            warm.payload = Some(Map::from_iter([(
-                "news_item_id".to_owned(),
-                Value::from(id),
-            )]));
-            warm.dedupe = Some(true);
-            warm.dedupe_key = Some(format!("news-lens:{id}"));
-            requests.push(warm);
-        }
-        let considered = requests.len();
-        let result = self
-            .queue
-            .enqueue_many_in_transaction(transaction, requests)
-            .await?;
-        Ok(ScheduledJobReport {
-            job: SchedulerJob::Scrape,
+        let considered = requests.len() + warm.considered;
+        requests.extend(warm.missing.into_iter().map(|(id, hash)| {
+            EnqueueRequest::prepare_news_lens_for_input(
+                id,
+                model,
+                &hash,
+                news_lens_embeddings::ENCODER_VERSION,
+            )
+        }));
+        self.enqueue_fanout(
+            transaction,
+            SchedulerJob::Scrape,
             considered,
-            enqueued: result.inserted_task_ids.len(),
-            skipped: considered.saturating_sub(result.inserted_task_ids.len()),
-            detail: if backpressure {
+            requests,
+            if backpressure {
                 "queue_backpressure"
             } else {
                 "scrape_enqueued"
             },
-            maintenance: None,
-        })
+        )
+        .await
     }
 
     pub(super) async fn enqueue_integration_sync(
@@ -430,5 +417,78 @@ mod tests {
         assert!(row.3 > 0);
         assert_eq!(row.4, "rust");
         assert_eq!(row.5, -10);
+    }
+
+    #[sqlx::test(migrations = "../newsly-db/migrations")]
+    async fn scrape_tick_only_delivers_missing_or_changed_embedding_inputs(pool: PgPool) {
+        let hash = newsly_db::news_lens_embeddings::input_hash("Title\nText");
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(
+            r#"SET LOCAL TIME ZONE 'America/Los_Angeles';
+            INSERT INTO news_items(id,ingest_key,visibility_scope,status,summary_text,
+                raw_metadata,ingested_at,created_at,updated_at)
+            SELECT n, 'story-'||n, 'global','ready','Text','{"summary":{"title":"Title"}}',
+                timezone('UTC',now()) - CASE WHEN n=8 THEN interval '8 days' ELSE interval '1 day' END,
+                timezone('UTC',now()) - interval '1 day',timezone('UTC',now()) - interval '1 minute'
+            FROM generate_series(1,10) n;
+            UPDATE news_items SET representative_news_item_id=1 WHERE id=9;
+            INSERT INTO news_lens_embedding_models(model,dimensions)
+            VALUES ('test-embedding',2),('other',2);"#,
+        ).execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            r"INSERT INTO news_lens_embeddings
+                  (news_item_id,model,encoder_version,input_hash,dimensions,vector,checked_at)
+              SELECT id, CASE WHEN id=10 THEN 'other' ELSE 'test-embedding' END,
+                  CASE WHEN id=4 THEN 999 ELSE 1 END, CASE WHEN id=2 THEN 'old' ELSE $1 END,
+                  2,CASE WHEN id=3 THEN '[0,0]'::jsonb ELSE '[1,0]'::jsonb END,
+                  now() - interval '1 hour'
+              FROM news_items WHERE id IN (1,2,3,4,10)",
+        )
+        .bind(&hash)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            r"INSERT INTO processing_tasks(task_type,status,queue_name,payload,completed_at,
+                 executor_runtime,executor_version,executor_namespace)
+              SELECT 'prepare_news_lens','failed','llm',
+                  json_build_object('news_item_id',id,'embedding_model','test-embedding',
+                      'input_hash',CASE WHEN id=6 THEN 'previous' ELSE $1::text END,'encoder_version',1),
+                  timezone('UTC',now()) - CASE id WHEN 5 THEN interval '1 hour'
+                      WHEN 6 THEN interval '5 seconds' ELSE interval '7 hours' END,
+                  'rust',1,'prepare_news_lens'
+              FROM news_items WHERE id IN (5,6,7)",
+        ).bind(&hash).execute(&mut *tx).await.unwrap();
+        let scheduler = SchedulerRepository::new(pool.clone());
+        let report = scheduler.enqueue_scrape(&mut tx, &config()).await.unwrap();
+        let jobs: Vec<(i32, i32, Value)> = sqlx::query_as(
+            "SELECT (payload->>'news_item_id')::int,priority,payload::jsonb FROM processing_tasks
+             WHERE task_type='prepare_news_lens' AND status='pending' ORDER BY 1",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(
+            jobs.iter().map(|r| r.0).collect::<Vec<_>>(),
+            [2, 3, 4, 6, 7, 10]
+        );
+        assert_eq!(
+            (report.considered, report.enqueued, report.skipped),
+            (9, 7, 2)
+        );
+        for (id, priority, payload) in jobs {
+            assert_eq!(priority, -10);
+            assert_eq!(
+                payload,
+                serde_json::json!({"news_item_id":id,"embedding_model":"test-embedding","encoder_version":1,"input_hash":hash})
+            );
+        }
+        let checked:Vec<i32>=sqlx::query_scalar(
+            "SELECT e.news_item_id FROM news_lens_embeddings e JOIN news_items n ON n.id=e.news_item_id
+             WHERE timezone('UTC',e.checked_at)=n.updated_at",
+        ).fetch_all(&mut *tx).await.unwrap();
+        assert_eq!(checked, [1]);
+        let retried = scheduler.enqueue_scrape(&mut tx, &config()).await.unwrap();
+        assert_eq!((retried.considered, retried.enqueued), (8, 0));
     }
 }

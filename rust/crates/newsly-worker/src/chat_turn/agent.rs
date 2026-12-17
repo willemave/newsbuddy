@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use newsly_agent_runtime::{
     AgentLimits, AgentOutcome, AgentRequest, AgentRuntimeError, ChatBudget, MessagePart,
-    MessageRole, NewslyMessage, NewslyTranscript, RequestPart, ResponseContract, ToolPolicy,
+    MessageRole, NewslyTranscript, RequestPart, ResponseContract, ToolPolicy,
 };
 use newsly_db::ChatTaskSnapshot;
 use newsly_e2b::{DirectE2bProvider, E2bError};
@@ -211,7 +211,7 @@ impl ChatAgentRuntime {
                 deadline: deadline - self.config.final_answer_reserve,
                 cancellation: tool_cancellation.clone(),
             },
-            snapshot.clone(),
+            snapshot,
         ));
         let events = Arc::new(ChatEvents::new(self.pool.clone(), snapshot));
         let definitions = ChatToolExecutor::definitions();
@@ -417,37 +417,32 @@ fn trim_history_to_token_budget(
         return Ok(NewslyTranscript::default());
     }
 
-    let mut turns = Vec::<Vec<NewslyMessage>>::new();
-    let mut current = Vec::new();
-    for message in &transcript.messages {
+    let messages = &transcript.messages;
+    let mut first = messages.len();
+    let mut remaining = max_tokens;
+    for (index, message) in messages.iter().enumerate().rev() {
+        // A user-role tool result belongs to the preceding request. Index zero
+        // also closes a partial turn at the history limit.
         let starts_user_turn = message.role == MessageRole::User
             && message
                 .parts
                 .iter()
                 .any(|part| matches!(part, MessagePart::Request(RequestPart::Text { .. })));
-        if starts_user_turn && !current.is_empty() {
-            turns.push(std::mem::take(&mut current));
+        if index != 0 && !starts_user_turn {
+            continue;
         }
-        current.push(message.clone());
-    }
-    if !current.is_empty() {
-        turns.push(current);
-    }
-
-    let mut newest_turns = Vec::new();
-    let mut used_tokens = 0_usize;
-    for turn in turns.into_iter().rev() {
-        let serialized =
-            serde_json::to_string(&turn).map_err(|_| ChatAgentError::InvalidTranscript)?;
-        let turn_tokens = estimate_tokens(&serialized);
-        if used_tokens.saturating_add(turn_tokens) > max_tokens {
+        let serialized = serde_json::to_string(&messages[index..first])
+            .map_err(|_| ChatAgentError::InvalidTranscript)?;
+        let cost = estimate_tokens(&serialized);
+        if cost > remaining {
             break;
         }
-        used_tokens = used_tokens.saturating_add(turn_tokens);
-        newest_turns.push(turn);
+        remaining -= cost;
+        first = index;
     }
+
     let history = NewslyTranscript {
-        messages: newest_turns.into_iter().rev().flatten().collect::<Vec<_>>(),
+        messages: messages[first..].to_vec(),
         ..NewslyTranscript::default()
     };
     history
@@ -564,3 +559,7 @@ pub(super) enum ChatAgentError {
     #[error(transparent)]
     Agent(#[from] AgentRuntimeError),
 }
+
+#[cfg(test)]
+#[path = "agent/history_tests.rs"]
+mod history_tests;

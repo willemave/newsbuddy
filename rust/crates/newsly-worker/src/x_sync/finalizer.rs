@@ -309,15 +309,12 @@ async fn append_submission_handoffs(
                 .await?;
         }
         SubmissionTaskResolution::EnqueueAnalyze => {
-            let mut request = EnqueueRequest::new(TaskType::AnalyzeUrl);
-            request.content_id = Some(applied.content_id);
-            request.payload = Some(Map::from_iter([(
-                "content_id".to_owned(),
-                Value::from(applied.content_id),
-            )]));
-            request.dedupe = Some(true);
-            request.access_user_id = Some(user_id);
-            requests.push(request);
+            requests.push(EnqueueRequest::analyze_submission(
+                applied.content_id,
+                user_id,
+                None,
+                false,
+            ));
         }
     }
     if applied.enqueue_generated_image && generated_image_ids.insert(applied.content_id) {

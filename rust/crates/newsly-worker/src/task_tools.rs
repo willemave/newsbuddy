@@ -8,6 +8,7 @@ use newsly_agent_runtime::{
     ToolOutput,
 };
 use newsly_db::search_agent_knowledge;
+use newsly_domain::sha256_hex;
 use newsly_e2b::{
     BoxByteStream, CommandEvent, CommandRequest, DirectE2bProvider, E2bError, ExecutionTag,
     ExitStatus, OutputLimits, SandboxHandle, SandboxPath, SandboxUser, WorkspacePath,
@@ -23,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use crate::content_body_store::ContentBodyStore;
 use crate::knowledge_tools::{
     ReadKnowledgeInput, authorized_knowledge_items, knowledge_body_prefix,
-    read_authorized_knowledge_item, sha256_hex,
+    read_authorized_knowledge_item,
 };
 
 mod files;

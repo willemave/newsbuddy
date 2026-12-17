@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use newsly_domain::RelationExactKey;
@@ -9,7 +9,7 @@ use url::{Url, form_urlencoded};
 
 use crate::content::normalize_external_url as normalize_http_url;
 
-use super::model::{NewsSnapshot, RelationCandidate, RelevantLinkInput};
+use super::model::{NewsSnapshot, RelevantLinkInput};
 
 const MAX_NEWS_ARTICLE_BODY_CHARS: usize = 48_000;
 const BODY_TRUNCATION_MARKER: &str = "\n\n[... middle of article body omitted ...]\n\n";
@@ -25,13 +25,6 @@ static MARKDOWN_LINK: LazyLock<Regex> = LazyLock::new(|| {
 });
 static PLAIN_URL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"https?://[^\s<>\]\"')]+"#).expect("plain-URL regex is valid"));
-static MATCH_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[a-z0-9]{3,}").expect("match-token regex is valid"));
-
-const MATCH_STOPWORDS: [&str; 20] = [
-    "about", "after", "against", "along", "also", "amid", "been", "between", "from", "have",
-    "into", "more", "news", "over", "that", "their", "them", "they", "this", "with",
-];
 const PLACEHOLDER_TITLES: [&str; 6] = ["na", "n/a", "none", "unknown", "untitled", "void"];
 const ASSET_EXTENSIONS: [&str; 17] = [
     ".7z", ".avi", ".css", ".gif", ".ico", ".jpeg", ".jpg", ".js", ".mov", ".mp3", ".mp4", ".png",
@@ -243,80 +236,11 @@ pub(super) fn exact_relation_key(snapshot: &NewsSnapshot) -> Option<RelationExac
 }
 
 pub(super) fn relation_search_query(title: Option<&str>) -> Option<String> {
-    let tokens = title
+    let mut tokens = newsly_domain::relation_match_tokens(title?)
         .into_iter()
-        .flat_map(|title| {
-            let lower = title.to_ascii_lowercase();
-            MATCH_TOKEN
-                .find_iter(&lower)
-                .map(|matched| normalize_match_token(matched.as_str()))
-                .collect::<Vec<_>>()
-        })
-        .filter(|token| !token.is_empty() && !MATCH_STOPWORDS.contains(&token.as_str()))
-        .collect::<BTreeSet<_>>();
-    (!tokens.is_empty()).then(|| tokens.into_iter().collect::<Vec<_>>().join(" | "))
-}
-
-pub(super) fn prefilter_relation_candidates(
-    item: &newsly_domain::NewsRelationDocument,
-    candidates: Vec<RelationCandidate>,
-) -> Vec<RelationCandidate> {
-    if let Some(exact) = item.exact_relation_key.as_ref() {
-        let exact_candidates = candidates
-            .iter()
-            .filter(|candidate| candidate.document.exact_relation_key.as_ref() == Some(exact))
-            .cloned()
-            .collect::<Vec<_>>();
-        if !exact_candidates.is_empty() {
-            return exact_candidates;
-        }
-    }
-    let item_tokens = match_tokens(item.primary_title.as_deref().unwrap_or_default());
-    if item_tokens.is_empty() {
-        return Vec::new();
-    }
-    let item_domain = item.article_domain.as_deref().map(str::to_ascii_lowercase);
-    let item_source = item.source_label.as_deref().map(str::to_ascii_lowercase);
-    let mut ranked = candidates
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, candidate)| {
-            let tokens = candidate
-                .document
-                .related_titles
-                .iter()
-                .chain(candidate.document.primary_title.iter())
-                .flat_map(|title| match_tokens(title))
-                .collect::<HashSet<_>>();
-            let overlap = item_tokens.intersection(&tokens).count();
-            (overlap > 0).then(|| {
-                let domain_match = item_domain.as_ref().is_some_and(|domain| {
-                    candidate
-                        .document
-                        .article_domain
-                        .as_deref()
-                        .is_some_and(|value| value.eq_ignore_ascii_case(domain))
-                });
-                let source_match = item_source.as_ref().is_some_and(|source| {
-                    candidate
-                        .document
-                        .source_label
-                        .as_deref()
-                        .is_some_and(|value| value.eq_ignore_ascii_case(source))
-                });
-                (overlap, domain_match, source_match, index, candidate)
-            })
-        })
         .collect::<Vec<_>>();
-    ranked.sort_by(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then_with(|| right.1.cmp(&left.1))
-            .then_with(|| right.2.cmp(&left.2))
-            .then_with(|| left.3.cmp(&right.3))
-    });
-    ranked.into_iter().take(12).map(|entry| entry.4).collect()
+    tokens.sort_unstable();
+    (!tokens.is_empty()).then(|| tokens.join(" | "))
 }
 
 pub(super) fn metadata_tweet_body(snapshot: &NewsSnapshot) -> Option<(String, Option<String>)> {
@@ -573,26 +497,6 @@ fn discussion_snippets(metadata: Option<&Map<String, Value>>) -> Vec<String> {
                 .and_then(clean_string)
         })
         .take(MAX_DISCUSSION_SNIPPETS)
-        .collect()
-}
-
-fn normalize_match_token(token: &str) -> String {
-    let mut token = token.to_ascii_lowercase();
-    if token.ends_with("ing") && token.len() > 6 {
-        token.truncate(token.len() - 3);
-    } else if (token.ends_with("ed") || token.ends_with("es")) && token.len() > 5 {
-        token.truncate(token.len() - 2);
-    } else if token.ends_with('s') && token.len() > 4 {
-        token.truncate(token.len() - 1);
-    }
-    token
-}
-
-fn match_tokens(value: &str) -> HashSet<String> {
-    MATCH_TOKEN
-        .find_iter(&value.to_ascii_lowercase())
-        .map(|matched| normalize_match_token(matched.as_str()))
-        .filter(|token| !token.is_empty() && !MATCH_STOPWORDS.contains(&token.as_str()))
         .collect()
 }
 
