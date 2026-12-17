@@ -409,6 +409,98 @@ async fn content_admission_skips_coverage_unless_rebuilding_and_ignores_unrelate
 }
 
 #[sqlx::test]
+async fn content_admission_uses_index_lookup_on_contents_instead_of_global_seq_scan(pool: PgPool) {
+    let user_id = insert_eligible_article(&pool).await;
+    // Populate unrelated completed articles plus a realistic inbox (250 read, 50 unread)
+    // so PostgreSQL 17 chooses a global Seq Scan on `contents` unless the join is driven
+    // per-row from the unread membership set.
+    sqlx::query(
+        r#"
+        WITH inserted AS (
+            INSERT INTO contents (
+                content_type, url, title, source, status, content_metadata, is_aggregate
+            )
+            SELECT
+                'article',
+                'https://example.com/bulk/' || i::text,
+                'Bulk article ' || i::text,
+                'Example',
+                'completed',
+                json_build_object(
+                    'summary', json_build_object('overview', repeat('x', 4000)),
+                    'image_generated_at', '2026-09-05T12:00:00Z',
+                    'image_url', '/static/images/content/bulk.png'
+                ),
+                false
+            FROM generate_series(1, 2000) AS i
+            RETURNING id
+        ),
+        numbered AS (
+            SELECT id, row_number() OVER (ORDER BY id) AS rn
+            FROM inserted
+        ),
+        inbox AS (
+            INSERT INTO content_status (user_id, content_id, status)
+            SELECT $1::bigint::integer, id, 'inbox'
+            FROM numbered
+            WHERE rn <= 300
+            RETURNING content_id
+        )
+        INSERT INTO content_read_status (user_id, content_id)
+        SELECT $1::bigint::integer, id
+        FROM numbered
+        WHERE rn <= 250
+        "#,
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("bulk contents and inbox should insert");
+    for table in ["contents", "content_status", "content_read_status"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("ANALYZE {table}")))
+            .execute(&pool)
+            .await
+            .expect("analyze table");
+    }
+
+    let mut tx = pool.begin().await.unwrap();
+    let explain_sql = format!("EXPLAIN {}", super::preparation::seed_content_pending_sql());
+    for (plan_mode, full) in [
+        ("auto", false),
+        ("force_generic_plan", false),
+        ("auto", true),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL plan_cache_mode = {plan_mode}"
+        )))
+        .execute(&mut *tx)
+        .await
+        .expect("set plan_cache_mode");
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain_sql.clone()))
+            .bind(user_id)
+            .bind(full)
+            .fetch_all(&mut *tx)
+            .await
+            .expect("explain seed_content_pending");
+        let joined_plan = plan.join("\n");
+        assert!(
+            !joined_plan.contains("Seq Scan on contents"),
+            "plan_mode={plan_mode} full={full}: expected per-row index lookup on contents, got:\n{joined_plan}"
+        );
+        assert!(
+            joined_plan.contains("Index Cond: (id = unread.content_id)"),
+            "plan_mode={plan_mode} full={full}: expected parameterized contents_pkey lookup driven by unread, got:\n{joined_plan}"
+        );
+    }
+    assert_eq!(
+        super::preparation::seed_content_pending(&mut tx, user_id, false)
+            .await
+            .unwrap(),
+        51
+    );
+}
+
+#[sqlx::test]
 async fn stale_version_preserves_pending_sources_and_the_last_usable_edition(pool: PgPool) {
     let user_id = insert_eligible_article(&pool).await;
     let publication = article_publication(prepare_article(&pool, user_id).await);

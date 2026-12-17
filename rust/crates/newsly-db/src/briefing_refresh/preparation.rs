@@ -266,16 +266,11 @@ pub(super) async fn upsert_lens(
     .await
 }
 
-pub(super) async fn seed_content_pending(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: i64,
-    full: bool,
-) -> Result<usize, sqlx::Error> {
-    // Discard read memberships before touching large content metadata. The independent
-    // key set is evaluated once even when the inbox holds years of read items.
-    Ok(sqlx::query(AssertSqlSafe(format!(
+pub(super) fn seed_content_pending_sql() -> String {
+    format!(
         r#"
-        WITH unread AS MATERIALIZED (
+        WITH {PUBLISHED_SOURCE_KEYS_CTE},
+        unread AS MATERIALIZED (
             SELECT membership.content_id
             FROM content_status AS membership
             WHERE membership.user_id = $1::bigint AND membership.status = 'inbox'
@@ -284,7 +279,10 @@ pub(super) async fn seed_content_pending(
                   WHERE read_status.user_id = membership.user_id
                     AND read_status.content_id = membership.content_id
               )
-        ), {PUBLISHED_SOURCE_KEYS_CTE}
+              AND ($2::boolean OR ('content:' || membership.content_id::text) NOT IN (
+                  SELECT source_key FROM published_source_keys WHERE source_key LIKE 'content:%'
+              ))
+        )
         INSERT INTO briefing_pending_sources (
             user_id, lens_key, source_kind, source_id, enqueued_at
         )
@@ -293,7 +291,12 @@ pub(super) async fn seed_content_pending(
             CASE WHEN content.content_type = 'podcast' THEN 'podcasts' ELSE 'articles' END,
             'content', content.id, timezone('UTC', clock_timestamp())
         FROM unread
-        JOIN contents AS content ON content.id = unread.content_id
+        JOIN LATERAL (
+            SELECT c.*
+            FROM contents AS c
+            WHERE c.id = unread.content_id
+            OFFSET 0
+        ) AS content ON true
         WHERE content.status = 'completed'
           AND content.content_type IN ('article', 'podcast')
           AND NULLIF(COALESCE(
@@ -306,17 +309,24 @@ pub(super) async fn seed_content_pending(
               content.content_metadata::jsonb #> '{{domain,thumbnail_url}}',
               content.content_metadata::jsonb -> 'thumbnail_url'
           ), 'null'::jsonb) IS NOT NULL
-          AND ($2::boolean OR ('content:' || content.id::text) NOT IN (
-              SELECT source_key FROM published_source_keys WHERE source_key LIKE 'content:%'
-          ))
         ON CONFLICT (user_id, source_kind, source_id) DO NOTHING
         "#
-    )))
-    .bind(user_id)
-    .bind(full)
-    .execute(&mut **transaction)
-    .await?
-    .rows_affected() as usize)
+    )
+}
+
+pub(super) async fn seed_content_pending(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: i64,
+    full: bool,
+) -> Result<usize, sqlx::Error> {
+    // Discard read memberships before touching large content metadata. The independent
+    // key set is evaluated once even when the inbox holds years of read items.
+    Ok(sqlx::query(AssertSqlSafe(seed_content_pending_sql()))
+        .bind(user_id)
+        .bind(full)
+        .execute(&mut **transaction)
+        .await?
+        .rows_affected() as usize)
 }
 
 #[cfg(test)]
