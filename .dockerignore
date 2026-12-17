@@ -46,3 +46,5 @@ news_app.db
 news_app.db-shm
 news_app.db-wal
 static/images
+test-results
+rust/assets/deckkit/node_modules

@@ -27,6 +27,16 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-16 — `daneel/docker-20261216` — Docker builds and media dependencies
+
+- **Status:** Complete locally on top of `2e375e1c`.
+- **Scope:** App and extractor Dockerfiles, build context, deployment workflow and bgutil launchers.
+- **Decisions:** Export the cargo-chef dependency stage separately for hosted builds. Keep sccache on persistent builders and minimal exports for final images.
+- **Changes:** Pin sccache 0.21.0, uv 0.13.16, yt-dlp 2026.12.12 and both halves of bgutil 2.0.2. Add libatomic1 for ARM64 Playwright and check Chromium startup in CI.
+- **Validation:** ARM64 builds, SHA-only rebuilds, source-only dependency cache hit, live Crawl4AI request with read-only root, provider ping and plugin import, 42 forward migrations and history checks on fresh PostgreSQL 17.12.
+- **Remaining:** Confirm hosted cache reuse across releases and live media processing. Publish the updated E2B template before rolling out dependent workers. Production maintenance is separate.
+- **Commits:** Uncommitted.
+
 ### 2026-12-05 — `vader/duo-closed-rail-nav` — Closed Duo: full-bleed detail hero; root navigation in the status column
 
 - **Status:** Complete.

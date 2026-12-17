@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="${BGUTIL_PROVIDER_IMAGE:-brainicism/bgutil-ytdlp-pot-provider:1.3.1}"
+IMAGE="${BGUTIL_PROVIDER_IMAGE:-brainicism/bgutil-ytdlp-pot-provider:2.0.2}"
 CONTAINER_NAME="${BGUTIL_PROVIDER_CONTAINER_NAME:-news_app_bgutil_provider}"
 HOST="${BGUTIL_PROVIDER_HOST:-127.0.0.1}"
 HOST_PORT="${BGUTIL_PROVIDER_PORT:-4416}"
@@ -52,5 +52,5 @@ exec docker run \
   --init \
   -p "${HOST}:${HOST_PORT}:${CONTAINER_PORT}" \
   "${docker_args[@]}" \
-  "$IMAGE" \
+  "$IMAGE" --host 0.0.0.0 \
   "${server_args[@]}"

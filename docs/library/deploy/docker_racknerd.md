@@ -75,9 +75,10 @@ GitHub Actions:
 The build job uses `ubuntu-latest` by default. Set the repository variable
 `NEWSLY_BUILD_RUNNER` to the label of a persistent self-hosted Linux builder to
 retain BuildKit and compilation state between releases. GitHub-hosted runners
-restore the same compilation cache through the workflow cache. Docker layer
-exports use the minimal cache graph so source-dependent binary layers are not
-uploaded as reusable dependency cache.
+cache the cargo-chef dependency stage separately with BuildKit’s maximum
+export mode. The deployment build reuses that stage on the same builder.
+The app and extractor exports use minimal mode. The local sccache mount
+survives only on persistent builders.
 
 The production services are defined in `docker-compose.production.yml`.
 `scripts/deploy_blue_green.sh` owns the release sequence. The active slot is

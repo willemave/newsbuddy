@@ -2,7 +2,7 @@ FROM python:3.13-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
+    UV_CACHE_DIR=/root/.cache/uv \
     UV_LINK_MODE=copy \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     CRAWL4_AI_BASE_DIRECTORY=/tmp/crawl4ai \
@@ -12,17 +12,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /service
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl poppler-utils \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir uv
+    && apt-get install -y --no-install-recommends ca-certificates curl libatomic1 poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=cache,target=/tmp/home/.cache/pip pip install uv==0.13.16
+RUN useradd --create-home --uid 10002 extractor
 
 COPY pyproject.toml uv.lock /service/
-RUN uv sync --frozen --no-dev --no-install-project \
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project \
     && /service/.venv/bin/playwright install --with-deps chromium \
-    && chmod -R a+rX /ms-playwright
+    && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY newsly_document_extractor /service/newsly_document_extractor
-RUN uv pip install --python /service/.venv/bin/python --no-deps . \
+# Source-only changes must rebuild the local wheel even when its version is unchanged.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-editable --reinstall-package newsly-document-extractor \
     && cd /tmp \
     && /service/.venv/bin/python -c "import newsly_document_extractor"
 
@@ -30,7 +35,6 @@ ARG NEWSLY_BUILD_SHA=development
 LABEL org.opencontainers.image.title="Newsly document extractor" \
     org.opencontainers.image.revision="${NEWSLY_BUILD_SHA}"
 
-RUN useradd --create-home --uid 10002 extractor
 USER extractor
 
 ENV DOCUMENT_EXTRACTOR_BIND_HOST=0.0.0.0 \
