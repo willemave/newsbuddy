@@ -34,7 +34,7 @@ x-newsly-app: &newsly-app
 
 services:
   postgres:
-    image: ${NEWSLY_POSTGRES_IMAGE:-postgres:15.18-bookworm}
+    image: ${NEWSLY_POSTGRES_IMAGE:-postgres:17.12-bookworm}
     container_name: newsly-postgres
     restart: unless-stopped
     environment:
