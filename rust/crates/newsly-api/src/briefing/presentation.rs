@@ -1,5 +1,9 @@
-use newsly_contracts::{AudioEpisodeStatus, BriefingNarrationResponse, BriefingNarrationScope};
-use newsly_db::AudioEpisodeProjection;
+use newsly_contracts::{
+    AudioEpisodeStatus, BriefingFirstRunPhase, BriefingFirstRunProgress,
+    BriefingFirstRunSourceOutcome, BriefingFirstRunSourceProgress, BriefingNarrationResponse,
+    BriefingNarrationScope, BriefingSegmentKind, ReadingExperience,
+};
+use newsly_db::{AudioEpisodeProjection, BriefingFirstRunProjection};
 use newsly_domain::{BriefingNarrationMetadata, NarrationScope};
 use serde::Deserialize;
 use serde_json::Value;
@@ -91,4 +95,115 @@ pub(super) fn present_narration(
         duration_seconds,
         chapters,
     })
+}
+
+pub(super) fn present_first_run(
+    run: &BriefingFirstRunProjection,
+    ready_category_keys: Vec<String>,
+) -> BriefingFirstRunProgress {
+    let connected_source_count = run.sources.len();
+    let mut completed_sources = Vec::new();
+    let mut pending = run
+        .sources
+        .iter()
+        .filter(|source| !matches!(source.status.as_str(), "processed" | "unavailable"))
+        .collect::<Vec<_>>();
+    pending.sort_by_key(|source| source.position);
+    for source in &run.sources {
+        let outcome = match source.status.as_str() {
+            "processed" => Some(BriefingFirstRunSourceOutcome::Processed),
+            "unavailable" => Some(BriefingFirstRunSourceOutcome::Unavailable),
+            _ => None,
+        };
+        if let Some(outcome) = outcome {
+            completed_sources.push(BriefingFirstRunSourceProgress {
+                display_name: source.display_name.clone(),
+                processed_item_count: source.processed_item_count.max(0),
+                outcome,
+            });
+        }
+    }
+    let all_done = completed_sources.len() == connected_source_count
+        && run
+            .tiers
+            .iter()
+            .all(|tier| tier.processing == 0 && tier.pending_sources == 0);
+    let phase = if all_done && !run.pending_news {
+        BriefingFirstRunPhase::Ready
+    } else if all_done {
+        BriefingFirstRunPhase::WaitingForContent
+    } else {
+        BriefingFirstRunPhase::Active
+    };
+    BriefingFirstRunProgress {
+        run_id: run.run_id,
+        revision: run.revision,
+        phase,
+        connected_source_count,
+        completed_sources,
+        active_sources: pending
+            .iter()
+            .take(2)
+            .map(|source| source.display_name.clone())
+            .collect(),
+        queued_sources: pending
+            .iter()
+            .skip(2)
+            .map(|source| source.display_name.clone())
+            .collect(),
+        ready_category_keys,
+        tiers: run
+            .tiers
+            .iter()
+            .map(|tier| newsly_contracts::BriefingFirstRunTierProgress {
+                tier: tier.tier.clone(),
+                source_names: tier.source_names.clone(),
+                discovered: tier.discovered,
+                ready: tier.ready,
+                processing: tier.processing,
+                failed: tier.failed,
+                skipped: tier.skipped,
+                source_count: tier.source_count,
+                pending_sources: tier.pending_sources,
+                unavailable_sources: tier.unavailable_sources,
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn parse_reading_experience(value: &str) -> ReadingExperience {
+    if value == "briefing" {
+        ReadingExperience::Briefing
+    } else {
+        ReadingExperience::Stories
+    }
+}
+
+pub(super) const fn reading_experience_str(value: ReadingExperience) -> &'static str {
+    match value {
+        ReadingExperience::Stories => "stories",
+        ReadingExperience::Briefing => "briefing",
+    }
+}
+
+pub(super) fn parse_segment_kind(value: &str) -> BriefingSegmentKind {
+    match value {
+        "story_group" => BriefingSegmentKind::StoryGroup,
+        "prose_roundup" => BriefingSegmentKind::ProseRoundup,
+        _ => BriefingSegmentKind::Card,
+    }
+}
+
+pub(super) fn briefing_etag(
+    user_id: i64,
+    version: i32,
+    run_id: i64,
+    revision: i32,
+    reading_experience: &str,
+) -> String {
+    let hex = newsly_domain::sha256_hex(
+        format!("briefing:{user_id}:v{version}:o{run_id}.{revision}:re:{reading_experience}")
+            .as_bytes(),
+    );
+    format!("W/\"{}\"", &hex[..24])
 }

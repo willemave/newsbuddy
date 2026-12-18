@@ -24,6 +24,10 @@ impl BriefingRefreshWorkerConfig {
                 news_window_max: parse_usize("BRIEFING_NEWS_WINDOW_MAX", 4)?,
                 new_lens_min_items: parse_usize("BRIEFING_NEW_LENS_MIN_ITEMS", 3)?,
                 pending_max_age_seconds: parse_i64("BRIEFING_PENDING_MAX_AGE_SECONDS", 1_500)?,
+                story_group_coalesce_seconds: parse_i64(
+                    "BRIEFING_STORY_GROUP_COALESCE_SECONDS",
+                    120,
+                )?,
                 max_news_lenses: parse_usize("BRIEFING_MAX_NEWS_LENSES", 10)?,
                 category_cluster_similarity: parse_f64(
                     "BRIEFING_CATEGORY_CLUSTER_SIMILARITY",
@@ -143,6 +147,7 @@ mod tests {
                 news_window_max: 4,
                 new_lens_min_items: 3,
                 pending_max_age_seconds: 1_500,
+                story_group_coalesce_seconds: 120,
                 max_news_lenses: 10,
                 category_cluster_similarity: 0.62,
                 centroid_max_weight: 32,

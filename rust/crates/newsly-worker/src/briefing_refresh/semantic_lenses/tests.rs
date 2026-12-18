@@ -293,6 +293,7 @@ fn category_budget_config() -> BriefingRefreshConfig {
         news_window_max: 4,
         new_lens_min_items: 3,
         pending_max_age_seconds: 0,
+        story_group_coalesce_seconds: 0,
         max_news_lenses: 3,
         category_cluster_similarity: 0.9,
         centroid_max_weight: 32,

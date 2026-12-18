@@ -71,6 +71,8 @@ async fn stale_card_recomposes_in_place_and_keeps_its_position(pool: PgPool) {
             }],
             kind: batch.kind,
         }],
+        roundup_appends: Vec::new(),
+        roundup_compactions: Vec::new(),
         embedding_usage: Vec::new(),
         finalized_at: Utc::now(),
         prepared,

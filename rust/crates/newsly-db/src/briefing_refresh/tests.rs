@@ -16,6 +16,7 @@ pub(super) fn test_config() -> BriefingRefreshConfig {
         news_window_max: 4,
         new_lens_min_items: 3,
         pending_max_age_seconds: 1_500,
+        story_group_coalesce_seconds: 120,
         max_news_lenses: 10,
         category_cluster_similarity: 0.62,
         centroid_max_weight: 32,
@@ -165,6 +166,8 @@ pub(super) fn article_publication(prepared: PreparedBriefingRefresh) -> Briefing
             },
         }],
         compactions: Vec::new(),
+        roundup_appends: Vec::new(),
+        roundup_compactions: Vec::new(),
         embedding_usage: Vec::new(),
         finalized_at: Utc::now(),
         prepared,
@@ -729,7 +732,7 @@ async fn assigned_news_backlog_composition_is_bounded_and_drains_without_losing_
     sqlx::query("INSERT INTO briefing_pending_sources(user_id,source_kind,source_id,lens_key,enqueued_at) SELECT $1::bigint::integer,'news',id,CASE WHEN platform='hackernews' THEN 'news-a' ELSE 'news-b' END,timezone('UTC',now()) - interval '1 hour' FROM news_items ORDER BY id")
         .bind(user_id).execute(&pool).await.unwrap();
     let mut tx = pool.begin().await.unwrap();
-    let first = super::preparation::load_append_batches(
+    let first = super::preparation::load_news_group_batches(
         &mut tx,
         user_id,
         BriefingRefreshMode::Append,
@@ -750,7 +753,7 @@ async fn assigned_news_backlog_composition_is_bounded_and_drains_without_losing_
         .flat_map(|batch| &batch.pending_rows)
         .map(|pending| pending.id)
         .collect();
-    let full = super::preparation::load_append_batches(
+    let full = super::preparation::load_news_group_batches(
         &mut tx,
         user_id,
         BriefingRefreshMode::Full,
@@ -771,7 +774,7 @@ async fn assigned_news_backlog_composition_is_bounded_and_drains_without_losing_
     .execute(&mut *tx)
     .await
     .unwrap();
-    let next = super::preparation::load_append_batches(
+    let next = super::preparation::load_news_group_batches(
         &mut tx,
         user_id,
         BriefingRefreshMode::Append,
@@ -942,3 +945,5 @@ async fn pending_pruning_preserves_visibility_cluster_reads_and_source_kinds(poo
 
 #[path = "category_routing_tests.rs"]
 mod category_routing_tests;
+#[path = "story_group_tests.rs"]
+mod story_group_tests;

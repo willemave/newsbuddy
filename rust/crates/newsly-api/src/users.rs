@@ -197,8 +197,8 @@ fn normalize_twitter_username(value: &str) -> Result<Option<String>, String> {
 
 pub(super) fn user_response(profile: UserProfileProjection) -> UserResponse {
     let reading_experience = match profile.reading_experience.as_str() {
-        "classic" => ReadingExperience::Classic,
-        _ => ReadingExperience::Briefing,
+        "briefing" => ReadingExperience::Briefing,
+        _ => ReadingExperience::Stories,
     };
     UserResponse {
         email: profile.email,
@@ -304,7 +304,7 @@ mod tests {
     fn retired_council_personas_do_not_block_profile_updates() {
         let payload = serde_json::from_value(serde_json::json!({
             "full_name": "  Ada Lovelace  ",
-            "reading_experience": "classic",
+            "reading_experience": "stories",
             "council_personas": [{
                 "id": "",
                 "display_name": "",
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(patch.full_name, Some(Some("Ada Lovelace".to_owned())));
         assert_eq!(
             patch.reading_experience,
-            Some(ReadingExperience::Classic.as_str().to_owned())
+            Some(ReadingExperience::Stories.as_str().to_owned())
         );
     }
 }

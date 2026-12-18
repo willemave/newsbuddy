@@ -1,11 +1,12 @@
 //! Final Briefing publication, compaction, retirement, and usage persistence.
 
 use super::{
-    BTreeMap, BTreeSet, BriefingCompactionKind, BriefingRefreshApplyOutcome, BriefingRefreshConfig,
-    BriefingRefreshMode, BriefingRefreshPublication, BriefingRefreshRepositoryError,
-    ComposedBriefingAppend, ComposedBriefingCompaction, ComposedBriefingSegment,
-    DEFAULT_MASTHEAD_DECK, HashSet, NaiveDateTime, Postgres, PreparedBriefingRefresh, Transaction,
-    Utc, Value, json,
+    BTreeMap, BTreeSet, BriefingCompactionKind, BriefingEmbeddingUsage,
+    BriefingRefreshApplyOutcome, BriefingRefreshConfig, BriefingRefreshMode,
+    BriefingRefreshPublication, BriefingRefreshRepositoryError, ComposedBriefingAppend,
+    ComposedBriefingCompaction, ComposedBriefingSegment, ComposedNewsRoundup,
+    ComposedNewsRoundupCompaction, DEFAULT_MASTHEAD_DECK, HashSet, NaiveDateTime, Postgres,
+    PreparedBriefingRefresh, Transaction, Utc, Value, json,
     preparation::{ensure_state, lock_state},
     sources::{json_strings, load_eligible_sources_for_keys, u64_to_i32},
 };
@@ -45,7 +46,9 @@ pub async fn apply_briefing_refresh(
             r#"
             UPDATE briefing_segments
             SET status = 'compacted', updated_at = timezone('UTC', clock_timestamp())
-            WHERE user_id = $1::bigint AND status IN ('active', 'degraded')
+            WHERE user_id = $1::bigint
+              AND segment_kind <> 'story_group'
+              AND status IN ('active', 'degraded')
             "#,
         )
         .bind(prepared.user_id)
@@ -108,6 +111,78 @@ pub async fn apply_briefing_refresh(
             }
         }
     }
+    let mut roundup_stale = false;
+    if prepared.mode == BriefingRefreshMode::Full && !publication.roundup_appends.is_empty() {
+        let roundups_current = roundups_are_fenced(
+            transaction,
+            prepared.user_id,
+            &publication.roundup_appends,
+            true,
+        )
+        .await?
+            && full_roundups_preserve_coverage(
+                transaction,
+                prepared.user_id,
+                &publication.roundup_appends,
+            )
+            .await?;
+        if roundups_current {
+            compacted += sqlx::query(
+                r#"
+                UPDATE briefing_news_roundups
+                SET status = 'compacted', updated_at = timezone('UTC', clock_timestamp())
+                WHERE user_id = $1::bigint AND status IN ('active', 'degraded')
+                "#,
+            )
+            .bind(prepared.user_id)
+            .execute(&mut **transaction)
+            .await?
+            .rows_affected() as usize;
+            for roundup in &publication.roundup_appends {
+                persist_news_roundup(transaction, prepared, roundup).await?;
+                appended += 1;
+            }
+        } else {
+            roundup_stale = true;
+        }
+    } else {
+        // Stage 2 News prose roundups fence on their exact story_segment_ids rather than the
+        // global Briefing version so reading an unrelated story never discards paid prose.
+        for roundup in &publication.roundup_appends {
+            if roundups_are_fenced(
+                transaction,
+                prepared.user_id,
+                std::slice::from_ref(roundup),
+                false,
+            )
+            .await?
+            {
+                persist_news_roundup(transaction, prepared, roundup).await?;
+                appended += 1;
+            } else {
+                roundup_stale = true;
+            }
+        }
+    }
+    for plan in &publication.roundup_compactions {
+        if roundup_compaction_is_current(transaction, prepared.user_id, plan).await? {
+            for roundup in &plan.roundups {
+                persist_news_roundup(transaction, prepared, roundup).await?;
+            }
+            compacted += sqlx::query(
+                r#"
+                UPDATE briefing_news_roundups
+                SET status = 'compacted', updated_at = timezone('UTC', clock_timestamp())
+                WHERE user_id = $1::bigint AND id = ANY($2::bigint[])
+                "#,
+            )
+            .bind(prepared.user_id)
+            .bind(&plan.donor_roundup_ids)
+            .execute(&mut **transaction)
+            .await?
+            .rows_affected() as usize;
+        }
+    }
     persist_embedding_usage(transaction, publication).await?;
     let retired = retire_read_segments(transaction, prepared.user_id).await?;
     let idle_retired = retire_idle_lenses(transaction, prepared.user_id, config).await?;
@@ -149,13 +224,16 @@ pub async fn apply_briefing_refresh(
         .await?;
     }
     let delay = next_sweep_delay(transaction, prepared.user_id, config).await?;
+    let has_non_roundup_writes = !publication.append_segments.is_empty()
+        || !publication.compactions.is_empty()
+        || prepared.mode == BriefingRefreshMode::Full;
     Ok(BriefingRefreshApplyOutcome {
         version,
         appended_segments: appended,
         compacted_segments: compacted,
         recomposed_cards: recomposed,
         retired_segments: retired + idle_retired,
-        stale: version_stale || !append_current,
+        stale: (has_non_roundup_writes && (version_stale || !append_current)) || roundup_stale,
         next_sweep_delay_seconds: delay,
     })
 }
@@ -167,7 +245,7 @@ async fn full_publication_preserves_coverage(
 ) -> Result<bool, sqlx::Error> {
     let old = sqlx::query_scalar::<_, Value>(
         "SELECT source_keys::jsonb FROM briefing_segments
-         WHERE user_id=$1::bigint AND status IN ('active','degraded') FOR UPDATE",
+         WHERE user_id=$1::bigint AND segment_kind <> 'story_group' AND status IN ('active','degraded') FOR UPDATE",
     )
     .bind(user_id)
     .fetch_all(&mut **transaction)
@@ -329,11 +407,11 @@ pub(super) async fn persist_segment(
     sqlx::query(
         r#"
         INSERT INTO briefing_segments (
-            lens_id, user_id, blocks, markdown_raw, narration_text, source_keys,
+            lens_id, user_id, segment_kind, blocks, markdown_raw, narration_text, source_keys,
             event_groups, status, model, prompt_version, warnings, created_at, updated_at
         )
         VALUES (
-            $1::bigint::integer, $2::bigint::integer, $3, $4, $5, $6, $7,
+            $1::bigint::integer, $2::bigint::integer, 'card', $3, $4, $5, $6, $7,
             'active', $8, $9, '[]'::jsonb,
             timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
         )
@@ -353,11 +431,197 @@ pub(super) async fn persist_segment(
     Ok(())
 }
 
+async fn persist_news_roundup(
+    transaction: &mut Transaction<'static, Postgres>,
+    prepared: &PreparedBriefingRefresh,
+    roundup: &ComposedNewsRoundup,
+) -> Result<(), BriefingRefreshRepositoryError> {
+    sqlx::query(
+        r#"
+        INSERT INTO briefing_news_roundups (
+            lens_id, user_id, story_segment_ids, blocks, markdown_raw, narration_text,
+            source_keys, event_groups, status, model, prompt_version, warnings,
+            created_at, updated_at
+        )
+        VALUES (
+            $1::bigint::integer, $2::bigint::integer, $3, $4, $5, $6,
+            $7, $8, 'active', $9, $10, '[]'::jsonb,
+            timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
+        )
+        "#,
+    )
+    .bind(roundup.segment.lens.id)
+    .bind(prepared.user_id)
+    .bind(&roundup.story_segment_ids)
+    .bind(&roundup.segment.blocks)
+    .bind(&roundup.segment.markdown_raw)
+    .bind(&roundup.segment.narration_text)
+    .bind(json!(roundup.segment.source_keys))
+    .bind(json!(roundup.segment.event_groups))
+    .bind(&roundup.segment.model)
+    .bind(&roundup.segment.prompt_version)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+async fn roundups_are_fenced(
+    transaction: &mut Transaction<'static, Postgres>,
+    user_id: i64,
+    roundups: &[ComposedNewsRoundup],
+    allow_existing_roundup: bool,
+) -> Result<bool, BriefingRefreshRepositoryError> {
+    let mut story_ids = BTreeSet::new();
+    let mut source_keys = Vec::new();
+    for roundup in roundups {
+        if roundup.story_segment_ids.is_empty() {
+            return Ok(false);
+        }
+        story_ids.extend(roundup.story_segment_ids.iter().copied());
+        source_keys.extend(roundup.segment.source_keys.iter().cloned());
+    }
+    let ids = story_ids.into_iter().collect::<Vec<_>>();
+    let active_rows = sqlx::query_as::<_, (i64, Value)>(
+        r#"
+        SELECT id::bigint, source_keys::jsonb
+        FROM briefing_segments
+        WHERE user_id = $1::bigint
+          AND id = ANY($2::bigint[])
+          AND segment_kind = 'story_group'
+          AND status IN ('active', 'degraded')
+        ORDER BY id
+        FOR UPDATE
+        "#,
+    )
+    .bind(user_id)
+    .bind(&ids)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if active_rows.len() != ids.len() {
+        return Ok(false);
+    }
+    let active_by_id = active_rows
+        .into_iter()
+        .map(|(id, keys)| (id, json_strings(&keys).into_iter().collect::<BTreeSet<_>>()))
+        .collect::<BTreeMap<_, _>>();
+    for roundup in roundups {
+        let mut expected_keys = BTreeSet::new();
+        for id in &roundup.story_segment_ids {
+            let Some(keys) = active_by_id.get(id) else {
+                return Ok(false);
+            };
+            expected_keys.extend(keys.iter().cloned());
+        }
+        let actual_keys = roundup
+            .segment
+            .source_keys
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        if actual_keys != expected_keys {
+            return Ok(false);
+        }
+    }
+    if !allow_existing_roundup {
+        let already_covered: bool = sqlx::query_scalar(
+            r#"
+            SELECT EXISTS (
+                SELECT 1 FROM briefing_news_roundups
+                WHERE user_id = $1::bigint
+                  AND status IN ('active', 'degraded')
+                  AND story_segment_ids && $2::bigint[]
+            )
+            "#,
+        )
+        .bind(user_id)
+        .bind(&ids)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if already_covered {
+            return Ok(false);
+        }
+    }
+    let eligible = load_eligible_sources_for_keys(transaction, user_id, &source_keys).await?;
+    Ok(eligible.len() == source_keys.iter().collect::<HashSet<_>>().len())
+}
+
+async fn full_roundups_preserve_coverage(
+    transaction: &mut Transaction<'static, Postgres>,
+    user_id: i64,
+    roundups: &[ComposedNewsRoundup],
+) -> Result<bool, sqlx::Error> {
+    let old = sqlx::query_scalar::<_, Value>(
+        "SELECT source_keys::jsonb FROM briefing_news_roundups WHERE user_id = $1::bigint AND status IN ('active', 'degraded') FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let old_keys = old.iter().flat_map(json_strings).collect::<Vec<_>>();
+    let eligible = load_eligible_sources_for_keys(transaction, user_id, &old_keys).await?;
+    let replacement = roundups
+        .iter()
+        .flat_map(|roundup| &roundup.segment.source_keys)
+        .collect::<HashSet<_>>();
+    Ok(eligible.keys().all(|key| replacement.contains(key)))
+}
+
+async fn roundup_compaction_is_current(
+    transaction: &mut Transaction<'static, Postgres>,
+    user_id: i64,
+    plan: &ComposedNewsRoundupCompaction,
+) -> Result<bool, BriefingRefreshRepositoryError> {
+    if plan.donor_roundup_ids.is_empty() {
+        return Ok(false);
+    }
+    let active_donors = sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT id::bigint
+        FROM briefing_news_roundups
+        WHERE user_id = $1::bigint
+          AND id = ANY($2::bigint[])
+          AND status IN ('active', 'degraded')
+        ORDER BY id
+        FOR UPDATE
+        "#,
+    )
+    .bind(user_id)
+    .bind(&plan.donor_roundup_ids)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let expected_donors = plan
+        .donor_roundup_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>();
+    if active_donors.into_iter().collect::<BTreeSet<_>>() != expected_donors {
+        return Ok(false);
+    }
+    if plan.roundups.is_empty() {
+        return Ok(plan.story_segment_ids.is_empty());
+    }
+    roundups_are_fenced(transaction, user_id, &plan.roundups, true).await
+}
+
 pub(super) async fn persist_embedding_usage(
     transaction: &mut Transaction<'static, Postgres>,
     publication: &BriefingRefreshPublication,
 ) -> Result<(), sqlx::Error> {
-    for usage in &publication.embedding_usage {
+    persist_embedding_usage_records(
+        transaction,
+        publication.prepared.task_id,
+        publication.prepared.user_id,
+        &publication.embedding_usage,
+    )
+    .await
+}
+
+pub(super) async fn persist_embedding_usage_records(
+    transaction: &mut Transaction<'_, Postgres>,
+    task_id: i64,
+    user_id: i64,
+    embedding_usage: &[BriefingEmbeddingUsage],
+) -> Result<(), sqlx::Error> {
+    for usage in embedding_usage {
         let total = usage
             .usage
             .input_tokens
@@ -379,8 +643,8 @@ pub(super) async fn persist_embedding_usage(
         .bind(&usage.provider)
         .bind(&usage.model)
         .bind(&usage.provider_response_id)
-        .bind(publication.prepared.task_id)
-        .bind(publication.prepared.user_id)
+        .bind(task_id)
+        .bind(user_id)
         .bind(u64_to_i32(usage.usage.request_count))
         .bind(u64_to_i32(usage.usage.input_tokens))
         .bind(u64_to_i32(usage.usage.output_tokens))
@@ -401,28 +665,52 @@ pub(super) async fn retire_read_segments(
     .bind(user_id)
     .fetch_all(&mut **transaction)
     .await?;
+    let roundups = sqlx::query_as::<_, (i64, Value)>(
+        "SELECT id::bigint, source_keys::jsonb FROM briefing_news_roundups WHERE user_id = $1::bigint AND status IN ('active', 'degraded') FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await?;
     let all_keys = segments
         .iter()
+        .chain(roundups.iter())
         .flat_map(|(_, keys)| json_strings(keys))
         .collect::<Vec<_>>();
     let read = crate::briefing::read_source_keys(transaction, user_id, &all_keys).await?;
-    let ids = segments
+    let seg_ids = segments
         .into_iter()
         .filter_map(|(id, keys)| {
             let keys = json_strings(&keys);
             (!keys.is_empty() && keys.iter().all(|key| read.contains(key))).then_some(id)
         })
         .collect::<Vec<_>>();
-    if ids.is_empty() {
-        return Ok(0);
+    let roundup_ids = roundups
+        .into_iter()
+        .filter_map(|(id, keys)| {
+            let keys = json_strings(&keys);
+            (!keys.is_empty() && keys.iter().all(|key| read.contains(key))).then_some(id)
+        })
+        .collect::<Vec<_>>();
+    let mut retired = 0_usize;
+    if !seg_ids.is_empty() {
+        retired += sqlx::query(
+            "UPDATE briefing_segments SET status = 'retired', updated_at = timezone('UTC', clock_timestamp()) WHERE id = ANY($1::bigint[])",
+        )
+        .bind(&seg_ids)
+        .execute(&mut **transaction)
+        .await?
+        .rows_affected() as usize;
     }
-    Ok(sqlx::query(
-        "UPDATE briefing_segments SET status = 'retired', updated_at = timezone('UTC', clock_timestamp()) WHERE id = ANY($1::bigint[])",
-    )
-    .bind(&ids)
-    .execute(&mut **transaction)
-    .await?
-    .rows_affected() as usize)
+    if !roundup_ids.is_empty() {
+        retired += sqlx::query(
+            "UPDATE briefing_news_roundups SET status = 'retired', updated_at = timezone('UTC', clock_timestamp()) WHERE id = ANY($1::bigint[])",
+        )
+        .bind(&roundup_ids)
+        .execute(&mut **transaction)
+        .await?
+        .rows_affected() as usize;
+    }
+    Ok(retired)
 }
 
 pub(super) async fn retire_idle_lenses(
@@ -441,6 +729,10 @@ pub(super) async fn retire_idle_lenses(
           AND NOT EXISTS (
               SELECT 1 FROM briefing_segments AS segment
               WHERE segment.lens_id = lens.id AND segment.status IN ('active', 'degraded')
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM briefing_news_roundups AS roundup
+              WHERE roundup.lens_id = lens.id AND roundup.status IN ('active', 'degraded')
           )
           AND NOT EXISTS (
               SELECT 1 FROM briefing_pending_sources AS pending
@@ -495,19 +787,44 @@ pub(super) async fn next_sweep_delay(
                   OR (lens.status = 'active' AND lens.tier = 'news')
               )
             GROUP BY coalesce(pending.lens_key, '__unassigned__')
+        ), uncomposed_by_lens AS (
+            SELECT segment.lens_id,
+                   count(*)::bigint AS group_count,
+                   min(segment.created_at) AS oldest_at
+            FROM briefing_segments AS segment
+            JOIN briefing_lenses AS lens ON lens.id = segment.lens_id
+            WHERE segment.user_id = $1::bigint
+              AND segment.segment_kind = 'story_group'
+              AND segment.status IN ('active', 'degraded')
+              AND lens.status = 'active' AND lens.tier = 'news'
+              AND NOT EXISTS (
+                  SELECT 1 FROM briefing_news_roundups AS roundup
+                  WHERE roundup.user_id = $1::bigint
+                    AND roundup.status IN ('active', 'degraded')
+                    AND roundup.story_segment_ids @> ARRAY[segment.id::bigint]
+              )
+            GROUP BY segment.lens_id
+        ), deadlines AS (
+            SELECT CASE WHEN source_count >= $2
+                        THEN timezone('UTC', clock_timestamp())
+                        ELSE oldest_at + ($4::text || ' seconds')::interval
+                   END AS due_at
+            FROM pending_by_lens
+            UNION ALL
+            SELECT CASE WHEN group_count >= $2
+                        THEN timezone('UTC', clock_timestamp())
+                        ELSE oldest_at + ($3::text || ' seconds')::interval
+                   END AS due_at
+            FROM uncomposed_by_lens
         )
-        SELECT min(
-            CASE WHEN source_count >= $2
-                 THEN timezone('UTC', clock_timestamp())
-                 ELSE oldest_at + ($3::text || ' seconds')::interval
-            END
-        )
-        FROM pending_by_lens
+        SELECT min(due_at)
+        FROM deadlines
         "#,
     )
     .bind(user_id)
     .bind(i64::try_from(config.window_min).unwrap_or(i64::MAX))
     .bind(config.pending_max_age_seconds)
+    .bind(config.story_group_coalesce_seconds)
     .fetch_one(&mut **transaction)
     .await?;
     let pending_delay =

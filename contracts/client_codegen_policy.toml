@@ -154,6 +154,11 @@ targets = ["app_swift"]
 open = false
 
 [[enums]]
+schema = "BriefingSegmentKind"
+targets = ["app_swift"]
+open = true
+
+[[enums]]
 schema = "BriefingBlockType"
 targets = ["app_swift"]
 open = false
@@ -599,7 +604,7 @@ equatable_models = [
 "IntegrationDisconnectResponse.status" = '"disconnected"'
 "SubmissionStatusResponse.submission_kind" = '"content"'
 "SubmissionStatusResponse.outcome" = '"processing"'
-"UserResponse.reading_experience" = '"briefing"'
+"UserResponse.reading_experience" = '"stories"'
 "ContentDetailResponse.is_read" = "false"
 "ContentDetailResponse.is_saved_to_knowledge" = "false"
 "ContentDetailResponse.body_available" = "false"
@@ -622,6 +627,7 @@ equatable_models = [
 "AudioEpisodeResponse.read_on_play_content_ids" = "[]"
 "AudioEpisodeResponse.read_on_play_news_item_ids" = "[]"
 "BriefingIndexResponse.lenses" = "[]"
+"BriefingIndexResponse.reading_experience" = '"stories"'
 "BriefingFirstRunProgress.completed_sources" = "[]"
 "BriefingFirstRunProgress.active_sources" = "[]"
 "BriefingFirstRunProgress.queued_sources" = "[]"
@@ -631,8 +637,13 @@ equatable_models = [
 "BriefingLensResponse.segments" = "[]"
 "BriefingLensResponse.sources" = "[]"
 "BriefingLensResponse.has_more" = "false"
+"BriefingLensResponse.reading_experience" = '"stories"'
 "BriefingSegmentDto.blocks" = "[]"
 "BriefingSegmentDto.source_keys" = "[]"
+"BriefingSegmentDto.kind" = '"card"'
+"BriefingStoryGroupDto.related_source_keys" = "[]"
+"NewsItemDetailResponse.related_coverage" = "[]"
+"NewsItemDetailResponse.related_coverage_total" = "0"
 "BriefingSourceDto.read" = "false"
 "BriefingDigSearchResponse.results" = "[]"
 "XOAuthStartResponse.scopes" = "[]"

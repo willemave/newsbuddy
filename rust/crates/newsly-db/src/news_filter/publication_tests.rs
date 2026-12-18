@@ -30,6 +30,9 @@ async fn publication(pool: &PgPool, label: &str) -> (i64, i64, BriefingRefreshPu
             prepared_state_changed: false,
             append_batches: vec![],
             compaction_batches: vec![],
+            news_group_batches: vec![],
+            news_roundup_batches: vec![],
+            news_roundup_compactions: vec![],
         },
         append_segments: vec![ComposedBriefingAppend {
             pending_rows: vec![BriefingPendingIdentity {
@@ -57,6 +60,8 @@ async fn publication(pool: &PgPool, label: &str) -> (i64, i64, BriefingRefreshPu
             },
         }],
         compactions: vec![],
+        roundup_appends: vec![],
+        roundup_compactions: vec![],
         embedding_usage: vec![],
         finalized_at: chrono::Utc::now(),
     };

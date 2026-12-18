@@ -102,7 +102,7 @@ pub async fn find_or_create_apple_user(
             TRUE,
             FALSE,
             FALSE,
-            'briefing',
+            'stories',
             timezone('UTC', now()),
             timezone('UTC', now())
         )
@@ -175,7 +175,7 @@ pub async fn create_or_update_debug_user(
                 created_at,
                 updated_at
             )
-            VALUES ($1, $2, 'Debug User', FALSE, TRUE, FALSE, FALSE, 'briefing', NOW(), NOW())
+            VALUES ($1, $2, 'Debug User', FALSE, TRUE, FALSE, FALSE, 'stories', NOW(), NOW())
             RETURNING id::bigint
             ",
         )
@@ -185,15 +185,27 @@ pub async fn create_or_update_debug_user(
         .await?;
         (user_id, true)
     };
+    let changed_experience = if let Some(reading_experience) = &patch.reading_experience {
+        sqlx::query(
+            "UPDATE users SET reading_experience = $1, updated_at = NOW() WHERE id = $2::bigint AND reading_experience IS DISTINCT FROM $1",
+        )
+        .bind(reading_experience)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await?
+        .rows_affected()
+            > 0
+    } else {
+        false
+    };
     sqlx::query(
         r"
         UPDATE users
         SET
             has_completed_onboarding = COALESCE($2, has_completed_onboarding),
             has_completed_new_user_tutorial = COALESCE($3, has_completed_new_user_tutorial),
-            reading_experience = COALESCE($4, reading_experience),
             updated_at = CASE
-                WHEN $2::boolean IS NOT NULL OR $3::boolean IS NOT NULL OR $4::text IS NOT NULL
+                WHEN $2::boolean IS NOT NULL OR $3::boolean IS NOT NULL
                 THEN NOW()
                 ELSE updated_at
             END
@@ -203,9 +215,14 @@ pub async fn create_or_update_debug_user(
     .bind(user_id)
     .bind(patch.has_completed_onboarding)
     .bind(patch.has_completed_new_user_tutorial)
-    .bind(&patch.reading_experience)
     .execute(&mut **transaction)
     .await?;
+    if changed_experience {
+        sqlx::query("UPDATE briefing_states SET version = version + 1 WHERE user_id = $1::bigint")
+            .bind(user_id)
+            .execute(&mut **transaction)
+            .await?;
+    }
     let profile = load_profile(&mut **transaction, user_id)
         .await?
         .ok_or(UserProfileRepositoryError::LostUser(user_id))?;
@@ -266,11 +283,22 @@ pub async fn update_user_profile(
             .await?;
     }
     if let Some(reading_experience) = &patch.reading_experience {
-        sqlx::query("UPDATE users SET reading_experience = $1, updated_at = NOW() WHERE id = $2")
-            .bind(reading_experience)
+        let changed = sqlx::query(
+            "UPDATE users SET reading_experience = $1, updated_at = NOW() WHERE id = $2 AND reading_experience IS DISTINCT FROM $1",
+        )
+        .bind(reading_experience)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await?
+        .rows_affected();
+        if changed > 0 {
+            sqlx::query(
+                "UPDATE briefing_states SET version = version + 1 WHERE user_id = $1::bigint",
+            )
             .bind(user_id)
             .execute(&mut **transaction)
             .await?;
+        }
     }
     load_profile(&mut **transaction, user_id).await
 }

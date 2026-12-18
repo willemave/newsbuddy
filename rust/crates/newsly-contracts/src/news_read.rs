@@ -47,6 +47,18 @@ pub struct NewsItemSummaryResponse {
     pub comment_count: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
+pub struct NewsRelatedCoverageItem {
+    pub id: i64,
+    pub title: String,
+    pub publisher: Option<String>,
+    pub aggregator: Option<String>,
+    pub url: String,
+    #[schemars(with = "Option<String>")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub published_at: Option<DateTime<Utc>>,
+}
+
 /// Canonical short-form News detail data.
 ///
 /// The constant compatibility fields keep already-installed Content-detail decoders working while
@@ -93,6 +105,10 @@ pub struct NewsItemDetailResponse {
     pub news_summary: Option<String>,
     #[serde(default)]
     pub can_subscribe: bool,
+    #[serde(default)]
+    pub related_coverage: Vec<NewsRelatedCoverageItem>,
+    #[serde(default)]
+    pub related_coverage_total: usize,
 }
 
 /// Paginated canonical News feed.
@@ -147,6 +163,8 @@ mod tests {
             news_key_points: Some(vec!["Point".to_owned()]),
             news_summary: Some("Summary".to_owned()),
             can_subscribe: false,
+            related_coverage: Vec::new(),
+            related_coverage_total: 0,
         };
 
         let value = serde_json::to_value(response).expect("serialize News detail");

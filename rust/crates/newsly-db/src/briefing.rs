@@ -8,8 +8,10 @@ use thiserror::Error;
 mod narration;
 mod read_state;
 mod source_loading;
+mod story_group_projection;
 use read_state::read_source_keys_pool;
 use source_loading::load_sources;
+use story_group_projection::attach_story_group_metadata;
 #[cfg(test)]
 mod tests;
 
@@ -40,11 +42,21 @@ pub struct BriefingLensProjection {
     pub position: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingStoryGroupProjection {
+    pub lead_source_key: String,
+    pub related_source_keys: Vec<String>,
+    pub source_count: usize,
+    pub newest_published_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BriefingSegmentProjection {
     pub id: i64,
     pub created_at: DateTime<Utc>,
     pub status: String,
+    pub kind: String,
+    pub story_group: Option<BriefingStoryGroupProjection>,
     pub narration_text: String,
     pub blocks: Value,
     pub source_keys: Vec<String>,
@@ -79,6 +91,7 @@ pub struct BriefingFirstRunProjection {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BriefingIndexProjection {
     pub state: BriefingStateProjection,
+    pub reading_experience: String,
     pub lenses: Vec<BriefingLensProjection>,
     pub segments: Vec<BriefingSegmentMetadataProjection>,
     pub read_source_keys: HashSet<String>,
@@ -91,6 +104,7 @@ pub struct BriefingIndexValidatorProjection {
     pub version: i32,
     pub first_run_id: i64,
     pub first_run_revision: i32,
+    pub reading_experience: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +131,8 @@ pub struct ContentBriefingSourceProjection {
 pub struct NewsBriefingSourceProjection {
     pub id: i64,
     pub platform: Option<String>,
+    pub source_label: Option<String>,
+    pub article_domain: Option<String>,
     pub summary_text: Option<String>,
     pub summary_key_points: Value,
     pub raw_metadata: Value,
@@ -152,6 +168,7 @@ pub enum BriefingSourceProjection {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BriefingLensPageProjection {
     pub state: BriefingStateProjection,
+    pub reading_experience: String,
     pub lens: BriefingLensProjection,
     pub segment_count: usize,
     pub all_source_keys: Vec<String>,
@@ -166,6 +183,7 @@ pub struct BriefingLensCursorProjection {
     pub lens_id: i64,
     pub segment_id: i64,
     pub created_at: NaiveDateTime,
+    pub presentation: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +240,7 @@ struct SegmentRow {
     id: i64,
     created_at: NaiveDateTime,
     status: String,
+    kind: String,
     narration_text: String,
     blocks: Value,
     source_keys: Value,
@@ -279,6 +298,8 @@ struct ContentSourceRow {
 struct NewsSourceRow {
     id: i64,
     platform: Option<String>,
+    source_label: Option<String>,
+    article_domain: Option<String>,
     summary_text: Option<String>,
     summary_key_points: Value,
     raw_metadata: Value,
@@ -365,10 +386,12 @@ pub async fn load_briefing_index_validator(
     .bind(user_id)
     .fetch_optional(pool)
     .await?;
+    let reading_experience = load_user_reading_experience(pool, user_id).await?;
     Ok(BriefingIndexValidatorProjection {
         version,
         first_run_id: first_run.as_ref().map_or(0, |run| run.id),
         first_run_revision: first_run.map_or(0, |run| run.revision),
+        reading_experience,
     })
 }
 
@@ -377,6 +400,7 @@ pub async fn load_briefing_index(
     user_id: i64,
 ) -> Result<BriefingIndexProjection, BriefingRepositoryError> {
     let state = load_state(pool, user_id).await?;
+    let reading_experience = load_user_reading_experience(pool, user_id).await?;
     let lenses = sqlx::query_as::<_, BriefingLensProjection>(
         r#"
         SELECT id::bigint AS id, key, tier, title, deck, position
@@ -388,17 +412,45 @@ pub async fn load_briefing_index(
     .bind(user_id)
     .fetch_all(pool)
     .await?;
-    let segments = sqlx::query_as::<_, SegmentMetadataRow>(
-        r#"
-        SELECT id::bigint AS id, lens_id::bigint AS lens_id, created_at,
-               source_keys::jsonb AS source_keys
-        FROM briefing_segments
-        WHERE user_id = $1::bigint AND status IN ('active', 'degraded')
-        "#,
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?
+    let segments = if reading_experience == "briefing" {
+        sqlx::query_as::<_, SegmentMetadataRow>(
+            r#"
+            SELECT segment.id::bigint AS id, segment.lens_id::bigint AS lens_id,
+                   segment.created_at, segment.source_keys::jsonb AS source_keys
+            FROM briefing_segments AS segment
+            JOIN briefing_lenses AS lens ON lens.id = segment.lens_id
+            WHERE segment.user_id = $1::bigint
+              AND segment.status IN ('active', 'degraded')
+              AND lens.tier <> 'news'
+            UNION ALL
+            SELECT roundup.id::bigint AS id, roundup.lens_id::bigint AS lens_id,
+                   roundup.created_at, roundup.source_keys::jsonb AS source_keys
+            FROM briefing_news_roundups AS roundup
+            JOIN briefing_lenses AS lens ON lens.id = roundup.lens_id
+            WHERE roundup.user_id = $1::bigint
+              AND roundup.status IN ('active', 'degraded')
+              AND lens.tier = 'news'
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?
+    } else {
+        sqlx::query_as::<_, SegmentMetadataRow>(
+            r#"
+            SELECT segment.id::bigint AS id, segment.lens_id::bigint AS lens_id,
+                   segment.created_at, segment.source_keys::jsonb AS source_keys
+            FROM briefing_segments AS segment
+            JOIN briefing_lenses AS lens ON lens.id = segment.lens_id
+            WHERE segment.user_id = $1::bigint
+              AND segment.status IN ('active', 'degraded')
+              AND (lens.tier <> 'news' OR segment.segment_kind = 'story_group')
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?
+    }
     .into_iter()
     .map(|row| segment_metadata_from_row(&row))
     .collect::<Vec<_>>();
@@ -423,6 +475,7 @@ pub async fn load_briefing_index(
     let first_run = load_first_run(pool, user_id).await?;
     Ok(BriefingIndexProjection {
         state,
+        reading_experience,
         lenses,
         segments,
         read_source_keys,
@@ -456,49 +509,165 @@ pub async fn load_briefing_lens_page(
     if cursor.is_some_and(|cursor| cursor.lens_id != lens.id) {
         return Err(BriefingRepositoryError::CursorWrongLens);
     }
-    let metadata = sqlx::query_as::<_, SegmentMetadataRow>(
-        r#"
-        SELECT id::bigint AS id, lens_id::bigint AS lens_id, created_at,
-               source_keys::jsonb AS source_keys
-        FROM briefing_segments
-        WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
-        ORDER BY created_at DESC, id DESC
-        "#,
-    )
-    .bind(lens.id)
-    .fetch_all(pool)
-    .await?
+    let reading_experience = load_user_reading_experience(pool, user_id).await?;
+    let use_prose_roundups = lens.tier == "news" && reading_experience == "briefing";
+    let active_presentation = if lens.tier == "news" {
+        reading_experience.as_str()
+    } else {
+        "card"
+    };
+    if let Some(cursor) = cursor
+        && let Some(cursor_presentation) = cursor.presentation.as_deref()
+        && cursor_presentation != active_presentation
+    {
+        return Err(BriefingRepositoryError::StaleCursor);
+    }
+    let metadata = if use_prose_roundups {
+        sqlx::query_as::<_, SegmentMetadataRow>(
+            r#"
+            SELECT id::bigint AS id, lens_id::bigint AS lens_id, created_at,
+                   source_keys::jsonb AS source_keys
+            FROM briefing_news_roundups
+            WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
+            ORDER BY created_at DESC, id DESC
+            "#,
+        )
+        .bind(lens.id)
+        .fetch_all(pool)
+        .await?
+    } else if lens.tier == "news" {
+        sqlx::query_as::<_, SegmentMetadataRow>(
+            r#"
+            SELECT id::bigint AS id, lens_id::bigint AS lens_id, created_at,
+                   source_keys::jsonb AS source_keys
+            FROM briefing_segments
+            WHERE lens_id = $1::bigint
+              AND segment_kind = 'story_group'
+              AND status IN ('active', 'degraded')
+            ORDER BY created_at DESC, id DESC
+            "#,
+        )
+        .bind(lens.id)
+        .fetch_all(pool)
+        .await?
+    } else {
+        sqlx::query_as::<_, SegmentMetadataRow>(
+            r#"
+            SELECT id::bigint AS id, lens_id::bigint AS lens_id, created_at,
+                   source_keys::jsonb AS source_keys
+            FROM briefing_segments
+            WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
+            ORDER BY created_at DESC, id DESC
+            "#,
+        )
+        .bind(lens.id)
+        .fetch_all(pool)
+        .await?
+    }
     .into_iter()
     .map(|row| segment_metadata_from_row(&row))
     .collect::<Vec<_>>();
-    if let Some(cursor) = cursor {
-        let Some(anchor) = metadata
-            .iter()
-            .find(|segment| segment.id == cursor.segment_id)
-        else {
-            return Err(BriefingRepositoryError::StaleCursor);
-        };
-        if anchor.created_at.naive_utc() != cursor.created_at {
-            return Err(BriefingRepositoryError::CursorAnchorMismatch);
-        }
-    }
     let segment_count = metadata.len();
     let all_source_keys = dedupe_source_keys(
         metadata
             .iter()
             .flat_map(|segment| segment.source_keys.iter().cloned()),
     );
-    let read_source_keys = read_source_keys_pool(pool, user_id, &all_source_keys).await?;
+    let mut read_source_keys = read_source_keys_pool(pool, user_id, &all_source_keys).await?;
     let is_paged = limit.is_some() || cursor.is_some();
     let fetch_limit = if is_paged {
         limit.unwrap_or(12)
     } else {
         segment_count.max(1)
     };
-    let rows = if let Some(cursor) = cursor {
+    let rows = if use_prose_roundups {
+        if let Some(cursor) = cursor {
+            sqlx::query_as::<_, SegmentRow>(
+                r#"
+                SELECT id::bigint AS id, created_at, status,
+                       'prose_roundup'::text AS kind,
+                       narration_text,
+                       blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
+                FROM briefing_news_roundups
+                WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
+                  AND (created_at < $2 OR (created_at = $2 AND id < $3::bigint))
+                ORDER BY created_at DESC, id DESC
+                LIMIT $4
+                "#,
+            )
+            .bind(lens.id)
+            .bind(cursor.created_at)
+            .bind(cursor.segment_id)
+            .bind(i64::try_from(fetch_limit.saturating_add(1)).unwrap_or(i64::MAX))
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, SegmentRow>(
+                r#"
+                SELECT id::bigint AS id, created_at, status,
+                       'prose_roundup'::text AS kind,
+                       narration_text,
+                       blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
+                FROM briefing_news_roundups
+                WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
+                ORDER BY created_at DESC, id DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(lens.id)
+            .bind(i64::try_from(fetch_limit.saturating_add(1)).unwrap_or(i64::MAX))
+            .fetch_all(pool)
+            .await?
+        }
+    } else if lens.tier == "news" {
+        if let Some(cursor) = cursor {
+            sqlx::query_as::<_, SegmentRow>(
+                r#"
+                SELECT id::bigint AS id, created_at, status,
+                       segment_kind AS kind,
+                       narration_text,
+                       blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
+                FROM briefing_segments
+                WHERE lens_id = $1::bigint
+                  AND segment_kind = 'story_group'
+                  AND status IN ('active', 'degraded')
+                  AND (created_at < $2 OR (created_at = $2 AND id < $3::bigint))
+                ORDER BY created_at DESC, id DESC
+                LIMIT $4
+                "#,
+            )
+            .bind(lens.id)
+            .bind(cursor.created_at)
+            .bind(cursor.segment_id)
+            .bind(i64::try_from(fetch_limit.saturating_add(1)).unwrap_or(i64::MAX))
+            .fetch_all(pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, SegmentRow>(
+                r#"
+                SELECT id::bigint AS id, created_at, status,
+                       segment_kind AS kind,
+                       narration_text,
+                       blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
+                FROM briefing_segments
+                WHERE lens_id = $1::bigint
+                  AND segment_kind = 'story_group'
+                  AND status IN ('active', 'degraded')
+                ORDER BY created_at DESC, id DESC
+                LIMIT $2
+                "#,
+            )
+            .bind(lens.id)
+            .bind(i64::try_from(fetch_limit.saturating_add(1)).unwrap_or(i64::MAX))
+            .fetch_all(pool)
+            .await?
+        }
+    } else if let Some(cursor) = cursor {
         sqlx::query_as::<_, SegmentRow>(
             r#"
-            SELECT id::bigint AS id, created_at, status, narration_text,
+            SELECT id::bigint AS id, created_at, status,
+                   segment_kind AS kind,
+                   narration_text,
                    blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
             FROM briefing_segments
             WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
@@ -516,7 +685,9 @@ pub async fn load_briefing_lens_page(
     } else {
         sqlx::query_as::<_, SegmentRow>(
             r#"
-            SELECT id::bigint AS id, created_at, status, narration_text,
+            SELECT id::bigint AS id, created_at, status,
+                   segment_kind AS kind,
+                   narration_text,
                    blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
             FROM briefing_segments
             WHERE lens_id = $1::bigint AND status IN ('active', 'degraded')
@@ -530,7 +701,7 @@ pub async fn load_briefing_lens_page(
         .await?
     };
     let has_more = is_paged && rows.len() > fetch_limit;
-    let segments = rows
+    let mut segments = rows
         .into_iter()
         .take(fetch_limit)
         .map(segment_from_row)
@@ -540,9 +711,20 @@ pub async fn load_briefing_lens_page(
             .iter()
             .flat_map(|segment| segment.source_keys.iter().cloned()),
     );
-    let sources = load_sources(pool, user_id, &page_source_keys).await?;
+    let mut sources = load_sources(pool, user_id, &page_source_keys).await?;
+    if lens.tier == "news" && !use_prose_roundups {
+        let extra_keys =
+            attach_story_group_metadata(pool, user_id, &mut segments, &sources).await?;
+        if !extra_keys.is_empty() {
+            let extra_sources = load_sources(pool, user_id, &extra_keys).await?;
+            sources.extend(extra_sources);
+            let extra_read = read_source_keys_pool(pool, user_id, &extra_keys).await?;
+            read_source_keys.extend(extra_read);
+        }
+    }
     Ok(Some(BriefingLensPageProjection {
         state: load_state(pool, user_id).await?,
+        reading_experience,
         lens,
         segment_count,
         all_source_keys,
@@ -787,15 +969,34 @@ async fn load_first_run(
     }))
 }
 
-fn segment_from_row(row: SegmentRow) -> BriefingSegmentProjection {
-    segment_from_parts(
-        row.id,
-        row.created_at,
-        row.status,
-        row.narration_text,
-        row.blocks,
-        &row.source_keys,
+async fn load_user_reading_experience(
+    pool: &PgPool,
+    user_id: i64,
+) -> Result<String, BriefingRepositoryError> {
+    let raw = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT reading_experience FROM users WHERE id = $1::bigint",
     )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok(match raw.as_deref() {
+        Some("briefing") => "briefing".to_owned(),
+        _ => "stories".to_owned(),
+    })
+}
+
+fn segment_from_row(row: SegmentRow) -> BriefingSegmentProjection {
+    BriefingSegmentProjection {
+        id: row.id,
+        created_at: row.created_at.and_utc(),
+        status: row.status,
+        kind: row.kind,
+        story_group: None,
+        narration_text: row.narration_text,
+        blocks: row.blocks,
+        source_keys: json_string_array(&row.source_keys),
+    }
 }
 
 fn segment_from_parts(
@@ -810,6 +1011,8 @@ fn segment_from_parts(
         id,
         created_at: created_at.and_utc(),
         status,
+        kind: "card".to_owned(),
+        story_group: None,
         narration_text,
         blocks,
         source_keys: json_string_array(source_keys),
@@ -881,6 +1084,4 @@ pub enum BriefingRepositoryError {
     CursorWrongLens,
     #[error("Briefing cursor anchor is no longer active")]
     StaleCursor,
-    #[error("Briefing cursor anchor does not match")]
-    CursorAnchorMismatch,
 }

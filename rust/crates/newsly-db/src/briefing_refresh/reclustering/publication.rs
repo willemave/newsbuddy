@@ -94,6 +94,7 @@ pub async fn apply_partition(
         WHERE lens.user_id=$1::bigint AND lens.status='active' AND NOT lens.accepts_news
           AND lens.tier='news' AND lens.key<>'misc'
           AND NOT EXISTS (SELECT 1 FROM briefing_segments segment WHERE segment.lens_id=lens.id AND segment.status IN ('active','degraded'))
+          AND NOT EXISTS (SELECT 1 FROM briefing_news_roundups roundup WHERE roundup.lens_id=lens.id AND roundup.status IN ('active','degraded'))
           AND NOT EXISTS (SELECT 1 FROM briefing_pending_sources pending WHERE pending.user_id=lens.user_id AND pending.lens_key=lens.key)"#)
         .bind(user_id).execute(&mut **tx).await?;
     sqlx::query("UPDATE briefing_states SET version=version+1 WHERE user_id=$1::bigint")

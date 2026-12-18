@@ -252,6 +252,18 @@ async fn progressive_selection_keeps_articles_and_podcasts_with_one_ready_news(p
         user_id: user,
         fence: &fence,
     };
+    let roundup_batch = |position: i64, key: &str| {
+        let base = append_batch(position, key, "news");
+        let source_key = base.sources[0].source_key.clone();
+        newsly_db::BriefingNewsRoundupBatch {
+            lens: base.lens,
+            story_groups: vec![newsly_db::BriefingStoryGroupRef {
+                segment_id: position * 100,
+                source_keys: vec![source_key],
+            }],
+            sources: base.sources,
+        }
+    };
     let mut prepared = PreparedBriefingRefresh {
         task_id: task,
         user_id: user,
@@ -262,13 +274,17 @@ async fn progressive_selection_keeps_articles_and_podcasts_with_one_ready_news(p
         append_batches: vec![
             append_batch(4, "longform", "longform"),
             append_batch(5, "audio", "audio"),
-            append_batch(1, "news-cooling", "news"),
-            append_batch(2, "news-ready", "news"),
-            append_batch(3, "news-later", "news"),
         ],
         compaction_batches: vec![],
+        news_group_batches: vec![],
+        news_roundup_batches: vec![
+            roundup_batch(1, "news-cooling"),
+            roundup_batch(2, "news-ready"),
+            roundup_batch(3, "news-later"),
+        ],
+        news_roundup_compactions: vec![],
     };
-    let cooling = &prepared.append_batches[2];
+    let cooling = &prepared.news_roundup_batches[0];
     let cooling_unit = CompositionUnit {
         ordinal: 0,
         lens: cooling.lens.clone(),
@@ -276,8 +292,8 @@ async fn progressive_selection_keeps_articles_and_podcasts_with_one_ready_news(p
             sources: cooling.sources.clone(),
             event_groups: vec![vec![cooling.sources[0].source_key.clone()]],
         },
-        kind: CompositionUnitKind::Append {
-            pending_rows: cooling.pending_rows.clone(),
+        kind: CompositionUnitKind::NewsRoundupAppend {
+            story_segment_ids: vec![cooling.story_groups[0].segment_id],
         },
     };
     let fingerprint = composition_fingerprint(
@@ -287,9 +303,6 @@ async fn progressive_selection_keeps_articles_and_podcasts_with_one_ready_news(p
     sqlx::query("INSERT INTO briefing_composition_cooldowns(user_id,fingerprint,retry_after) VALUES($1,$2,now() + interval '24 hours')")
         .bind(user).bind(fingerprint).execute(&pool).await.unwrap();
 
-    // A later News batch must be skipped before its planned sources are resolved.
-    // If selected, this deliberately incomplete pending map would fail selection.
-    let later_pending = std::mem::take(&mut prepared.append_batches[4].pending_rows);
     let (selected, usage) = select_append_units(&services, &prepared, true, &[], context)
         .await
         .unwrap();
@@ -309,14 +322,18 @@ async fn progressive_selection_keeps_articles_and_podcasts_with_one_ready_news(p
         "single-source windows require no provider calls"
     );
     for selected in &selected {
-        let CompositionUnitKind::Append { pending_rows } = &selected.kind else {
-            panic!("append selection produced a compaction");
-        };
-        assert_eq!(pending_rows.len(), 1);
-        assert_eq!(pending_rows[0].source_id, selected.window.sources[0].id);
+        match &selected.kind {
+            CompositionUnitKind::Append { pending_rows } => {
+                assert_eq!(pending_rows.len(), 1);
+                assert_eq!(pending_rows[0].source_id, selected.window.sources[0].id);
+            }
+            CompositionUnitKind::NewsRoundupAppend { story_segment_ids } => {
+                assert_eq!(story_segment_ids, &[200]);
+            }
+            _ => panic!("append selection produced a compaction"),
+        }
     }
 
-    prepared.append_batches[4].pending_rows = later_pending;
     for mode in [BriefingRefreshMode::Append, BriefingRefreshMode::Full] {
         prepared.mode = mode;
         let (selected, usage) = select_append_units(&services, &prepared, false, &[], context)

@@ -6,11 +6,12 @@ use super::{
     BriefingRefreshMode, BriefingRefreshRepositoryError, HashMap, HashSet, Postgres,
     PreparedBriefingRefresh, PreparedBriefingRefreshSeed, Transaction, json,
     preparation::{
-        load_append_batches, load_compaction_batches, lock_state, semantic_lens_from_row,
-        semantic_lens_rows,
+        load_compaction_batches, load_content_append_batches, load_news_group_batches, lock_state,
+        semantic_lens_from_row, semantic_lens_rows,
     },
     publication::bump_first_edition_revision,
     sources::load_eligible_sources_for_keys,
+    story_groups::{load_news_roundup_batches, load_news_roundup_compactions},
 };
 
 pub async fn apply_briefing_lens_assignment(
@@ -99,17 +100,28 @@ pub async fn apply_briefing_lens_assignment(
     }
     persist_lens_assignment_usage(transaction, &seed, &plan.usage).await?;
 
-    let append_batches = load_append_batches(transaction, seed.user_id, seed.mode, config).await?;
+    let append_batches = load_content_append_batches(transaction, seed.user_id).await?;
+    let news_group_batches =
+        load_news_group_batches(transaction, seed.user_id, seed.mode, config).await?;
     let compaction_batches = if seed.mode == BriefingRefreshMode::Full {
         Vec::new()
     } else {
         load_compaction_batches(transaction, seed.user_id).await?
     };
+    let news_roundup_batches =
+        load_news_roundup_batches(transaction, seed.user_id, seed.mode, config).await?;
+    let news_roundup_compactions = if seed.mode == BriefingRefreshMode::Full {
+        Vec::new()
+    } else {
+        load_news_roundup_compactions(transaction, seed.user_id).await?
+    };
     if seed.mode != BriefingRefreshMode::Full
         && (seed.pending_added > 0
             || seed.prepared_state_changed
             || changed > 0
-            || !append_batches.is_empty())
+            || !append_batches.is_empty()
+            || !news_group_batches.is_empty()
+            || !news_roundup_batches.is_empty())
     {
         bump_first_edition_revision(transaction, seed.user_id).await?;
     }
@@ -122,6 +134,9 @@ pub async fn apply_briefing_lens_assignment(
             prepared_state_changed: seed.prepared_state_changed || changed > 0,
             append_batches,
             compaction_batches,
+            news_group_batches,
+            news_roundup_batches,
+            news_roundup_compactions,
         },
     ))
 }

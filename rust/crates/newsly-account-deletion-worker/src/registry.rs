@@ -72,6 +72,11 @@ pub const USER_OWNED_RELATIONS: &[UserOwnedRelation] = &[
         "DELETE FROM briefing_lenses WHERE user_id = $1::bigint",
     ),
     owned_relation(
+        "briefing_news_roundups",
+        "user_id",
+        "DELETE FROM briefing_news_roundups WHERE user_id = $1::bigint",
+    ),
+    owned_relation(
         "briefing_segments",
         "user_id",
         "DELETE FROM briefing_segments WHERE user_id = $1::bigint",

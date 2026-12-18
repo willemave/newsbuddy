@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use crate::news_publisher::canonical_article_url_key;
 use crate::news_visibility::{SUBSCRIBED_AGGREGATORS_CTE, visible_news_predicate};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
@@ -304,6 +307,11 @@ fn visible_news_count_query() -> String {
 }
 
 fn visible_news_items_query(include_id_filter: bool) -> String {
+    let representative_filter = if include_id_filter {
+        ""
+    } else {
+        "AND news.representative_news_item_id IS NULL"
+    };
     let id_filter = if include_id_filter {
         "AND news.id = $2::bigint"
     } else {
@@ -377,7 +385,7 @@ fn visible_news_items_query(include_id_filter: bool) -> String {
         FROM news_items AS news
         LEFT JOIN news_item_discussions AS discussion
           ON discussion.news_item_id = news.id
-        WHERE news.status = 'ready' AND news.representative_news_item_id IS NULL AND {visibility}
+        WHERE news.status = 'ready' {representative_filter} AND {visibility}
           {id_filter}
         "#,
         visibility = visible_news_predicate("news")
@@ -542,6 +550,181 @@ pub async fn list_active_feed_urls(
     .bind(feed_type)
     .fetch_all(pool)
     .await?)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewsRelatedCoverageProjection {
+    pub id: i64,
+    pub platform: Option<String>,
+    pub source_label: Option<String>,
+    pub article_url: Option<String>,
+    pub canonical_story_url: Option<String>,
+    pub canonical_item_url: Option<String>,
+    pub article_domain: Option<String>,
+    pub summary_text: Option<String>,
+    pub raw_metadata: Value,
+    pub published_at: Option<DateTime<Utc>>,
+    pub is_read: bool,
+}
+
+#[derive(Debug, FromRow)]
+struct NewsRelatedCoverageRow {
+    id: i64,
+    platform: Option<String>,
+    source_label: Option<String>,
+    article_url: Option<String>,
+    canonical_story_url: Option<String>,
+    canonical_item_url: Option<String>,
+    article_domain: Option<String>,
+    summary_text: Option<String>,
+    raw_metadata: Value,
+    published_at: Option<NaiveDateTime>,
+    is_read: bool,
+}
+
+#[derive(Debug, FromRow)]
+struct NewsClusterSeedRow {
+    cluster_root_id: i64,
+    article_url: Option<String>,
+    canonical_story_url: Option<String>,
+    canonical_item_url: Option<String>,
+}
+
+const RELATED_COVERAGE_SCAN_LIMIT: i64 = 250;
+
+/// Load distinct-URL related coverage items in the same L1/L2 story cluster as `news_item_id`.
+///
+/// Returns `(items_up_to_limit, total_distinct_related_articles)`.
+pub async fn load_news_related_coverage(
+    pool: &PgPool,
+    user_id: i64,
+    news_item_id: i64,
+    limit: usize,
+) -> Result<(Vec<NewsRelatedCoverageProjection>, usize), ContentReadRepositoryError> {
+    let Some(seed) = sqlx::query_as::<_, NewsClusterSeedRow>(
+        r#"
+        SELECT
+            coalesce(representative_news_item_id, id)::bigint AS cluster_root_id,
+            article_url,
+            canonical_story_url,
+            canonical_item_url
+        FROM news_items
+        WHERE id = $1::bigint
+        "#,
+    )
+    .bind(news_item_id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok((Vec::new(), 0));
+    };
+
+    let root_key = format!("news:{}", seed.cluster_root_id);
+    let mut root_ids = sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT DISTINCT substring(source.key FROM 6)::bigint
+        FROM briefing_segments AS segment
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(segment.source_keys) = 'array'
+                 THEN segment.source_keys ELSE '[]'::jsonb END
+        ) AS source(key)
+        WHERE segment.user_id = $1::bigint
+          AND segment.segment_kind = 'story_group'
+          AND segment.status IN ('active', 'degraded')
+          AND segment.source_keys ? $2
+          AND source.key ~ '^news:[1-9][0-9]{0,9}$'
+        "#,
+    )
+    .bind(user_id)
+    .bind(&root_key)
+    .fetch_all(pool)
+    .await?;
+    if !root_ids.contains(&seed.cluster_root_id) {
+        root_ids.push(seed.cluster_root_id);
+    }
+
+    let query = format!(
+        r#"{SUBSCRIBED_AGGREGATORS_CTE}
+        SELECT
+            news.id::bigint AS id,
+            news.platform,
+            news.source_label,
+            news.article_url,
+            news.canonical_story_url,
+            news.canonical_item_url,
+            news.article_domain,
+            news.summary_text,
+            news.raw_metadata::jsonb AS raw_metadata,
+            coalesce(news.published_at, news.processed_at, news.ingested_at, news.created_at)
+                AS published_at,
+            EXISTS (
+                SELECT 1 FROM news_item_read_status AS read_status
+                WHERE read_status.user_id = $1::bigint
+                  AND read_status.news_item_id = news.id
+            ) AS is_read
+        FROM news_items AS news
+        WHERE news.status = 'ready'
+          AND news.id <> $3::bigint
+          AND (
+              news.id = ANY($2::bigint[])
+              OR news.representative_news_item_id = ANY($2::bigint[])
+          )
+          AND {visibility}
+        ORDER BY
+            coalesce(news.published_at, news.processed_at, news.ingested_at, news.created_at) DESC,
+            news.id DESC
+        LIMIT $4::bigint
+        "#,
+        visibility = visible_news_predicate("news"),
+    );
+
+    let rows = sqlx::query_as::<_, NewsRelatedCoverageRow>(AssertSqlSafe(query))
+        .bind(user_id)
+        .bind(&root_ids)
+        .bind(news_item_id)
+        .bind(RELATED_COVERAGE_SCAN_LIMIT)
+        .fetch_all(pool)
+        .await?;
+
+    let mut seen_urls = HashSet::new();
+    if let Some(seed_url) = canonical_article_url_key(
+        seed.article_url.as_deref(),
+        seed.canonical_story_url.as_deref(),
+        seed.canonical_item_url.as_deref(),
+    ) {
+        seen_urls.insert(seed_url);
+    }
+
+    let mut deduped = Vec::new();
+    for row in rows {
+        let url_key = canonical_article_url_key(
+            row.article_url.as_deref(),
+            row.canonical_story_url.as_deref(),
+            row.canonical_item_url.as_deref(),
+        );
+        if let Some(key) = url_key
+            && !seen_urls.insert(key)
+        {
+            continue;
+        }
+        deduped.push(NewsRelatedCoverageProjection {
+            id: row.id,
+            platform: row.platform,
+            source_label: row.source_label,
+            article_url: row.article_url,
+            canonical_story_url: row.canonical_story_url,
+            canonical_item_url: row.canonical_item_url,
+            article_domain: row.article_domain,
+            summary_text: row.summary_text,
+            raw_metadata: row.raw_metadata,
+            published_at: row.published_at.map(|value| value.and_utc()),
+            is_read: row.is_read,
+        });
+    }
+
+    let total = deduped.len();
+    deduped.truncate(limit);
+    Ok((deduped, total))
 }
 
 #[derive(Debug, Error)]

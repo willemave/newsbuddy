@@ -525,3 +525,197 @@ async fn briefing_read_retries_preserve_timestamps_and_the_current_version(pool:
     .unwrap();
     assert_eq!(read, [(1, true), (2, false)]);
 }
+
+#[sqlx::test]
+async fn story_group_projection_mode_switching_keyset_and_l1_read_retirement(pool: PgPool) {
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO users (id, apple_id, email, is_admin, is_active)
+        VALUES (200, 'story-list-user', 'storylist@example.com', false, true);
+        INSERT INTO briefing_states (user_id, version, masthead_title, masthead_deck)
+        VALUES (200, 1, 'The Unread Times', 'Deck');
+        INSERT INTO briefing_lenses (id, user_id, key, tier, title, deck, position, status, centroid_weight)
+        VALUES (50, 200, 'ai-hw', 'news', 'AI Hardware', 'Hardware news', 0, 'active', 1);
+        INSERT INTO news_items (
+            id, ingest_key, visibility_scope, owner_user_id, platform, source_label,
+            article_url, article_domain, representative_news_item_id, status,
+            summary_text, raw_metadata, published_at, ingested_at, created_at
+        )
+        VALUES
+            (10, 'sg-10', 'user', 200, 'hackernews', 'Hacker News',
+             'https://jeffgeerling.com/ai-box', 'jeffgeerling.com', NULL, 'ready',
+             'Lead story', '{"article":{"title":"Compact AI hardware","source_domain":"jeffgeerling.com"}}'::jsonb,
+             '2026-12-17T10:00:00', '2026-12-17T10:00:00', '2026-12-17T10:00:00'),
+            (11, 'sg-11', 'user', 200, 'techmeme', 'Techmeme',
+             'https://jeffgeerling.com/ai-box?utm_source=tm', 'jeffgeerling.com', 10, 'ready',
+             'Same URL relay', '{"article":{"title":"Compact AI hardware relay","source_domain":"jeffgeerling.com"}}'::jsonb,
+             '2026-12-17T10:05:00', '2026-12-17T10:05:00', '2026-12-17T10:05:00'),
+            (12, 'sg-12', 'user', 200, 'techmeme', 'Techmeme',
+             'https://theverge.com/mini-nas', 'theverge.com', 10, 'ready',
+             'Verge take', '{"article":{"title":"Mini NASes marry NVMe","source_domain":"theverge.com"}}'::jsonb,
+             '2026-12-17T10:10:00', '2026-12-17T10:10:00', '2026-12-17T10:10:00'),
+            (13, 'sg-13', 'user', 200, 'techmeme', 'Techmeme',
+             'https://arstechnica.com/power-costs', 'arstechnica.com', 10, 'ready',
+             'Ars take', '{"article":{"title":"Small-cluster power costs","source_domain":"arstechnica.com"}}'::jsonb,
+             '2026-12-17T10:15:00', '2026-12-17T10:15:00', '2026-12-17T10:15:00'),
+            (14, 'sg-14', 'user', 200, 'techmeme', 'Techmeme',
+             'https://theverge.com/mini-nas-followup', 'theverge.com', 10, 'ready',
+             'Verge followup', '{"article":{"title":"Verge followup","source_domain":"theverge.com"}}'::jsonb,
+             '2026-12-17T10:20:00', '2026-12-17T10:20:00', '2026-12-17T10:20:00'),
+            (20, 'sg-20', 'user', 200, 'hackernews', 'Hacker News',
+             'https://wired.com/edge-module', 'wired.com', NULL, 'ready',
+             'L2 sibling', '{"article":{"title":"Edge module review","source_domain":"wired.com"}}'::jsonb,
+             '2026-12-17T09:50:00', '2026-12-17T09:50:00', '2026-12-17T09:50:00'),
+            (30, 'sg-30', 'user', 200, 'hackernews', 'Hacker News',
+             'https://example.org/older', 'example.org', NULL, 'ready',
+             'Older story', '{"article":{"title":"Older story","source_domain":"example.org"}}'::jsonb,
+             '2026-12-17T08:00:00', '2026-12-17T08:00:00', '2026-12-17T08:00:00');
+        INSERT INTO briefing_segments (
+            id, lens_id, user_id, segment_kind, blocks, markdown_raw, narration_text,
+            source_keys, event_groups, status, model, prompt_version, warnings, created_at
+        )
+        VALUES
+            (501, 50, 200, 'story_group', '[]'::jsonb, 'Compact AI hardware', 'Compact AI hardware narration',
+             '["news:10","news:20"]'::jsonb, '[["news:10","news:20"]]'::jsonb, 'active', 'deterministic', 'v1', '[]'::jsonb,
+             '2026-12-17T10:30:00'),
+            (500, 50, 200, 'story_group', '[]'::jsonb, 'Older story', 'Older story narration',
+             '["news:30"]'::jsonb, '[["news:30"]]'::jsonb, 'active', 'deterministic', 'v1', '[]'::jsonb,
+             '2026-12-17T08:30:00');
+        INSERT INTO briefing_news_roundups (
+            id, lens_id, user_id, story_segment_ids, blocks, markdown_raw, narration_text,
+            source_keys, event_groups, status, model, prompt_version, warnings, created_at
+        )
+        VALUES (
+            901, 50, 200, ARRAY[501,500]::bigint[],
+            '[{"type":"passage","paragraphs":[{"runs":[{"kind":"text","text":"Composed roundup"}]}]}]'::jsonb,
+            'Composed roundup', 'Composed roundup',
+            '["news:10","news:20","news:30"]'::jsonb, '[["news:10","news:20"],["news:30"]]'::jsonb,
+            'active', 'test-llm', 'v1', '[]'::jsonb, '2026-12-17T10:35:00'
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("story group fixture");
+
+    // 1. Default reading_experience is 'stories'.
+    let index = super::load_briefing_index(&pool, 200).await.unwrap();
+    assert_eq!(index.reading_experience, "stories");
+    assert_eq!(index.segments.len(), 2);
+
+    // 2. Story group page 1 (limit=1) returns distinct-publisher count and 2 distinct-publisher related lines.
+    let page1 = super::load_briefing_lens_page(&pool, 200, "ai-hw", Some(1), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page1.reading_experience, "stories");
+    assert!(page1.has_more);
+    assert_eq!(page1.segments.len(), 1);
+    let seg = &page1.segments[0];
+    assert_eq!(seg.kind, "story_group");
+    let group = seg.story_group.as_ref().expect("story group metadata");
+    assert_eq!(group.lead_source_key, "news:10");
+    // Distinct domains: jeffgeerling.com, theverge.com, arstechnica.com, wired.com = 4 (not 6 raw items!)
+    assert_eq!(group.source_count, 4);
+    assert_eq!(group.related_source_keys.len(), 2);
+    // All related keys are present in page1.sources so iOS can render them directly.
+    for related_key in &group.related_source_keys {
+        assert!(
+            page1.sources.contains_key(related_key),
+            "missing {related_key}"
+        );
+    }
+
+    // 3. Retire the anchor segment (501) and verify pure keyset cursor still fetches page 2 (500).
+    let cursor = super::BriefingLensCursorProjection {
+        lens_id: page1.lens.id,
+        segment_id: seg.id,
+        created_at: seg.created_at.naive_utc(),
+        presentation: Some("stories".to_owned()),
+    };
+    sqlx::query("UPDATE briefing_segments SET status = 'retired' WHERE id = 501")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page2 = super::load_briefing_lens_page(&pool, 200, "ai-hw", Some(1), Some(&cursor))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page2.segments.len(), 1);
+    assert_eq!(page2.segments[0].id, 500);
+    assert!(!page2.has_more);
+
+    // Restore segment 501 active for mode-switch and L1 read tests.
+    sqlx::query("UPDATE briefing_segments SET status = 'active' WHERE id = 501")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // 4. Flipping reading_experience via update_user_profile bumps briefing_states.version and switches lens body to prose_roundup.
+    let mut tx = pool.begin().await.unwrap();
+    let updated = crate::update_user_profile(
+        &mut tx,
+        200,
+        &crate::UserProfilePatch {
+            reading_experience: Some("briefing".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(updated.reading_experience, "briefing");
+    let briefing_page = super::load_briefing_lens_page(&pool, 200, "ai-hw", Some(10), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(briefing_page.state.version, 2);
+    assert_eq!(briefing_page.reading_experience, "briefing");
+    assert_eq!(briefing_page.segments.len(), 1);
+    assert_eq!(briefing_page.segments[0].id, 901);
+    assert_eq!(briefing_page.segments[0].kind, "prose_roundup");
+    assert!(briefing_page.segments[0].story_group.is_none());
+
+    // 5. Using a 'stories' cursor under 'briefing' mode returns StaleCursor.
+    let stale = super::load_briefing_lens_page(&pool, 200, "ai-hw", Some(10), Some(&cursor)).await;
+    assert!(matches!(
+        stale,
+        Err(super::BriefingRepositoryError::StaleCursor)
+    ));
+
+    // 6. Marking L1 member news:12 + news:20 + news:30 read retires BOTH briefing_segments AND briefing_news_roundups.
+    let mut tx = pool.begin().await.unwrap();
+    let read_result = mark_briefing_sources_read(
+        &mut tx,
+        200,
+        &[
+            "news:12".to_owned(),
+            "news:20".to_owned(),
+            "news:30".to_owned(),
+        ],
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(read_result.retired >= 3);
+    let active_roundups: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM briefing_news_roundups WHERE user_id = 200 AND status IN ('active', 'degraded')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(active_roundups, 0);
+
+    // 7. Related coverage opens L1 member detail and deduplicates canonical URLs while capping at limit.
+    let l1_detail = crate::find_visible_news_item_detail(&pool, 200, 12)
+        .await
+        .unwrap();
+    assert!(l1_detail.is_some(), "L1 member detail should be openable");
+    let (related, total) = crate::load_news_related_coverage(&pool, 200, 10, 2)
+        .await
+        .unwrap();
+    assert_eq!(related.len(), 2);
+    // Excluding self (10) and same-URL relay (11), distinct URLs in L1 cluster are 12, 13, 14 = 3.
+    assert_eq!(total, 3);
+}

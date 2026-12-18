@@ -6,9 +6,9 @@ use super::{
     BriefingPendingIdentity, BriefingRefreshClaimFence, BriefingRefreshConfig, BriefingRefreshLens,
     BriefingRefreshMode, BriefingRefreshRepositoryError, BriefingRefreshSource,
     BriefingSemanticLens, BriefingUnassignedSource, DEFAULT_MASTHEAD_DECK, FIXED_LENSES, HashMap,
-    HashSet, LensRow, NaiveDateTime, PendingContentRow, PendingNewsRow, Postgres,
-    PrepareBriefingRefreshOutcome, PreparedBriefingRefreshSeed, SegmentRow, SemanticLensRow,
-    Transaction, UnassignedNewsRow, Utc, Uuid, briefing_prompt_version,
+    HashSet, LensRow, PendingContentRow, PendingNewsRow, Postgres, PrepareBriefingRefreshOutcome,
+    PreparedBriefingRefreshSeed, SegmentRow, SemanticLensRow, Transaction, UnassignedNewsRow, Uuid,
+    briefing_prompt_version,
     lens_assignment::next_news_position,
     sources::{
         event_group_count, json_strings, load_eligible_sources_for_keys, source_from_content,
@@ -645,24 +645,14 @@ pub(super) fn semantic_lens_from_row(
     })
 }
 
-pub(super) async fn load_append_batches(
+pub(super) async fn load_content_append_batches(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: i64,
-    mode: BriefingRefreshMode,
-    config: &BriefingRefreshConfig,
 ) -> Result<Vec<BriefingAppendBatch>, BriefingRefreshRepositoryError> {
     let lenses = active_lenses(transaction, user_id).await?;
     let content_rows = pending_content_rows(transaction, user_id).await?;
-    let news_rows =
-        pending_news_rows(transaction, user_id, mode == BriefingRefreshMode::Full).await?;
-    let mut rows_by_lens: HashMap<
-        String,
-        Vec<(
-            BriefingPendingIdentity,
-            BriefingRefreshSource,
-            NaiveDateTime,
-        )>,
-    > = HashMap::new();
+    let mut rows_by_lens: HashMap<String, Vec<(BriefingPendingIdentity, BriefingRefreshSource)>> =
+        HashMap::new();
     for row in content_rows {
         rows_by_lens.entry(row.lens_key.clone()).or_default().push((
             BriefingPendingIdentity {
@@ -682,40 +672,17 @@ pub(super) async fn load_append_batches(
                 row.created_at,
                 row.publication_date,
             ),
-            row.enqueued_at,
         ));
     }
-    for row in news_rows {
-        rows_by_lens.entry(row.lens_key.clone()).or_default().push((
-            BriefingPendingIdentity {
-                id: row.pending_id,
-                source_kind: "news".to_owned(),
-                source_id: row.source.id,
-                lens_key: row.lens_key.clone(),
-            },
-            source_from_news(&row.source),
-            row.enqueued_at,
-        ));
-    }
-    let now = Utc::now().naive_utc();
     let mut batches = Vec::new();
     for lens in lenses {
+        if lens.tier == "news" {
+            continue;
+        }
         let Some(rows) = rows_by_lens.remove(&lens.key) else {
             continue;
         };
-        let ready = lens.tier != "news"
-            || mode == BriefingRefreshMode::Full
-            || rows.len() >= config.window_min
-            || rows
-                .first()
-                .is_some_and(|row| (now - row.2).num_seconds() >= config.pending_max_age_seconds);
-        if !ready {
-            continue;
-        }
-        let (pending_rows, sources): (Vec<_>, Vec<_>) = rows
-            .into_iter()
-            .map(|(pending, source, _)| (pending, source))
-            .unzip();
+        let (pending_rows, sources): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         batches.push(BriefingAppendBatch {
             lens,
             pending_rows,
@@ -724,6 +691,8 @@ pub(super) async fn load_append_batches(
     }
     Ok(batches)
 }
+
+pub(super) use super::story_groups::load_news_group_batches;
 
 pub(super) async fn active_lenses(
     transaction: &mut Transaction<'_, Postgres>,
@@ -751,7 +720,7 @@ pub(super) async fn pending_content_rows(
 ) -> Result<Vec<PendingContentRow>, sqlx::Error> {
     sqlx::query_as(
         r#"
-        SELECT pending.id::bigint AS pending_id, pending.lens_key, pending.enqueued_at,
+        SELECT pending.id::bigint AS pending_id, pending.lens_key,
                content.id::bigint AS id, content.content_type, content.url,
                content.source_url, content.title, content.source,
                content.content_metadata::jsonb AS metadata, content.created_at,
@@ -814,7 +783,9 @@ pub(super) async fn load_compaction_batches(
         FROM briefing_segments AS segment
         JOIN briefing_lenses AS lens ON lens.id = segment.lens_id
         WHERE segment.user_id = $1::bigint AND segment.status IN ('active', 'degraded')
+          AND segment.segment_kind <> 'story_group'
           AND lens.status = 'active'
+          AND lens.tier <> 'news'
         ORDER BY lens.position, lens.id, segment.created_at DESC, segment.id DESC
         "#,
     )

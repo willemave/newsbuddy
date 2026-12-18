@@ -2090,7 +2090,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 12,
+              "maximum": 25,
               "minimum": 1
             }
           },
@@ -12780,7 +12780,8 @@
           "masthead_deck",
           "generated_at",
           "lenses",
-          "first_run"
+          "first_run",
+          "reading_experience"
         ],
         "properties": {
           "version": {
@@ -12815,6 +12816,9 @@
                 "$ref": "#/components/schemas/BriefingFirstRunProgress"
               }
             ]
+          },
+          "reading_experience": {
+            "$ref": "#/components/schemas/ReadingExperience"
           }
         }
       },
@@ -12826,7 +12830,8 @@
           "segments",
           "sources",
           "next_cursor",
-          "has_more"
+          "has_more",
+          "reading_experience"
         ],
         "properties": {
           "version": {
@@ -12856,6 +12861,9 @@
           },
           "has_more": {
             "type": "boolean"
+          },
+          "reading_experience": {
+            "$ref": "#/components/schemas/ReadingExperience"
           }
         }
       },
@@ -13136,6 +13144,8 @@
           "id",
           "created_at",
           "status",
+          "kind",
+          "story_group",
           "narration_text",
           "blocks",
           "source_keys"
@@ -13151,6 +13161,19 @@
           },
           "status": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BriefingSegmentKind"
+          },
+          "story_group": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BriefingStoryGroupDto"
+              }
+            ]
           },
           "narration_text": {
             "type": "string"
@@ -13168,6 +13191,14 @@
             }
           }
         }
+      },
+      "BriefingSegmentKind": {
+        "type": "string",
+        "enum": [
+          "card",
+          "story_group",
+          "prose_roundup"
+        ]
       },
       "BriefingSourceDto": {
         "type": "object",
@@ -13294,6 +13325,34 @@
                 "$ref": "#/components/schemas/BriefingDiscussionDto"
               }
             ]
+          }
+        }
+      },
+      "BriefingStoryGroupDto": {
+        "type": "object",
+        "required": [
+          "lead_source_key",
+          "related_source_keys",
+          "source_count",
+          "newest_published_at"
+        ],
+        "properties": {
+          "lead_source_key": {
+            "type": "string"
+          },
+          "related_source_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "newest_published_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -16669,7 +16728,9 @@
           "news_discussion_url",
           "news_key_points",
           "news_summary",
-          "can_subscribe"
+          "can_subscribe",
+          "related_coverage",
+          "related_coverage_total"
         ],
         "properties": {
           "id": {
@@ -16807,6 +16868,16 @@
           },
           "can_subscribe": {
             "type": "boolean"
+          },
+          "related_coverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsRelatedCoverageItem"
+            }
+          },
+          "related_coverage_total": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -16996,6 +17067,48 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "NewsRelatedCoverageItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "publisher",
+          "aggregator",
+          "url",
+          "published_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aggregator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -17612,7 +17725,7 @@
       "ReadingExperience": {
         "type": "string",
         "enum": [
-          "classic",
+          "stories",
           "briefing"
         ]
       },

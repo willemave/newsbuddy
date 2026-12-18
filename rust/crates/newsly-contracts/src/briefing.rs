@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::ContentType;
+use crate::{ContentType, ReadingExperience};
 
 pub const BRIEFING_DIG_FRAGMENT_MAX_LENGTH: usize = 2_000;
 
@@ -49,6 +49,28 @@ pub enum BriefingRunKind {
     Text,
     SourceLink,
     Insight,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BriefingSegmentKind {
+    #[default]
+    Card,
+    StoryGroup,
+    ProseRoundup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
+pub struct BriefingStoryGroupDto {
+    pub lead_source_key: String,
+    #[serde(default)]
+    pub related_source_keys: Vec<String>,
+    pub source_count: usize,
+    #[schemars(with = "String")]
+    #[schema(value_type = String, format = DateTime)]
+    pub newest_published_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
@@ -121,6 +143,8 @@ pub struct BriefingIndexResponse {
     #[serde(default)]
     pub lenses: Vec<BriefingLensSummary>,
     pub first_run: Option<BriefingFirstRunProgress>,
+    #[serde(default)]
+    pub reading_experience: ReadingExperience,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
@@ -163,6 +187,9 @@ pub struct BriefingSegmentDto {
     #[schema(value_type = String, format = DateTime)]
     pub created_at: DateTime<Utc>,
     pub status: String,
+    #[serde(default)]
+    pub kind: BriefingSegmentKind,
+    pub story_group: Option<BriefingStoryGroupDto>,
     pub narration_text: String,
     #[serde(default)]
     pub blocks: Vec<BriefingBlockDto>,
@@ -222,6 +249,8 @@ pub struct BriefingLensResponse {
     pub next_cursor: Option<String>,
     #[serde(default)]
     pub has_more: bool,
+    #[serde(default)]
+    pub reading_experience: ReadingExperience,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema, ToSchema)]

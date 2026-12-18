@@ -61,7 +61,8 @@ pub(super) async fn load_sources(
         let rows = sqlx::query_as::<_, NewsSourceRow>(sqlx::AssertSqlSafe(format!(
             r#"
             {SUBSCRIBED_AGGREGATORS_CTE}
-            SELECT news.id::bigint AS id, news.platform, news.summary_text,
+            SELECT news.id::bigint AS id, news.platform, news.source_label, news.article_domain,
+                   news.summary_text,
                    news.summary_key_points::jsonb AS summary_key_points,
                    news.raw_metadata::jsonb AS raw_metadata, news.article_url,
                    news.canonical_story_url, news.canonical_item_url,
@@ -117,6 +118,8 @@ pub(super) async fn load_sources(
                 BriefingSourceProjection::News(NewsBriefingSourceProjection {
                     id,
                     platform: row.platform,
+                    source_label: row.source_label,
+                    article_domain: row.article_domain,
                     summary_text: row.summary_text,
                     summary_key_points: row.summary_key_points,
                     raw_metadata: row.raw_metadata,

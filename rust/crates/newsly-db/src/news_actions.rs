@@ -26,7 +26,6 @@ pub async fn mark_visible_news_items_read(
         FROM news_items AS news_item
         WHERE news_item.id = ANY($2::bigint[])
           AND news_item.status = 'ready'
-          AND news_item.representative_news_item_id IS NULL
           AND {visibility}
         ORDER BY news_item.id
         ",

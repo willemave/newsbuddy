@@ -16,20 +16,19 @@ use chrono::NaiveDateTime;
 use newsly_contracts::{
     BRIEFING_DIG_FRAGMENT_MAX_LENGTH, BriefingDigSearchRequest, BriefingDigSearchResponse,
     BriefingDigSearchResult, BriefingDigSummarizeRequest, BriefingDigSummarizeResponse,
-    BriefingDiscussionDto, BriefingFirstRunPhase, BriefingFirstRunProgress,
-    BriefingFirstRunSourceOutcome, BriefingFirstRunSourceProgress, BriefingIndexResponse,
-    BriefingLensResponse, BriefingLensSummary, BriefingReadMarkRequest, BriefingReadMarkResponse,
-    BriefingRefreshResponse, BriefingRefreshStatus, BriefingRefreshStatusResponse,
-    BriefingSegmentDto, BriefingSourceDto, BriefingTier, ContentType,
+    BriefingDiscussionDto, BriefingIndexResponse, BriefingLensResponse, BriefingLensSummary,
+    BriefingReadMarkRequest, BriefingReadMarkResponse, BriefingRefreshResponse,
+    BriefingRefreshStatus, BriefingRefreshStatusResponse, BriefingSegmentDto, BriefingSourceDto,
+    BriefingStoryGroupDto, BriefingTier, ContentType,
 };
 use newsly_db::{
-    BriefingDiscussionProjection, BriefingFirstRunProjection, BriefingIndexProjection,
-    BriefingLensCursorProjection, BriefingLensPageProjection, BriefingLensProjection,
-    BriefingReadMarkProjection, BriefingRepositoryError, BriefingSourceProjection,
-    ContentBriefingSourceProjection, NewsBriefingSourceProjection, ensure_briefing_state_version,
-    expedite_pending_briefing_refresh, load_briefing_index, load_briefing_index_validator,
-    load_briefing_lens_page, load_briefing_refresh_task, mark_briefing_lens_read,
-    mark_briefing_sources_read, recent_briefing_dig_count, record_briefing_dig_usage,
+    BriefingDiscussionProjection, BriefingIndexProjection, BriefingLensCursorProjection,
+    BriefingLensPageProjection, BriefingLensProjection, BriefingReadMarkProjection,
+    BriefingRepositoryError, BriefingSourceProjection, ContentBriefingSourceProjection,
+    NewsBriefingSourceProjection, ensure_briefing_state_version, expedite_pending_briefing_refresh,
+    load_briefing_index, load_briefing_index_validator, load_briefing_lens_page,
+    load_briefing_refresh_task, mark_briefing_lens_read, mark_briefing_sources_read,
+    recent_briefing_dig_count, record_briefing_dig_usage,
 };
 use newsly_providers::{BriefingDigGatewayError, BriefingWebSearchResult};
 use newsly_queue::{EnqueueRequest, QueueError, QueueKernel, TaskType};
@@ -50,8 +49,12 @@ use narration::{chaptered_narration, legacy_narration, narration_status, retry_n
 mod cursor_tests;
 mod legacy_blocks;
 mod presentation;
+use presentation::{
+    briefing_etag, parse_reading_experience, parse_segment_kind, present_first_run,
+    reading_experience_str,
+};
 
-const BRIEFING_LENS_PAGE_MAX: usize = 12;
+const BRIEFING_LENS_PAGE_MAX: usize = 25;
 const DIG_SYSTEM_PROMPT: &str = concat!(
     "You expand a selected fragment from a personal news briefing into a grounded mini-explainer. ",
     "Use only the passage context and the numbered search results; never invent facts. Structure: ",
@@ -120,6 +123,7 @@ pub(super) async fn get_index(
             validator.version,
             validator.first_run_id,
             validator.first_run_revision,
+            &validator.reading_experience,
         );
         // Active onboarding includes live processing and time-based source freshness.
         // Always project it rather than hiding progress behind a publication-only validator.
@@ -141,6 +145,7 @@ pub(super) async fn get_index(
             .first_run
             .as_ref()
             .map_or(0, |run| run.revision),
+        reading_experience_str(response_body.reading_experience),
     );
     if response_body.first_run.is_some() {
         let bytes = serde_json::to_vec(&response_body)
@@ -166,7 +171,7 @@ pub(super) struct LensQuery {
     tag = "briefing",
     params(
         ("lens_key" = String, Path, description = "Briefing Lens key"),
-        ("limit" = Option<usize>, Query, minimum = 1, maximum = 12),
+        ("limit" = Option<usize>, Query, minimum = 1, maximum = 25),
         ("cursor" = Option<String>, Query, max_length = 512)
     ),
     security(("HTTPBearer" = [])),
@@ -195,7 +200,7 @@ pub(super) async fn get_lens(
         .is_some_and(|limit| !(1..=BRIEFING_LENS_PAGE_MAX).contains(&limit))
     {
         return Err(validation_error(
-            "limit must be between 1 and 12",
+            "limit must be between 1 and 25",
             &request_id,
         ));
     }
@@ -595,6 +600,7 @@ fn present_index(
     }
     Ok(BriefingIndexResponse {
         version: projection.state.version,
+        reading_experience: parse_reading_experience(&projection.reading_experience),
         masthead_title: projection.state.masthead_title,
         masthead_deck: projection.state.masthead_deck,
         generated_at: projection
@@ -605,80 +611,6 @@ fn present_index(
         lenses: summaries,
         first_run,
     })
-}
-
-fn present_first_run(
-    run: &BriefingFirstRunProjection,
-    ready_category_keys: Vec<String>,
-) -> BriefingFirstRunProgress {
-    let connected_source_count = run.sources.len();
-    let mut completed_sources = Vec::new();
-    let mut pending = run
-        .sources
-        .iter()
-        .filter(|source| !matches!(source.status.as_str(), "processed" | "unavailable"))
-        .collect::<Vec<_>>();
-    pending.sort_by_key(|source| source.position);
-    for source in &run.sources {
-        let outcome = match source.status.as_str() {
-            "processed" => Some(BriefingFirstRunSourceOutcome::Processed),
-            "unavailable" => Some(BriefingFirstRunSourceOutcome::Unavailable),
-            _ => None,
-        };
-        if let Some(outcome) = outcome {
-            completed_sources.push(BriefingFirstRunSourceProgress {
-                display_name: source.display_name.clone(),
-                processed_item_count: source.processed_item_count.max(0),
-                outcome,
-            });
-        }
-    }
-    let all_done = completed_sources.len() == connected_source_count
-        && run
-            .tiers
-            .iter()
-            .all(|tier| tier.processing == 0 && tier.pending_sources == 0);
-    let phase = if all_done && !run.pending_news {
-        BriefingFirstRunPhase::Ready
-    } else if all_done {
-        BriefingFirstRunPhase::WaitingForContent
-    } else {
-        BriefingFirstRunPhase::Active
-    };
-    BriefingFirstRunProgress {
-        run_id: run.run_id,
-        revision: run.revision,
-        phase,
-        connected_source_count,
-        completed_sources,
-        active_sources: pending
-            .iter()
-            .take(2)
-            .map(|source| source.display_name.clone())
-            .collect(),
-        queued_sources: pending
-            .iter()
-            .skip(2)
-            .map(|source| source.display_name.clone())
-            .collect(),
-        ready_category_keys,
-        tiers: run
-            .tiers
-            .iter()
-            .map(|tier| newsly_contracts::BriefingFirstRunTierProgress {
-                tier: tier.tier.clone(),
-                source_names: tier.source_names.clone(),
-                discovered: tier.discovered,
-                ready: tier.ready,
-                processing: tier.processing,
-                failed: tier.failed,
-                skipped: tier.skipped,
-                source_count: tier.source_count,
-                pending_sources: tier.pending_sources,
-                unavailable_sources: tier.unavailable_sources,
-            })
-            .collect(),
-    }
 }
 
 fn present_lens(
@@ -699,11 +631,14 @@ fn present_lens(
     )?;
     let mut ordered_source_keys = Vec::new();
     let mut seen = HashSet::new();
-    for key in projection
-        .segments
-        .iter()
-        .flat_map(|segment| &segment.source_keys)
-    {
+    for key in projection.segments.iter().flat_map(|segment| {
+        segment.source_keys.iter().chain(
+            segment
+                .story_group
+                .iter()
+                .flat_map(|group| group.related_source_keys.iter()),
+        )
+    }) {
         if seen.insert(key.clone()) {
             ordered_source_keys.push(key.clone());
         }
@@ -731,12 +666,27 @@ fn present_lens(
                 id: segment.id,
                 created_at: segment.created_at,
                 status: segment.status.clone(),
+                kind: parse_segment_kind(&segment.kind),
+                story_group: segment
+                    .story_group
+                    .as_ref()
+                    .map(|group| BriefingStoryGroupDto {
+                        lead_source_key: group.lead_source_key.clone(),
+                        related_source_keys: group.related_source_keys.clone(),
+                        source_count: group.source_count,
+                        newest_published_at: group.newest_published_at,
+                    }),
                 narration_text: segment.narration_text.clone(),
                 blocks,
                 source_keys: segment.source_keys.clone(),
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    let active_presentation = if projection.lens.tier == "news" {
+        projection.reading_experience.as_str()
+    } else {
+        "card"
+    };
     let next_cursor = if projection.has_more {
         projection
             .segments
@@ -746,6 +696,7 @@ fn present_lens(
                     projection.lens.id,
                     segment.id,
                     segment.created_at.naive_utc(),
+                    Some(active_presentation),
                 )
             })
             .transpose()
@@ -755,6 +706,7 @@ fn present_lens(
     };
     Ok(BriefingLensResponse {
         version: projection.state.version,
+        reading_experience: parse_reading_experience(&projection.reading_experience),
         lens,
         segments,
         sources,
@@ -881,7 +833,13 @@ fn present_news_source(
         kind: "news".to_owned(),
         id: source.id,
         title: news_title(&metadata, source.summary_text.as_deref(), source.id),
-        publisher: None,
+        publisher: newsly_db::news_publisher::resolve_news_publisher(
+            &source.raw_metadata,
+            source.article_domain.as_deref(),
+            source.source_label.as_deref(),
+            source.article_url.as_deref(),
+            source.canonical_story_url.as_deref(),
+        ),
         aggregator: source.platform.clone(),
         summary: source.summary_text.as_deref().and_then(clean_text),
         key_points: Some(json_string_values(&source.summary_key_points)),
@@ -1121,13 +1079,6 @@ fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
-fn briefing_etag(user_id: i64, version: i32, run_id: i64, revision: i32) -> String {
-    let hex = newsly_domain::sha256_hex(
-        format!("briefing:{user_id}:v{version}:o{run_id}.{revision}").as_bytes(),
-    );
-    format!("W/\"{}\"", &hex[..24])
-}
-
 fn apply_cache_headers(headers: &mut HeaderMap, etag: &str) {
     if let Ok(value) = HeaderValue::from_str(etag) {
         headers.insert(ETAG, value);
@@ -1142,12 +1093,15 @@ struct LensCursorWire {
     lens_id: i64,
     segment_id: i64,
     created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    presentation: Option<String>,
 }
 
 fn encode_lens_cursor(
     lens_id: i64,
     segment_id: i64,
     created_at: NaiveDateTime,
+    presentation: Option<&str>,
 ) -> Result<String, InvalidCursor> {
     if lens_id <= 0 || segment_id <= 0 {
         return Err(InvalidCursor);
@@ -1156,6 +1110,7 @@ fn encode_lens_cursor(
         lens_id,
         segment_id,
         created_at: pagination_cursor::encode_timestamp(created_at),
+        presentation: presentation.map(str::to_owned),
     })
 }
 
@@ -1172,6 +1127,7 @@ fn decode_lens_cursor(value: &str) -> Result<BriefingLensCursorProjection, Inval
         lens_id: payload.lens_id,
         segment_id: payload.segment_id,
         created_at,
+        presentation: payload.presentation,
     })
 }
 
@@ -1186,9 +1142,6 @@ fn lens_repository_error(error: BriefingRepositoryError, request_id: &str) -> Ap
     match error {
         BriefingRepositoryError::CursorWrongLens => {
             bad_request("Briefing cursor belongs to another Lens", request_id)
-        }
-        BriefingRepositoryError::CursorAnchorMismatch => {
-            bad_request("Briefing cursor anchor does not match", request_id)
         }
         BriefingRepositoryError::StaleCursor => stale_cursor_error(request_id),
         BriefingRepositoryError::InvalidNarration(error) => internal_error(error, request_id),
@@ -1475,12 +1428,12 @@ mod warm_progress_tests {
         };
         assert_eq!(
             present_first_run(&run, vec![]).phase,
-            BriefingFirstRunPhase::Ready
+            newsly_contracts::BriefingFirstRunPhase::Ready
         );
         run.pending_news = true;
         assert_eq!(
             present_first_run(&run, vec![]).phase,
-            BriefingFirstRunPhase::WaitingForContent
+            newsly_contracts::BriefingFirstRunPhase::WaitingForContent
         );
     }
 }

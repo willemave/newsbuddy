@@ -19,17 +19,32 @@ pub async fn mark_briefing_sources_read(
     // Read retries and narration completion can refer to an edition that has already retired.
     let owned = sqlx::query_scalar::<_, String>(
         r#"
-        SELECT DISTINCT source.key
+        WITH requested_keys(key) AS (
+            SELECT key FROM unnest($2::text[]) AS key
+        ), expanded_news AS (
+            SELECT requested.key AS original_key,
+                   'news:' || coalesce(news.representative_news_item_id, news.id)::text AS canonical_key
+            FROM requested_keys AS requested
+            JOIN news_items AS news
+              ON requested.key ~ '^news:[1-9][0-9]{0,9}$'
+             AND news.id = substring(requested.key FROM 6)::bigint
+        ), candidate_keys AS (
+            SELECT key AS original_key, key AS lookup_key FROM requested_keys
+            UNION
+            SELECT original_key, canonical_key AS lookup_key FROM expanded_news
+        ), lookup_list AS (
+            SELECT array_agg(DISTINCT lookup_key) AS keys FROM candidate_keys
+        )
+        SELECT DISTINCT candidate.original_key
         FROM briefing_segments AS segment
+        CROSS JOIN lookup_list
         CROSS JOIN LATERAL jsonb_array_elements_text(
             CASE WHEN jsonb_typeof(segment.source_keys) = 'array'
                  THEN segment.source_keys ELSE '[]'::jsonb END
         ) AS source(key)
-        JOIN unnest($2::text[]) AS requested(key) ON requested.key = source.key
+        JOIN candidate_keys AS candidate ON candidate.lookup_key = source.key
         WHERE segment.user_id = $1::bigint
-          -- Pre-filter short scroll batches. For long lists, probing every key
-          -- against every segment costs more than expanding the arrays once.
-          AND (cardinality($2) > 32 OR segment.source_keys ?| $2)
+          AND (cardinality(lookup_list.keys) > 32 OR segment.source_keys ?| lookup_list.keys)
         "#,
     )
     .bind(user_id)
@@ -262,15 +277,41 @@ async fn mark_sources_locked(
                 WHEN source.key LIKE 'news:%' THEN read_news.canonical_id IS NOT NULL
                 ELSE source.key IS NULL
             END)
-        ), retired AS (
+        ), retired_segments AS (
             UPDATE briefing_segments AS segment
             SET status = 'retired', updated_at = timezone('UTC', now())
             FROM fully_read
             WHERE segment.id = fully_read.id AND segment.user_id = $1::bigint
               AND segment.status IN ('active', 'degraded')
             RETURNING segment.id
+        ), fully_read_roundups AS (
+            SELECT roundup.id
+            FROM briefing_news_roundups AS roundup
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+                CASE WHEN jsonb_typeof(roundup.source_keys) = 'array'
+                     THEN roundup.source_keys ELSE '[]'::jsonb END
+            ) AS source(key)
+            LEFT JOIN news_items AS news ON news.id = CASE
+                WHEN source.key ~ '^news:[1-9][0-9]{0,9}$' THEN substring(source.key FROM 6)::bigint
+            END
+            LEFT JOIN read_news ON read_news.canonical_id =
+                coalesce(news.representative_news_item_id, news.id)
+            WHERE roundup.user_id = $1::bigint AND roundup.status IN ('active', 'degraded')
+            GROUP BY roundup.id
+            HAVING count(source.key) > 0 AND bool_and(
+                CASE WHEN source.key LIKE 'news:%' THEN read_news.canonical_id IS NOT NULL
+                     ELSE source.key IS NULL END
+            )
+        ), retired_roundups AS (
+            UPDATE briefing_news_roundups AS roundup
+            SET status = 'retired', updated_at = timezone('UTC', now())
+            FROM fully_read_roundups
+            WHERE roundup.id = fully_read_roundups.id AND roundup.user_id = $1::bigint
+              AND roundup.status IN ('active', 'degraded')
+            RETURNING roundup.id
         )
-        SELECT count(*)::bigint FROM retired
+        SELECT (SELECT count(*)::bigint FROM retired_segments)
+             + (SELECT count(*)::bigint FROM retired_roundups)
         "#,
     )
     .bind(user_id)

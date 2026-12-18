@@ -3,17 +3,18 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use futures_util::stream::{self, StreamExt};
+#[cfg(test)]
+use newsly_db::BriefingRefreshSource;
 use newsly_db::{
     ApplyBriefingLensAssignmentOutcome, BriefingCompactionKind, BriefingEmbeddingUsage,
     BriefingPendingIdentity, BriefingRefreshLens, BriefingRefreshMode, BriefingRefreshPublication,
-    BriefingRefreshSource, BriefingSegmentUsage, ComposedBriefingAppend,
-    ComposedBriefingCompaction, ComposedBriefingSegment, PrepareBriefingRefreshOutcome,
-    PreparedBriefingRefresh, apply_briefing_lens_assignment, briefing_prompt_version,
-    prepare_briefing_refresh,
+    ComposedBriefingAppend, ComposedBriefingCompaction, ComposedBriefingSegment,
+    ComposedNewsRoundup, ComposedNewsRoundupCompaction, PrepareBriefingRefreshOutcome,
+    PreparedBriefingRefresh, PublishBriefingStoryGroupsOutcome, apply_briefing_lens_assignment,
+    briefing_prompt_version, prepare_briefing_refresh, publish_briefing_story_groups,
 };
 use newsly_providers::{
-    BriefingCompositionGateway, BriefingCompositionRequest, BriefingCompositionSource,
-    NewsCategoryGateway, NewsFilterGateway,
+    BriefingCompositionGateway, BriefingCompositionRequest, NewsCategoryGateway, NewsFilterGateway,
 };
 use newsly_queue::{OwnedWorkPlan, QueueKernel, TaskResult, TaskType};
 use serde_json::Value;
@@ -24,16 +25,16 @@ use crate::{HandlerExecution, HandlerFuture, HandlerInterruptionPolicy, LeaseHea
 
 use super::config::BriefingRefreshWorkerConfig;
 use super::finalizer::BriefingRefreshFinalizer;
-use super::normalize::normalize_passage;
 use super::stale_assignment::{defer_after_other_wait, stale_assignment};
 
+mod composition;
 mod diagnostics;
 mod semantic_failure;
 mod stale_cards;
-use super::planning::{PlannedBriefingWindow, plan_windows};
+use super::EMBEDDING_PROVIDER;
+use super::planning::{PlannedBriefingWindow, pack_story_group_windows, plan_windows};
 use super::semantic_lenses::plan_semantic_lenses;
-use super::{EMBEDDING_PROVIDER, nonempty, split_model_spec};
-use diagnostics::normalization_rejection_code;
+use composition::{build_story_groups, compose_unit, composition_is_ready, composition_source};
 use stale_cards::recompose_stale_cards;
 
 #[derive(Debug, Clone)]
@@ -139,6 +140,7 @@ async fn execute_refresh(
     let progressive = initial && mode != BriefingRefreshMode::Full;
     if initial {
         repository_config.pending_max_age_seconds = 0;
+        repository_config.story_group_coalesce_seconds = 0;
     }
     let filter_pass =
         match super::filtering::filter_news(services, plan.task_id, user_id, &mut lease).await {
@@ -206,6 +208,12 @@ async fn execute_refresh(
         "Briefing shared-vector readiness checked"
     );
     let mut semantic_seed = seed.clone();
+    let preloaded_vectors: HashMap<i64, Vec<f64>> = readiness
+        .sources
+        .iter()
+        .zip(&readiness.vectors)
+        .map(|(source, vector)| (source.source_id, vector.clone()))
+        .collect();
     semantic_seed.lens_assignment.pending_sources = readiness.sources;
     let mut cached_vectors = readiness.vectors;
     let failed_sources = readiness.failed;
@@ -367,6 +375,67 @@ async fn execute_refresh(
         prepared
     };
     if lease.ownership_lost() {
+        return plain_failure("queue lease was lost before Briefing story grouping", true);
+    }
+
+    // Step 1: cluster lens-assigned News into durable story groups before prose composition.
+    let (planned_story_groups, stage1_embedding_usage) =
+        build_story_groups(services, &prepared, &preloaded_vectors).await;
+    if lease.ownership_lost() {
+        return plain_failure("queue lease was lost during Briefing story grouping", true);
+    }
+    let prepared = {
+        let mut transaction = match services.pool.begin().await {
+            Ok(transaction) => transaction,
+            Err(error) => return plain_failure(error.to_string(), true),
+        };
+        let outcome = match publish_briefing_story_groups(
+            &mut transaction,
+            &prepared,
+            &composition_fence,
+            &planned_story_groups,
+            &stage1_embedding_usage,
+            &repository_config,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(error) => return plain_failure(error.to_string(), true),
+        };
+        let prepared = match outcome {
+            PublishBriefingStoryGroupsOutcome::Stale => {
+                if let Err(error) = transaction.rollback().await {
+                    return plain_failure(error.to_string(), true);
+                }
+                return stale_assignment(
+                    plan.task_id,
+                    user_id,
+                    plan.retry_count,
+                    &plan.payload,
+                    Utc::now().timestamp(),
+                );
+            }
+            PublishBriefingStoryGroupsOutcome::Ready {
+                prepared,
+                published_groups,
+                repaired_groups,
+            } => {
+                tracing::info!(
+                    task_id = plan.task_id,
+                    user_id,
+                    published_groups,
+                    repaired_groups,
+                    "Briefing Stage 1 story groups published"
+                );
+                prepared
+            }
+        };
+        if let Err(error) = transaction.commit().await {
+            return plain_failure(error.to_string(), true);
+        }
+        prepared
+    };
+    if lease.ownership_lost() {
         return plain_failure("queue lease was lost before Briefing composition", true);
     }
 
@@ -417,24 +486,9 @@ async fn select_append_units(
     let mut units = Vec::new();
     let mut embedding_usage = Vec::new();
     let mut ordinal = 0;
-    let mut batches = prepared.append_batches.iter().collect::<Vec<_>>();
-    if progressive {
-        batches.sort_by_key(|batch| {
-            (
-                batch.lens.tier != "news",
-                !new_category_keys.contains(&batch.lens.key),
-                batch.lens.position,
-            )
-        });
-    }
 
-    let mut news_selected = false;
-    for batch in batches {
-        if progressive && news_selected && batch.lens.tier == "news" {
-            // Publish one News window per initial pass, while allowing the
-            // independent Articles and Podcasts sections to progress.
-            continue;
-        }
+    let mut card_units = Vec::new();
+    for batch in &prepared.append_batches {
         let planned = plan_windows(
             &services.pool,
             &services.gateway,
@@ -484,24 +538,76 @@ async fn select_append_units(
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let unit = CompositionUnit {
-                ordinal,
+                ordinal: 0,
                 lens: batch.lens.clone(),
                 window,
                 kind: CompositionUnitKind::Append { pending_rows },
+            };
+            if progressive
+                && !composition_is_ready(services.gateway.model_spec(), &unit, context).await?
+            {
+                continue;
+            }
+            card_units.push(unit);
+        }
+    }
+
+    // Step 2: News prose roundups built directly from Stage 1 durable story groups.
+    let mut roundup_batches = prepared.news_roundup_batches.iter().collect::<Vec<_>>();
+    if progressive {
+        roundup_batches.sort_by_key(|batch| {
+            (
+                !new_category_keys.contains(&batch.lens.key),
+                batch.lens.position,
+            )
+        });
+    }
+    let mut news_units = Vec::new();
+    let mut news_selected = false;
+    for batch in roundup_batches {
+        if progressive && news_selected {
+            continue;
+        }
+        let packed = pack_story_group_windows(
+            &batch.story_groups,
+            &batch.sources,
+            services.config.repository.news_window_max,
+        );
+        let take = if prepared.mode == BriefingRefreshMode::Full {
+            packed.len()
+        } else {
+            packed.len().min(1)
+        };
+        for window in packed.into_iter().take(take) {
+            let unit = CompositionUnit {
+                ordinal: 0,
+                lens: batch.lens.clone(),
+                window: window.window,
+                kind: CompositionUnitKind::NewsRoundupAppend {
+                    story_segment_ids: window.story_segment_ids,
+                },
             };
             if progressive {
                 if !composition_is_ready(services.gateway.model_spec(), &unit, context).await? {
                     continue;
                 }
-                units.push(unit);
-                if batch.lens.tier == "news" {
-                    news_selected = true;
-                }
+                news_units.push(unit);
+                news_selected = true;
             } else {
-                units.push(unit);
+                news_units.push(unit);
             }
-            ordinal += 1;
         }
+    }
+
+    let ordered = if progressive {
+        news_units.into_iter().chain(card_units)
+    } else {
+        card_units.into_iter().chain(news_units)
+    };
+    for mut unit in ordered {
+        unit.ordinal = ordinal;
+        units.push(unit);
+        ordinal += 1;
     }
 
     Ok((units, embedding_usage))
@@ -515,6 +621,7 @@ async fn build_publication(
     new_category_keys: &[String],
 ) -> Result<BriefingRefreshPublication, BriefingRefreshExecutionError> {
     let mut compaction_selected = vec![false; prepared.compaction_batches.len()];
+    let mut roundup_compaction_selected = vec![false; prepared.news_roundup_compactions.len()];
     let context = CompositionContext {
         pool: &services.pool,
         task_id: prepared.task_id,
@@ -573,6 +680,35 @@ async fn build_publication(
         }
     }
 
+    for (batch_index, batch) in prepared
+        .news_roundup_compactions
+        .iter()
+        .enumerate()
+        .filter(|_| !progressive)
+    {
+        let packed = pack_story_group_windows(
+            &batch.story_groups,
+            &batch.sources,
+            services.config.repository.news_window_max,
+        );
+        if !batch.repair_required && packed.len() >= batch.donor_roundup_ids.len() {
+            continue;
+        }
+        roundup_compaction_selected[batch_index] = true;
+        for window in packed {
+            units.push(CompositionUnit {
+                ordinal,
+                lens: batch.lens.clone(),
+                window: window.window,
+                kind: CompositionUnitKind::NewsRoundupCompaction {
+                    batch_index,
+                    story_segment_ids: window.story_segment_ids,
+                },
+            });
+            ordinal += 1;
+        }
+    }
+
     let gateway = &services.gateway;
     let max_attempts = super::config::MAX_COMPOSE_ATTEMPTS;
     let parallelism = services.config.compose_parallelism;
@@ -602,6 +738,8 @@ async fn build_publication(
 
     let mut append_segments = Vec::new();
     let mut compacted_segments = vec![Vec::new(); prepared.compaction_batches.len()];
+    let mut roundup_appends = Vec::new();
+    let mut compacted_roundups = vec![Vec::new(); prepared.news_roundup_compactions.len()];
     for unit in composed {
         match unit.kind {
             CompositionUnitKind::Append { pending_rows } => {
@@ -612,6 +750,21 @@ async fn build_publication(
             }
             CompositionUnitKind::Compaction { batch_index } => {
                 compacted_segments[batch_index].push(unit.segment);
+            }
+            CompositionUnitKind::NewsRoundupAppend { story_segment_ids } => {
+                roundup_appends.push(ComposedNewsRoundup {
+                    story_segment_ids,
+                    segment: unit.segment,
+                });
+            }
+            CompositionUnitKind::NewsRoundupCompaction {
+                batch_index,
+                story_segment_ids,
+            } => {
+                compacted_roundups[batch_index].push(ComposedNewsRoundup {
+                    story_segment_ids,
+                    segment: unit.segment,
+                });
             }
         }
     }
@@ -629,10 +782,29 @@ async fn build_publication(
             })
         })
         .collect();
+    let roundup_compactions = prepared
+        .news_roundup_compactions
+        .iter()
+        .zip(compacted_roundups)
+        .zip(roundup_compaction_selected)
+        .filter_map(|((batch, roundups), selected)| {
+            selected.then(|| ComposedNewsRoundupCompaction {
+                donor_roundup_ids: batch.donor_roundup_ids.clone(),
+                story_segment_ids: batch
+                    .story_groups
+                    .iter()
+                    .map(|group| group.segment_id)
+                    .collect(),
+                roundups,
+            })
+        })
+        .collect();
     Ok(BriefingRefreshPublication {
         prepared,
         append_segments,
         compactions,
+        roundup_appends,
+        roundup_compactions,
         embedding_usage,
         finalized_at: Utc::now(),
     })
@@ -653,6 +825,13 @@ enum CompositionUnitKind {
     },
     Compaction {
         batch_index: usize,
+    },
+    NewsRoundupAppend {
+        story_segment_ids: Vec<i64>,
+    },
+    NewsRoundupCompaction {
+        batch_index: usize,
+        story_segment_ids: Vec<i64>,
     },
 }
 
@@ -718,192 +897,6 @@ fn composition_fingerprint(model: &str, request: &BriefingCompositionRequest) ->
     newsly_domain::sha256_hex(input.as_bytes())
 }
 
-async fn composition_is_ready(
-    model: &str,
-    unit: &CompositionUnit,
-    context: CompositionContext<'_>,
-) -> Result<bool, BriefingRefreshExecutionError> {
-    let fingerprint = composition_fingerprint(model, &composition_request(unit));
-    Ok(
-        !newsly_db::briefing_attempts::cooling_down(context.pool, context.user_id, &fingerprint)
-            .await?,
-    )
-}
-
-async fn compose_unit(
-    gateway: &impl BriefingComposer,
-    unit: CompositionUnit,
-    max_attempts: usize,
-    context: CompositionContext<'_>,
-) -> Result<ComposedUnit, BriefingRefreshExecutionError> {
-    let request = composition_request(&unit);
-    let fingerprint = composition_fingerprint(gateway.model_spec(), &request);
-    if newsly_db::briefing_attempts::cooling_down(context.pool, context.user_id, &fingerprint)
-        .await?
-    {
-        return Err(BriefingRefreshExecutionError::Composition {
-            lens_key: unit.lens.key,
-            attempts: 0,
-            message: "unchanged input is cooling down for 24 hours".to_owned(),
-        });
-    }
-    let mut feedback = None;
-    for attempt in 1..=max_attempts {
-        let attempt_id = uuid::Uuid::new_v4();
-        let provider_started = std::time::Instant::now();
-        let generated = gateway.compose(&request, feedback.as_deref()).await;
-        tracing::info!(task_id = context.task_id, user_id = context.user_id, lens_key = %unit.lens.key, attempt, elapsed_ms = provider_started.elapsed().as_millis(), source_count = request.sources.len(), provider_succeeded = generated.is_ok(), "Briefing composition provider attempt completed");
-        let generated = match generated {
-            Ok(generated) => generated,
-            Err(error) => {
-                let retryable = error.retryable();
-                tracing::warn!(task_id = context.task_id, user_id = context.user_id,
-                    lens_key = %unit.lens.key, attempt, stage = "provider",
-                    accepted = false, reason_code = error.reason_code(), retryable,
-                    "Briefing composition attempt rejected");
-                let (provider, model) = split_model_spec(gateway.model_spec());
-                let observed = error.observed_usage().map(|usage| BriefingSegmentUsage {
-                    provider: provider.to_owned(),
-                    model: model.to_owned(),
-                    provider_response_id: None,
-                    usage: usage.clone(),
-                    operation: "briefing.compose_window.observed".to_owned(),
-                });
-                newsly_db::briefing_attempts::record_attempt(
-                    context.pool,
-                    context.task_id,
-                    context.user_id,
-                    context.fence,
-                    attempt_id,
-                    &fingerprint,
-                    if retryable {
-                        "transport_usage_unknown"
-                    } else if observed.is_some() {
-                        "rejected"
-                    } else {
-                        "rejected_usage_unknown"
-                    },
-                    observed.as_ref(),
-                    !retryable && attempt == max_attempts,
-                )
-                .await?;
-                if retryable {
-                    return Err(BriefingRefreshExecutionError::Transport(error.to_string()));
-                }
-                feedback = Some(error.to_string());
-                continue;
-            }
-        };
-        let (provider, fallback_model) = split_model_spec(gateway.model_spec());
-        let model = nonempty(&generated.model)
-            .unwrap_or(fallback_model)
-            .to_owned();
-        let usage = BriefingSegmentUsage {
-            provider: provider.to_owned(),
-            model,
-            provider_response_id: generated.provider_response_id,
-            usage: generated.usage,
-            operation: "briefing.compose_window.observed".to_owned(),
-        };
-        let mut rejection = None;
-        let normalized = generated
-            .passage
-            .map_err(|error| {
-                rejection = Some(("layout", error.code()));
-                error.to_string()
-            })
-            .and_then(|markdown| {
-                normalize_passage(&markdown, &unit.window.sources, &unit.lens.tier).map_err(
-                    |error| {
-                        rejection = Some(("normalization", normalization_rejection_code(&error)));
-                        error.to_string()
-                    },
-                )
-            });
-        if let Some((stage, reason_code)) = rejection {
-            tracing::warn!(task_id = context.task_id, user_id = context.user_id,
-                lens_key = %unit.lens.key, attempt, stage, accepted = false, reason_code,
-                "Briefing composition attempt rejected");
-        } else {
-            tracing::info!(task_id = context.task_id, user_id = context.user_id,
-                lens_key = %unit.lens.key, attempt, accepted = true,
-                "Briefing composition layout accepted");
-        }
-        newsly_db::briefing_attempts::record_attempt(
-            context.pool,
-            context.task_id,
-            context.user_id,
-            context.fence,
-            attempt_id,
-            &fingerprint,
-            if normalized.is_ok() {
-                "accepted"
-            } else {
-                "rejected"
-            },
-            Some(&usage),
-            normalized.is_err() && attempt == max_attempts,
-        )
-        .await?;
-        let normalized = match normalized {
-            Ok(normalized) => normalized,
-            Err(error) => {
-                feedback = Some(error);
-                continue;
-            }
-        };
-        if matches!(&unit.kind, CompositionUnitKind::Compaction { .. }) {
-            tracing::warn!(
-                lens_key = unit.lens.key,
-                warnings = ?["compaction_segment"],
-                "briefing composition completed with warnings"
-            );
-        }
-        let prompt_version = briefing_prompt_version(&unit.lens.tier).to_owned();
-        return Ok(ComposedUnit {
-            ordinal: unit.ordinal,
-            kind: unit.kind,
-            segment: ComposedBriefingSegment {
-                lens: unit.lens,
-                blocks: normalized.blocks,
-                markdown_raw: normalized.markdown_raw,
-                narration_text: normalized.narration_text,
-                source_keys: unit
-                    .window
-                    .sources
-                    .iter()
-                    .map(|source| source.source_key.clone())
-                    .collect(),
-                event_groups: unit.window.event_groups,
-                model: gateway.model_spec().to_owned(),
-                prompt_version,
-            },
-        });
-    }
-    Err(BriefingRefreshExecutionError::Composition {
-        lens_key: unit.lens.key,
-        attempts: max_attempts,
-        message: feedback.unwrap_or_else(|| "composition attempt budget was empty".to_owned()),
-    })
-}
-
-fn composition_source(source: &BriefingRefreshSource) -> BriefingCompositionSource {
-    BriefingCompositionSource {
-        source_key: source.source_key.clone(),
-        kind: source.kind.clone(),
-        id: source.id,
-        title: source.title.clone(),
-        source_name: source.source_name.clone(),
-        summary: source.summary.clone(),
-        key_points: source.key_points.clone(),
-        url: source.url.clone(),
-        image_url: source.image_url.clone(),
-        thumbnail_url: source.thumbnail_url.clone(),
-        published_at: source.published_at.map(|value| value.to_rfc3339()),
-        briefing_context: source.briefing_context.clone(),
-    }
-}
-
 fn plain_failure(message: impl Into<String>, retryable: bool) -> HandlerExecution {
     HandlerExecution::from_result(TaskResult::fail(Some(message.into()), retryable))
 }
@@ -937,6 +930,7 @@ mod retry_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::super::split_model_spec;
     use super::*;
 
     #[test]

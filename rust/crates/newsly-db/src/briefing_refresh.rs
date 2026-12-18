@@ -15,8 +15,12 @@ mod source_cards_migration_tests;
 mod stale_card_tests;
 
 const DEFAULT_MASTHEAD_DECK: &str = "A fresh edition will appear as unread sources arrive.";
-/// Stamped on News segments and part of News composition fingerprints.
+/// Stamped on News prose roundups and part of News composition fingerprints.
 pub const BRIEFING_NEWS_PROMPT_VERSION: &str = "briefing-v11-news-citations";
+/// Stamped on deterministic News story groups written in Stage 1 before prose composition.
+pub const BRIEFING_STORY_GROUP_PROMPT_VERSION: &str = "story-group-v1";
+/// Maximum age for cross-batch Stage 1 story-group merging within a lens (72 hours).
+pub const BRIEFING_STORY_GROUP_MERGE_WINDOW_SECONDS: i64 = 72 * 3_600;
 /// Stamped on Articles and Podcasts cards and part of their composition fingerprints.
 /// Changing it recomposes every live card in bounded, best-effort batches during
 /// normal refreshes, so change it only when card output should change.
@@ -129,6 +133,7 @@ pub struct BriefingRefreshConfig {
     pub news_window_max: usize,
     pub new_lens_min_items: usize,
     pub pending_max_age_seconds: i64,
+    pub story_group_coalesce_seconds: i64,
     pub max_news_lenses: usize,
     pub category_cluster_similarity: f64,
     pub centroid_max_weight: i32,
@@ -144,6 +149,7 @@ impl BriefingRefreshConfig {
             || !(2..=4).contains(&self.news_window_max)
             || !(2..=20).contains(&self.new_lens_min_items)
             || !(0..=86_400).contains(&self.pending_max_age_seconds)
+            || !(0..=86_400).contains(&self.story_group_coalesce_seconds)
             || !(3..=10).contains(&self.max_news_lenses)
             || !(0.0..=1.0).contains(&self.category_cluster_similarity)
             || !self.category_cluster_similarity.is_finite()
@@ -361,6 +367,51 @@ pub struct BriefingLensAssignmentPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingStoryGroupRef {
+    pub segment_id: i64,
+    pub source_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingExistingStoryGroup {
+    pub segment_id: i64,
+    pub sources: Vec<BriefingRefreshSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingNewsGroupBatch {
+    pub lens: BriefingRefreshLens,
+    pub pending_rows: Vec<BriefingPendingIdentity>,
+    pub sources: Vec<BriefingRefreshSource>,
+    pub existing_story_groups: Vec<BriefingExistingStoryGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedNewsStoryGroup {
+    pub lens: BriefingRefreshLens,
+    pub merge_target_segment_id: Option<i64>,
+    pub pending_rows: Vec<BriefingPendingIdentity>,
+    pub source_keys: Vec<String>,
+    pub narration_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingNewsRoundupBatch {
+    pub lens: BriefingRefreshLens,
+    pub story_groups: Vec<BriefingStoryGroupRef>,
+    pub sources: Vec<BriefingRefreshSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingNewsRoundupCompactionBatch {
+    pub lens: BriefingRefreshLens,
+    pub donor_roundup_ids: Vec<i64>,
+    pub story_groups: Vec<BriefingStoryGroupRef>,
+    pub sources: Vec<BriefingRefreshSource>,
+    pub repair_required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedBriefingRefresh {
     pub task_id: i64,
     pub user_id: i64,
@@ -369,6 +420,19 @@ pub struct PreparedBriefingRefresh {
     pub prepared_state_changed: bool,
     pub append_batches: Vec<BriefingAppendBatch>,
     pub compaction_batches: Vec<BriefingCompactionBatch>,
+    pub news_group_batches: Vec<BriefingNewsGroupBatch>,
+    pub news_roundup_batches: Vec<BriefingNewsRoundupBatch>,
+    pub news_roundup_compactions: Vec<BriefingNewsRoundupCompactionBatch>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PublishBriefingStoryGroupsOutcome {
+    Stale,
+    Ready {
+        prepared: PreparedBriefingRefresh,
+        published_groups: usize,
+        repaired_groups: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -427,10 +491,25 @@ pub struct BriefingEmbeddingUsage {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ComposedNewsRoundup {
+    pub story_segment_ids: Vec<i64>,
+    pub segment: ComposedBriefingSegment,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComposedNewsRoundupCompaction {
+    pub donor_roundup_ids: Vec<i64>,
+    pub story_segment_ids: Vec<i64>,
+    pub roundups: Vec<ComposedNewsRoundup>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BriefingRefreshPublication {
     pub prepared: PreparedBriefingRefresh,
     pub append_segments: Vec<ComposedBriefingAppend>,
     pub compactions: Vec<ComposedBriefingCompaction>,
+    pub roundup_appends: Vec<ComposedNewsRoundup>,
+    pub roundup_compactions: Vec<ComposedNewsRoundupCompaction>,
     pub embedding_usage: Vec<BriefingEmbeddingUsage>,
     pub finalized_at: DateTime<Utc>,
 }
@@ -450,7 +529,6 @@ pub struct BriefingRefreshApplyOutcome {
 struct PendingContentRow {
     pending_id: i64,
     lens_key: String,
-    enqueued_at: NaiveDateTime,
     id: i64,
     content_type: String,
     url: String,
@@ -586,12 +664,14 @@ pub(crate) mod preparation;
 mod publication;
 pub mod reclustering;
 pub(crate) mod sources;
+mod story_groups;
 
 pub(crate) use sources::load_eligible_sources_for_keys;
 
 pub use lens_assignment::apply_briefing_lens_assignment;
 pub use preparation::prepare_briefing_refresh;
 pub use publication::apply_briefing_refresh;
+pub use story_groups::publish_briefing_story_groups;
 
 #[cfg(test)]
 mod tests;

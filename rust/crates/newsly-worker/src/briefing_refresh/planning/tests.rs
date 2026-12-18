@@ -307,3 +307,56 @@ fn match_tokens_follow_the_persisted_stemming_contract() {
         BTreeSet::from(["launch".to_owned(), "rocket".to_owned(), "test".to_owned()])
     );
 }
+
+#[test]
+fn cross_batch_story_grouping_merges_single_followup_within_72h_and_rejects_older() {
+    use chrono::Duration;
+    let base = Utc::now();
+    let mut existing_recent = source(10, "Apple reports Q4 revenue of $114.5B");
+    existing_recent.published_at = Some(base - Duration::hours(12));
+    let mut existing_stale = source(11, "Microsoft patches 1400 security flaws");
+    existing_stale.published_at = Some(base - Duration::days(10));
+
+    let mut followup_recent = source(20, "Apple Q4 revenue rises 12% to $114.48B");
+    followup_recent.published_at = Some(base);
+    let mut followup_stale = source(21, "Microsoft patches 1300 security flaws");
+    followup_stale.published_at = Some(base);
+
+    let existing_groups = vec![
+        BriefingExistingStoryGroup {
+            segment_id: 501,
+            sources: vec![existing_recent.clone()],
+        },
+        BriefingExistingStoryGroup {
+            segment_id: 502,
+            sources: vec![existing_stale.clone()],
+        },
+    ];
+    let existing_vectors = HashMap::from([(10, vec![1.0, 0.0]), (11, vec![0.0, 1.0])]);
+    let pending_sources = vec![followup_recent, followup_stale];
+    let pending_vectors = vec![vec![0.99, 0.01], vec![0.01, 0.99]];
+
+    let groups = cluster_story_groups_with_vectors(
+        &pending_sources,
+        &pending_vectors,
+        &existing_groups,
+        &existing_vectors,
+        0.78,
+        BRIEFING_STORY_GROUP_MERGE_WINDOW_SECONDS,
+    );
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].merge_target_segment_id, Some(501));
+    assert_eq!(
+        groups[0].members.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![20, 10],
+        "newest follow-up becomes lead ahead of existing member"
+    );
+    assert_eq!(
+        groups[1].merge_target_segment_id, None,
+        "stale segment older than 72h must not absorb a separate monthly event"
+    );
+    assert_eq!(
+        groups[1].members.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![21]
+    );
+}

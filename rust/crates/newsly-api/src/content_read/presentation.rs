@@ -4,11 +4,13 @@ use std::str::FromStr;
 use newsly_contracts::{
     ContentClassification, ContentDetailResponse, ContentStatus, ContentSummaryBulletPoint,
     ContentSummaryQuote, ContentSummaryResponse, ContentType, DetectedFeed, NewsItemDetailResponse,
-    NewsItemSummaryResponse, SavedSource, SummaryKind, SummaryVersion,
+    NewsItemSummaryResponse, NewsRelatedCoverageItem, SavedSource, SummaryKind, SummaryVersion,
 };
 use newsly_db::content_metadata::PODCAST_ARTWORK_SCENE_KEY;
 use newsly_db::content_metadata::source_presentation::{clean_title, content_display_title};
-use newsly_db::{ContentDetailProjection, NewsItemProjection};
+use newsly_db::{
+    ContentDetailProjection, NewsItemProjection, NewsRelatedCoverageProjection, news_publisher,
+};
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
@@ -187,7 +189,11 @@ pub(crate) fn present_news_summary(item: &NewsItemProjection) -> NewsItemSummary
     }
 }
 
-pub(super) fn present_news_detail(item: NewsItemProjection) -> NewsItemDetailResponse {
+pub(super) fn present_news_detail(
+    item: NewsItemProjection,
+    related_coverage: Vec<NewsRelatedCoverageProjection>,
+    related_coverage_total: usize,
+) -> NewsItemDetailResponse {
     let mut metadata = value_object(&item.raw_metadata);
     let display_title =
         resolve_news_display_title(&metadata, item.summary_text.as_deref(), item.id);
@@ -199,6 +205,11 @@ pub(super) fn present_news_detail(item: NewsItemProjection) -> NewsItemDetailRes
     insert_news_article_metadata(&mut metadata, &item, &display_title, article_url.as_deref());
     insert_news_summary_metadata(&mut metadata, &item, article_url.as_deref(), &key_points);
     insert_news_context_metadata(&mut metadata, &item, article_url.as_deref());
+
+    let related_coverage = related_coverage
+        .into_iter()
+        .map(present_related_coverage_item)
+        .collect();
 
     let body_available = item.body_available();
     NewsItemDetailResponse {
@@ -232,6 +243,33 @@ pub(super) fn present_news_detail(item: NewsItemProjection) -> NewsItemDetailRes
         news_key_points: (!key_points.is_empty()).then_some(key_points),
         news_summary: item.summary_text,
         can_subscribe: false,
+        related_coverage,
+        related_coverage_total,
+    }
+}
+
+fn present_related_coverage_item(item: NewsRelatedCoverageProjection) -> NewsRelatedCoverageItem {
+    let metadata = value_object(&item.raw_metadata);
+    let title = resolve_news_display_title(&metadata, item.summary_text.as_deref(), item.id);
+    let publisher = news_publisher::resolve_news_publisher(
+        &item.raw_metadata,
+        item.article_domain.as_deref(),
+        item.source_label.as_deref(),
+        item.article_url.as_deref(),
+        item.canonical_story_url.as_deref(),
+    );
+    let url = item
+        .article_url
+        .or(item.canonical_story_url)
+        .or(item.canonical_item_url)
+        .unwrap_or_default();
+    NewsRelatedCoverageItem {
+        id: item.id,
+        title,
+        publisher,
+        aggregator: item.platform,
+        url,
+        published_at: item.published_at,
     }
 }
 
@@ -1352,7 +1390,7 @@ mod tests {
             Some("A related discussion snippet")
         );
 
-        let detail = present_news_detail(item);
+        let detail = present_news_detail(item, Vec::new(), 0);
         assert_eq!(detail.content_type, ContentType::News);
         assert_eq!(detail.title, "Canonical News title");
         assert_eq!(

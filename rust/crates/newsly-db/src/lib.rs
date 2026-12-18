@@ -63,6 +63,7 @@ mod news_actions;
 mod news_category_schedule;
 pub mod news_filter_preferences;
 pub mod news_grouping;
+pub mod news_publisher;
 mod onboarding;
 mod onboarding_flow;
 mod onboarding_tasks;
@@ -123,27 +124,32 @@ pub use briefing::{
     BriefingLensPageProjection, BriefingLensProjection, BriefingNarrationSelection,
     BriefingReadMarkProjection, BriefingRefreshTaskProjection, BriefingRepositoryError,
     BriefingSegmentMetadataProjection, BriefingSegmentProjection, BriefingSourceProjection,
-    BriefingStateProjection, ContentBriefingSourceProjection, FirstRunSourceProjection,
-    NewsBriefingSourceProjection, PrepareNarrationOutcome, ensure_briefing_state_version,
-    expedite_pending_briefing_refresh, has_processing_briefing_append, load_briefing_index,
-    load_briefing_index_validator, load_briefing_lens_page, load_briefing_narration,
-    load_briefing_refresh_task, mark_briefing_lens_read, mark_briefing_sources_read,
-    prepare_briefing_narration, recent_briefing_dig_count, record_briefing_dig_usage,
-    retry_briefing_narration,
+    BriefingStateProjection, BriefingStoryGroupProjection, ContentBriefingSourceProjection,
+    FirstRunSourceProjection, NewsBriefingSourceProjection, PrepareNarrationOutcome,
+    ensure_briefing_state_version, expedite_pending_briefing_refresh,
+    has_processing_briefing_append, load_briefing_index, load_briefing_index_validator,
+    load_briefing_lens_page, load_briefing_narration, load_briefing_refresh_task,
+    mark_briefing_lens_read, mark_briefing_sources_read, prepare_briefing_narration,
+    recent_briefing_dig_count, record_briefing_dig_usage, retry_briefing_narration,
 };
 pub use briefing_refresh::{
     ApplyBriefingLensAssignmentOutcome, BRIEFING_CARD_PROMPT_VERSION, BRIEFING_NEWS_PROMPT_VERSION,
+    BRIEFING_STORY_GROUP_MERGE_WINDOW_SECONDS, BRIEFING_STORY_GROUP_PROMPT_VERSION,
     BriefingAppendBatch, BriefingCompactionBatch, BriefingCompactionKind, BriefingDonorIdentity,
-    BriefingEmbeddingUsage, BriefingLensAssignmentPlan, BriefingLensAssignmentSnapshot,
-    BriefingLensAssignmentUsage, BriefingLensCentroidMutation, BriefingPendingIdentity,
-    BriefingPendingLensAssignment, BriefingPlannedLens, BriefingRefreshApplyOutcome,
-    BriefingRefreshClaimFence, BriefingRefreshConfig, BriefingRefreshLens, BriefingRefreshMode,
-    BriefingRefreshPublication, BriefingRefreshRepositoryError, BriefingRefreshSource,
-    BriefingSegmentUsage, BriefingSemanticLens, BriefingUnassignedSource, ComposedBriefingAppend,
-    ComposedBriefingCompaction, ComposedBriefingSegment, PrepareBriefingRefreshOutcome,
-    PreparedBriefingRefresh, PreparedBriefingRefreshSeed, STALE_CARD_RECOMPOSE_LIMIT,
-    StaleCardInventory, apply_briefing_lens_assignment, apply_briefing_refresh,
-    briefing_prompt_version, prepare_briefing_refresh, stale_card_inventory,
+    BriefingEmbeddingUsage, BriefingExistingStoryGroup, BriefingLensAssignmentPlan,
+    BriefingLensAssignmentSnapshot, BriefingLensAssignmentUsage, BriefingLensCentroidMutation,
+    BriefingNewsGroupBatch, BriefingNewsRoundupBatch, BriefingNewsRoundupCompactionBatch,
+    BriefingPendingIdentity, BriefingPendingLensAssignment, BriefingPlannedLens,
+    BriefingRefreshApplyOutcome, BriefingRefreshClaimFence, BriefingRefreshConfig,
+    BriefingRefreshLens, BriefingRefreshMode, BriefingRefreshPublication,
+    BriefingRefreshRepositoryError, BriefingRefreshSource, BriefingSegmentUsage,
+    BriefingSemanticLens, BriefingStoryGroupRef, BriefingUnassignedSource, ComposedBriefingAppend,
+    ComposedBriefingCompaction, ComposedBriefingSegment, ComposedNewsRoundup,
+    ComposedNewsRoundupCompaction, PlannedNewsStoryGroup, PrepareBriefingRefreshOutcome,
+    PreparedBriefingRefresh, PreparedBriefingRefreshSeed, PublishBriefingStoryGroupsOutcome,
+    STALE_CARD_RECOMPOSE_LIMIT, StaleCardInventory, apply_briefing_lens_assignment,
+    apply_briefing_refresh, briefing_prompt_version, prepare_briefing_refresh,
+    publish_briefing_story_groups, stale_card_inventory,
 };
 pub use chat::{
     ChatListCursor, ChatMessageProjection, ChatMessageStatusProjection, ChatMutationOutcome,
@@ -201,9 +207,10 @@ pub use content_misc::{
 };
 pub use content_read::{
     ContentDetailProjection, ContentReadRepositoryError, NewsItemProjection, NewsListCursor,
-    NewsListPage, NewsReadFilter, find_visible_content_detail, find_visible_news_item_detail,
-    find_visible_news_items_by_ids, find_visible_news_items_for_filter_preview,
-    list_active_feed_urls, list_visible_news_items,
+    NewsListPage, NewsReadFilter, NewsRelatedCoverageProjection, find_visible_content_detail,
+    find_visible_news_item_detail, find_visible_news_items_by_ids,
+    find_visible_news_items_for_filter_preview, list_active_feed_urls, list_visible_news_items,
+    load_news_related_coverage,
 };
 pub use content_submission::{
     AppliedContentSubmission, ContentSubmissionInput, ContentSubmissionRepositoryError,

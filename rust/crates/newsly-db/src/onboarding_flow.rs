@@ -471,7 +471,6 @@ async fn complete_user_onboarding(
         UPDATE users
         SET twitter_username = CASE WHEN $2 THEN $3 ELSE twitter_username END,
             has_completed_onboarding = TRUE,
-            reading_experience = 'briefing',
             updated_at = timezone('UTC', now())
         WHERE id = $1::bigint
         "#,

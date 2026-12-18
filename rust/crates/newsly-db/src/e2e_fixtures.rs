@@ -323,6 +323,7 @@ async fn clear_user_fixture_graph(
     for statement in [
         "DELETE FROM chat_messages WHERE session_id IN (SELECT id FROM chat_sessions WHERE user_id = $1::bigint)",
         "DELETE FROM chat_sessions WHERE user_id = $1::bigint",
+        "DELETE FROM briefing_news_roundups WHERE user_id = $1::bigint",
         "DELETE FROM briefing_segments WHERE user_id = $1::bigint",
         "DELETE FROM briefing_lenses WHERE user_id = $1::bigint",
         "DELETE FROM learning_deck_runs WHERE user_id = $1::bigint",

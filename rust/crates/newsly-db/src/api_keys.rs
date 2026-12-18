@@ -298,7 +298,7 @@ pub async fn ensure_system_admin_user(
             TRUE,
             FALSE,
             FALSE,
-            'briefing',
+            'stories',
             now(),
             now()
         )

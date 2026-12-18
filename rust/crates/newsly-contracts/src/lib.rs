@@ -61,7 +61,8 @@ pub use briefing::{
     BriefingNarrationResponse, BriefingNarrationScope, BriefingParagraphDto,
     BriefingReadMarkRequest, BriefingReadMarkResponse, BriefingRefreshResponse,
     BriefingRefreshStatus, BriefingRefreshStatusResponse, BriefingRunDto, BriefingRunKind,
-    BriefingSegmentDto, BriefingSourceDto, BriefingTier, LegacyBriefingNarrationRequest,
+    BriefingSegmentDto, BriefingSegmentKind, BriefingSourceDto, BriefingStoryGroupDto,
+    BriefingTier, LegacyBriefingNarrationRequest,
 };
 pub use chat::{
     AssistantFeedOption, AssistantPublishedItem, AssistantScreenContextDto,
@@ -128,7 +129,9 @@ pub use mutations::{
     RecordContentInteractionRequest, RecordContentInteractionResponse, SubmitFeedbackRequest,
     SubmitFeedbackResponse,
 };
-pub use news_read::{NewsItemDetailResponse, NewsItemListResponse, NewsItemSummaryResponse};
+pub use news_read::{
+    NewsItemDetailResponse, NewsItemListResponse, NewsItemSummaryResponse, NewsRelatedCoverageItem,
+};
 pub use onboarding::{
     OnboardingDiscoveryLaneStatus, OnboardingDiscoveryStatusResponse,
     OnboardingFastDiscoverResponse, OnboardingSuggestion, OnboardingSuggestionType,

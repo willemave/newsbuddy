@@ -3,17 +3,21 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ReadingExperience {
-    Classic,
+    #[default]
+    #[serde(alias = "classic")]
+    Stories,
     Briefing,
 }
 
 impl ReadingExperience {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Classic => "classic",
+            Self::Stories => "stories",
             Self::Briefing => "briefing",
         }
     }
@@ -74,7 +78,7 @@ pub struct UserResponse {
 }
 
 const fn default_reading_experience() -> ReadingExperience {
-    ReadingExperience::Briefing
+    ReadingExperience::Stories
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema, ToSchema)]

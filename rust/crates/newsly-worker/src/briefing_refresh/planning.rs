@@ -1,8 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use newsly_db::{BriefingRefreshSource, news_lens_embeddings};
+use chrono::{DateTime, Utc};
+use newsly_db::{
+    BRIEFING_STORY_GROUP_MERGE_WINDOW_SECONDS, BriefingExistingStoryGroup, BriefingRefreshSource,
+    BriefingStoryGroupRef, news_lens_embeddings,
+};
 use newsly_providers::{BriefingCompositionGateway, BriefingEmbeddingBatch};
 use regex::Regex;
 use sqlx::PgPool;
@@ -25,6 +29,344 @@ pub(super) struct PlannedBriefingWindow {
 pub(super) struct PlannedBriefingWindows {
     pub windows: Vec<PlannedBriefingWindow>,
     pub embedding_batches: Vec<BriefingEmbeddingBatch>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ClusteredStoryGroup {
+    pub merge_target_segment_id: Option<i64>,
+    pub members: Vec<BriefingRefreshSource>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ClusteredNewsStoryGroups {
+    pub groups: Vec<ClusteredStoryGroup>,
+    pub embedding_batches: Vec<BriefingEmbeddingBatch>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PackedRoundupWindow {
+    pub story_segment_ids: Vec<i64>,
+    pub window: PlannedBriefingWindow,
+}
+
+/// Stage 1 clustering: groups lens-assigned pending News sources against recent active
+/// story groups (last 72h) and within the current batch, reusing vectors already loaded
+/// during category routing before touching Postgres or the provider.
+pub(super) async fn cluster_news_story_groups(
+    pool: &PgPool,
+    gateway: &BriefingCompositionGateway,
+    sources: &[BriefingRefreshSource],
+    existing_groups: &[BriefingExistingStoryGroup],
+    preloaded_vectors: &HashMap<i64, Vec<f64>>,
+    event_similarity: f64,
+    embedding_batch_size: usize,
+) -> ClusteredNewsStoryGroups {
+    if sources.is_empty() {
+        return ClusteredNewsStoryGroups {
+            groups: Vec::new(),
+            embedding_batches: Vec::new(),
+        };
+    }
+    if sources.len() == 1 && existing_groups.is_empty() {
+        return ClusteredNewsStoryGroups {
+            groups: vec![ClusteredStoryGroup {
+                merge_target_segment_id: None,
+                members: vec![sources[0].clone()],
+            }],
+            embedding_batches: Vec::new(),
+        };
+    }
+    let mut vectors_by_id: HashMap<i64, Vec<f64>> = HashMap::new();
+    let mut missing_cache_sources: Vec<BriefingRefreshSource> = Vec::new();
+    let mut seen_missing = BTreeSet::new();
+    for source in existing_groups
+        .iter()
+        .flat_map(|group| group.sources.iter())
+        .chain(sources.iter())
+    {
+        if let Some(vector) = preloaded_vectors.get(&source.id) {
+            vectors_by_id.insert(source.id, vector.clone());
+        } else if seen_missing.insert(source.id) {
+            missing_cache_sources.push(source.clone());
+        }
+    }
+    if !missing_cache_sources.is_empty()
+        && let Ok(loaded) =
+            cached_news_vectors(pool, &missing_cache_sources, gateway.embedding_model()).await
+    {
+        for (source, vector) in missing_cache_sources.into_iter().zip(loaded) {
+            if let Some(vector) = vector {
+                vectors_by_id.insert(source.id, vector);
+            }
+        }
+    }
+    let mut pending_cached: Vec<Option<Vec<f64>>> = sources
+        .iter()
+        .map(|source| vectors_by_id.get(&source.id).cloned())
+        .collect();
+    let mut embedding_batches = Vec::new();
+    let missing_pending: Vec<usize> = pending_cached
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, vector)| vector.is_none().then_some(idx))
+        .collect();
+    for indices in missing_pending.chunks(embedding_batch_size.clamp(1, 128)) {
+        let texts: Vec<String> = indices
+            .iter()
+            .map(|index| sources[*index].embedding_text())
+            .collect();
+        match gateway.embed(&texts).await {
+            Ok(batch) => {
+                let valid_shape = batch.vectors.len() == indices.len();
+                if valid_shape {
+                    for (index, vector) in indices.iter().zip(&batch.vectors) {
+                        pending_cached[*index] = Some(vector.clone());
+                    }
+                }
+                embedding_batches.push(batch);
+                if !valid_shape {
+                    pending_cached.clear();
+                    break;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(
+                    source_count = sources.len(),
+                    error = %error,
+                    "Briefing story-group embeddings failed; preserving arrival order"
+                );
+                pending_cached.clear();
+                break;
+            }
+        }
+    }
+    let pending_vectors: Vec<Vec<f64>> = pending_cached.into_iter().flatten().collect();
+    let groups = cluster_story_groups_with_vectors(
+        sources,
+        &pending_vectors,
+        existing_groups,
+        &vectors_by_id,
+        event_similarity,
+        BRIEFING_STORY_GROUP_MERGE_WINDOW_SECONDS,
+    );
+    ClusteredNewsStoryGroups {
+        groups,
+        embedding_batches,
+    }
+}
+
+struct MutableStoryCluster {
+    target_segment_id: Option<i64>,
+    members: Vec<BriefingRefreshSource>,
+    vectors: Vec<Vec<f64>>,
+    centroid: Vec<f64>,
+    tokens: BTreeSet<String>,
+    last_timestamp: Option<DateTime<Utc>>,
+    has_new_members: bool,
+}
+
+pub(super) fn cluster_story_groups_with_vectors(
+    sources: &[BriefingRefreshSource],
+    pending_vectors: &[Vec<f64>],
+    existing_groups: &[BriefingExistingStoryGroup],
+    existing_vectors: &HashMap<i64, Vec<f64>>,
+    event_similarity: f64,
+    merge_window_seconds: i64,
+) -> Vec<ClusteredStoryGroup> {
+    if sources.is_empty() {
+        return Vec::new();
+    }
+    if pending_vectors.len() != sources.len() || !dimensions_match(pending_vectors) {
+        return sources
+            .iter()
+            .cloned()
+            .map(|source| ClusteredStoryGroup {
+                merge_target_segment_id: None,
+                members: vec![source],
+            })
+            .collect();
+    }
+    let expected_dims = pending_vectors[0].len();
+    let mut clusters: Vec<MutableStoryCluster> = Vec::new();
+    for existing in existing_groups {
+        let vecs: Vec<Vec<f64>> = existing
+            .sources
+            .iter()
+            .filter_map(|source| existing_vectors.get(&source.id))
+            .filter(|vec| vec.len() == expected_dims && vec.iter().all(|v| v.is_finite()))
+            .map(|vec| normalize_vector(vec))
+            .collect();
+        if vecs.is_empty() {
+            continue;
+        }
+        let centroid = normalized_mean_slice(&vecs);
+        let mut tokens = BTreeSet::new();
+        for source in &existing.sources {
+            tokens.extend(match_tokens(&source.title));
+        }
+        let last_timestamp = existing
+            .sources
+            .iter()
+            .filter_map(|source| source.published_at)
+            .max();
+        clusters.push(MutableStoryCluster {
+            target_segment_id: Some(existing.segment_id),
+            members: existing.sources.clone(),
+            vectors: vecs,
+            centroid,
+            tokens,
+            last_timestamp,
+            has_new_members: false,
+        });
+    }
+    let mut order: Vec<usize> = (0..sources.len()).collect();
+    order.sort_by(|&left, &right| {
+        sources[left]
+            .published_at
+            .cmp(&sources[right].published_at)
+            .then(sources[left].id.cmp(&sources[right].id))
+    });
+    for idx in order {
+        let source = &sources[idx];
+        let vec = normalize_vector(&pending_vectors[idx]);
+        let tokens = match_tokens(&source.title);
+        let best = clusters
+            .iter()
+            .enumerate()
+            .filter(|(_, cluster)| {
+                within_merge_window(
+                    source.published_at,
+                    cluster.last_timestamp,
+                    merge_window_seconds,
+                )
+            })
+            .map(|(cluster_idx, cluster)| (cluster_idx, dot(&vec, &cluster.centroid)))
+            .max_by(|left, right| left.1.total_cmp(&right.1));
+        if let Some((cluster_idx, score)) = best
+            && score >= event_similarity
+            && !tokens.is_disjoint(&clusters[cluster_idx].tokens)
+        {
+            let cluster = &mut clusters[cluster_idx];
+            cluster.members.push(source.clone());
+            cluster.vectors.push(vec);
+            cluster.centroid = normalized_mean_slice(&cluster.vectors);
+            cluster.tokens.extend(tokens);
+            cluster.last_timestamp = max_timestamp(cluster.last_timestamp, source.published_at);
+            cluster.has_new_members = true;
+            continue;
+        }
+        clusters.push(MutableStoryCluster {
+            target_segment_id: None,
+            members: vec![source.clone()],
+            vectors: vec![vec.clone()],
+            centroid: vec,
+            tokens,
+            last_timestamp: source.published_at,
+            has_new_members: true,
+        });
+    }
+    clusters
+        .into_iter()
+        .filter(|cluster| cluster.has_new_members)
+        .map(|mut cluster| {
+            cluster.members.sort_by(|left, right| {
+                right
+                    .published_at
+                    .cmp(&left.published_at)
+                    .then(right.id.cmp(&left.id))
+            });
+            ClusteredStoryGroup {
+                merge_target_segment_id: cluster.target_segment_id,
+                members: cluster.members,
+            }
+        })
+        .collect()
+}
+
+fn within_merge_window(
+    left: Option<DateTime<Utc>>,
+    right: Option<DateTime<Utc>>,
+    window_seconds: i64,
+) -> bool {
+    match (left, right) {
+        (Some(a), Some(b)) => (a - b).num_seconds().abs() <= window_seconds,
+        _ => true,
+    }
+}
+
+fn max_timestamp(
+    left: Option<DateTime<Utc>>,
+    right: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn normalize_vector(vector: &[f64]) -> Vec<f64> {
+    let norm = vector.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if norm > 1e-12 {
+        vector.iter().map(|v| v / norm).collect()
+    } else {
+        vector.to_vec()
+    }
+}
+
+fn normalized_mean_slice(vectors: &[Vec<f64>]) -> Vec<f64> {
+    let indices: Vec<usize> = (0..vectors.len()).collect();
+    normalized_mean(&indices, vectors)
+}
+
+/// Stage 2 window packing: partitions already-clustered durable story groups into balanced
+/// prose-roundup windows without re-embedding or re-clustering.
+pub(super) fn pack_story_group_windows(
+    story_groups: &[BriefingStoryGroupRef],
+    sources: &[BriefingRefreshSource],
+    news_window_max: usize,
+) -> Vec<PackedRoundupWindow> {
+    if story_groups.is_empty() {
+        return Vec::new();
+    }
+    let sources_by_key: HashMap<&str, &BriefingRefreshSource> = sources
+        .iter()
+        .map(|source| (source.source_key.as_str(), source))
+        .collect();
+    let indexed: Vec<Vec<usize>> = (0..story_groups.len()).map(|idx| vec![idx]).collect();
+    balance_event_windows(&indexed, news_window_max.max(1))
+        .into_iter()
+        .filter_map(|window_indices| {
+            let mut story_segment_ids = Vec::new();
+            let mut event_groups = Vec::new();
+            let mut window_sources = Vec::new();
+            let mut seen_keys = BTreeSet::new();
+            for group_idx in window_indices.into_iter().flatten() {
+                let group = &story_groups[group_idx];
+                let mut valid_keys = Vec::new();
+                for key in &group.source_keys {
+                    if let Some(source) = sources_by_key.get(key.as_str()) {
+                        valid_keys.push(key.clone());
+                        if seen_keys.insert(key.clone()) {
+                            window_sources.push((*source).clone());
+                        }
+                    }
+                }
+                if !valid_keys.is_empty() {
+                    story_segment_ids.push(group.segment_id);
+                    event_groups.push(valid_keys);
+                }
+            }
+            (!story_segment_ids.is_empty()).then_some(PackedRoundupWindow {
+                story_segment_ids,
+                window: PlannedBriefingWindow {
+                    sources: window_sources,
+                    event_groups,
+                },
+            })
+        })
+        .collect()
 }
 
 pub(super) async fn plan_windows(

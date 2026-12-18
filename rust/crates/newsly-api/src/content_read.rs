@@ -14,7 +14,7 @@ use newsly_contracts::{
 };
 use newsly_db::{
     NewsListCursor, NewsReadFilter, find_visible_content_detail, find_visible_news_item_detail,
-    list_active_feed_urls, list_visible_news_items,
+    list_active_feed_urls, list_visible_news_items, load_news_related_coverage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -101,7 +101,15 @@ pub(super) async fn get_news_item(
         .await
         .map_err(|error| internal_error(error, &request_id))?
         .ok_or_else(|| not_found("News item not found", &request_id))?;
-    Ok(Json(presentation::present_news_detail(item)))
+    let (related_coverage, related_coverage_total) =
+        load_news_related_coverage(state.database.pool(), current_user.id, news_item_id, 20)
+            .await
+            .map_err(|error| internal_error(error, &request_id))?;
+    Ok(Json(presentation::present_news_detail(
+        item,
+        related_coverage,
+        related_coverage_total,
+    )))
 }
 
 #[derive(Debug, Deserialize)]

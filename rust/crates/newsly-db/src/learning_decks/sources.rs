@@ -286,7 +286,6 @@ const VISIBLE_NEWS_ITEM_SQL: &str = r#"
     FROM news_items AS item
     WHERE item.id = $2::bigint
       AND item.status = 'ready'
-      AND item.representative_news_item_id IS NULL
       AND (
           (item.visibility_scope = 'user' AND item.owner_user_id = $1::bigint)
           OR (
