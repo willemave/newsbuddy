@@ -1335,8 +1335,20 @@ settings, submissions, sources, integrations, and Learning Deck flows.
 `BriefingViewModel` owns data/lens state;
 `BriefingNarrationController` owns narration preparation and playback.
 Articles and Podcasts lens pages render each one-source content segment as a
-`BriefingSourceCardView` built from the same segment render model as News prose,
-so read tracking, paging, snapshots, and source actions are shared. Article and
+`BriefingSourceCardView` built from the same segment render model as News prose
+and News clustered story rows (`BriefingStoryRowView`), so read tracking, paging,
+snapshots, and source actions are shared. News refreshes run a two-stage pipeline:
+Stage 1 clusters routed news within a 72-hour window per lens (including
+cross-batch merging into recent active `story_group` rows in `briefing_segments`
+with concurrent-retirement fallback) using preloaded/cached embeddings without
+redundant provider queries; each `story_group` is the single canonical coverage
+authority and carries deterministic `narration_text` for Listen. Stage 2 composes
+prose roundups over those persisted story groups into `briefing_news_roundups`,
+fenced on exact `story_segment_ids` so unrelated read bumps never discard paid prose.
+`users.reading_experience` (`stories` default, `briefing` behind Settings -> Display)
+selects which News lens body the API serves (`segment_kind = 'story_group'` vs
+`briefing_news_roundups`) and is folded into the index ETag and lens pagination
+cursors. Article and
 podcast composition uses a markdown-only card schema; Briefing blocks are
 passages only. Card Save state is session-local in `BriefingSavedSources`, owned
 by `AuthenticatedSession` so it never outlives one account: the Briefing index carries no saved flag,

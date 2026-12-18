@@ -27,6 +27,21 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-17 — `art/news-story-list` — News lens Story List default and Briefing prose feature flag
+
+- **Status:** Complete; ready for release.
+- **Scope:** PostgreSQL migration (`20261217000000_news_story_groups_and_roundups.sql`), `newsly-contracts`, `newsly-db`, `newsly-worker`, `newsly-api`, `newsly-account-deletion-worker`, generated OpenAPI + Swift contracts, iOS Briefing/News detail/Settings UI, and Briefing laws/architecture docs.
+- **Decisions:**
+  - Kept `briefing_segments` (`segment_kind = 'story_group'`) as the single canonical News coverage authority and added `briefing_news_roundups` as the Stage 2 prose overlay fenced on exact `story_segment_ids`.
+  - Always run Stage 1 (clustered story groups) followed by Stage 2 (prose roundups) so switching `users.reading_experience` (`stories` default vs `briefing`) in Settings -> Display is instantaneous with zero empty lenses or backfill wait.
+  - Added 72-hour cross-batch Stage 1 clustering at `0.78` against recent active `story_group` rows in each lens (capped at 256 per lens, reusing cached embeddings with concurrent-retirement fallback), after fresh production-copy analysis showed 95% precision at 72h/`0.78` vs negligible L2 merging in 3-minute batches and false positives at `0.74` or unbounded windows.
+  - Surfaced L1 + L2 cluster members in story-group projections (uncapped distinct-publisher `source_count`, up to 2 distinct-publisher related headlines per row in Variant A with fixed-priority publisher suffix, and deduplicated "More coverage" up to 20 items + overflow count on News detail).
+  - Dropped "New since this briefing" per owner decision; used pure `(created_at, id)` keyset pagination with presentation-bound cursors (`409 stale_cursor` on mode change).
+- **Changes:** Added schema migration & backfill, two-stage worker pipeline with 72h cross-batch story-group merging, shared `news_publisher` resolution (filtering aggregator hosts including `techmeme.com`), updated Briefing/News detail API endpoints & regenerated Swift contracts, implemented `BriefingStoryRowView` (Variant A), News detail "More coverage", Settings -> Display `News Layout` toggle, and updated `docs/laws/briefing.md` & `docs/architecture.md`.
+- **Validation:** Full release gates (Rust formatting, clippy `-D warnings`, workspace unit + PostgreSQL tests, `sqlx prepare --check`, architecture guards, actionlint, both Python islands, native iOS XCTest + Release compilation check), fresh 12 GB production-copy migration (1.22s) + Stage-1 regroup audit, live iPhone 17 Simulator verification, and Opus 5.5 verification review.
+- **Remaining:** None.
+- **Commits:** Release stack merged to `main`.
+
 ### 2026-12-16 — `daneel/docker-20261216` — Docker builds and media dependencies
 
 - **Status:** Complete locally on top of `2e375e1c`.
