@@ -626,7 +626,18 @@ final class ContentDetailTests: XCTestCase {
           "news_discussion_url": "https://example.com/discuss/91",
           "news_key_points": ["One key point"],
           "news_summary": "News summary",
-          "can_subscribe": false
+          "can_subscribe": false,
+          "related_coverage": [
+            {
+              "id": 92,
+              "title": "Follow-up coverage",
+              "publisher": "The Verge",
+              "aggregator": "Techmeme",
+              "url": "https://theverge.com/follow-up",
+              "published_at": "2026-08-31T12:15:00Z"
+            }
+          ],
+          "related_coverage_total": 3
         }
         """
 
@@ -641,6 +652,10 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertEqual(detail.displayTitle, "Canonical News title")
         XCTAssertEqual(detail.newsDiscussionURL, "https://example.com/discuss/91")
         XCTAssertEqual(detail.newsKeyPoints, ["One key point"])
+        XCTAssertEqual(detail.relatedCoverage.count, 1)
+        XCTAssertEqual(detail.relatedCoverage.first?.id, 92)
+        XCTAssertEqual(detail.relatedCoverage.first?.publisher, "The Verge")
+        XCTAssertEqual(detail.relatedCoverageTotal, 3)
         XCTAssertEqual(
             ServerDate.parse(detail.primaryTimestamp),
             ServerDate.parse("2026-08-31T11:55:00Z")
