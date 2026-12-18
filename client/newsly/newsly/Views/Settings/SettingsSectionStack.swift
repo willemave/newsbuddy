@@ -12,7 +12,9 @@ struct SettingsSectionStack: View {
     let isFeedbackVisible: Bool
     let xConnection: APIXConnectionResponse?
     let settings: AppSettings
+    let isUpdatingReadingExperience: Bool
     let isProcessingMarkAll: Bool
+    let onSelectReadingExperience: (ReadingExperience) -> Void
     let onLinkCLI: () -> Void
     let onSignOut: () -> Void
     let onDeleteAccount: () -> Void
@@ -45,7 +47,12 @@ struct SettingsSectionStack: View {
                 onGiveFeedback: onGiveFeedback
             )
             SettingsTwitterSection(authState: authState, xConnection: xConnection)
-            SettingsDisplaySection(settings: settings)
+            SettingsDisplaySection(
+                settings: settings,
+                readingExperience: authState.authenticatedUser?.readingExperience,
+                isUpdatingReadingExperience: isUpdatingReadingExperience,
+                onSelectReadingExperience: onSelectReadingExperience
+            )
             SettingsSourcesSection()
             SettingsReadStatusSection(
                 isProcessing: isProcessingMarkAll,

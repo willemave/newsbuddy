@@ -5,6 +5,8 @@ final class BriefingSegmentRenderModel: Identifiable {
     let sourcesByKey: [String: APIBriefingSource]
     /// Present for one-source article and podcast segments, which render as cards.
     let card: BriefingSourceCard?
+    /// Present for News story-group segments, which render as clustered story rows.
+    let storyRow: BriefingStoryRowModel?
     let passageBlockIndices: [Int]
     let discussionChipsByBlockIndex: [Int: [String: BriefingDiscussionChip]]
     let passageContentByBlockIndex: [Int: BriefingAttributedTextBuilder.Result]
@@ -13,16 +15,27 @@ final class BriefingSegmentRenderModel: Identifiable {
     var id: Int { segment.id }
 
     init(segment: APIBriefingSegment, sourcesByKey: [String: APIBriefingSource]) {
+        var allSegmentKeys = segment.sourceKeys
+        if let related = segment.storyGroup?.relatedSourceKeys {
+            allSegmentKeys.append(contentsOf: related)
+        }
         let segmentSourcesByKey = Dictionary(
-            uniqueKeysWithValues: segment.sourceKeys.compactMap { sourceKey in
+            allSegmentKeys.compactMap { sourceKey in
                 sourcesByKey[sourceKey].map { (sourceKey, $0) }
-            }
+            },
+            uniquingKeysWith: { current, _ in current }
         )
         self.segment = segment
         self.sourcesByKey = segmentSourcesByKey
-        let card = BriefingSourceCard(segment: segment, sourcesByKey: segmentSourcesByKey)
+        let storyRow = BriefingStoryRowModel(segment: segment, sourcesByKey: segmentSourcesByKey)
+        self.storyRow = storyRow
+        let card = storyRow == nil
+            ? BriefingSourceCard(segment: segment, sourcesByKey: segmentSourcesByKey)
+            : nil
         self.card = card
-        self.passageBlockIndices = segment.blocks.indices.filter { segment.blocks[$0].type == .passage }
+        self.passageBlockIndices = storyRow == nil
+            ? segment.blocks.indices.filter { segment.blocks[$0].type == .passage }
+            : []
         let discussionChipsByBlockIndex = Self.discussionChipsByBlockIndex(
             for: segment.blocks,
             sourcesByKey: segmentSourcesByKey
@@ -45,8 +58,9 @@ final class BriefingSegmentRenderModel: Identifiable {
                 )
             }
         )
-        self.allSourcesRead = !segment.sourceKeys.isEmpty
-            && segment.sourceKeys.allSatisfy { segmentSourcesByKey[$0]?.read ?? true }
+        let readKeys = storyRow?.allSourceKeys ?? segment.sourceKeys
+        self.allSourcesRead = !readKeys.isEmpty
+            && readKeys.allSatisfy { segmentSourcesByKey[$0]?.read ?? true }
     }
 
     /// Assigns each discussion-bearing source an inline chip on the first
@@ -79,8 +93,10 @@ final class BriefingLensRenderModel {
     let hasMore: Bool
     let segments: [BriefingSegmentRenderModel]
     let timelineSeparatorSegmentIDs: Set<Int>
-    /// Articles and Podcasts present each work as a card; News stays prose.
+    /// Articles and Podcasts present each work as a card; News uses story rows or prose.
     let usesCards: Bool
+    /// True when this News lens renders clustered story rows rather than composed prose.
+    let usesStoryGroups: Bool
 
     init(
         lens: APIBriefingLensResponse,
@@ -93,20 +109,33 @@ final class BriefingLensRenderModel {
         )
         self.hasMore = lens.hasMore
         self.usesCards = lens.lens.tier != .news
+        let usesStoryGroups = lens.lens.tier == .news
+            && lens.segments.contains { $0.kind == .story_group }
+        self.usesStoryGroups = usesStoryGroups
         let previousSegmentsByID = Dictionary(
             uniqueKeysWithValues: (previous?.segments ?? []).map { ($0.id, $0) }
         )
         self.segments = lens.segments.map { segment in
+            let segmentKeys = segment.sourceKeys + (segment.storyGroup?.relatedSourceKeys ?? [])
             if let affectedSourceKeys,
-               affectedSourceKeys.isDisjoint(with: segment.sourceKeys),
+               affectedSourceKeys.isDisjoint(with: segmentKeys),
                let reusable = previousSegmentsByID[segment.id] {
                 return reusable
             }
             return BriefingSegmentRenderModel(segment: segment, sourcesByKey: sourcesByKey)
         }
-        let separatorIndices = lens.lens.tier == .news
-            ? BriefingTimelineSeparatorPolicy.separatorIndices(for: lens.segments.map(\.createdAt))
-            : []
+        let separatorIndices: Set<Int>
+        if lens.lens.tier != .news {
+            separatorIndices = []
+        } else if usesStoryGroups {
+            separatorIndices = BriefingTimelineSeparatorPolicy.dayChangeIndices(
+                for: lens.segments.map(\.createdAt)
+            )
+        } else {
+            separatorIndices = BriefingTimelineSeparatorPolicy.separatorIndices(
+                for: lens.segments.map(\.createdAt)
+            )
+        }
         self.timelineSeparatorSegmentIDs = Set(
             separatorIndices.map { lens.segments[$0].id }
         )
@@ -275,7 +304,7 @@ struct BriefingLensPageView: View, Equatable {
                                 .frame(height: 0)
                                 .id(Self.topAnchor)
 
-                            if presentsCardsAsRows {
+                            if presentsCardsAsRows && renderModel.usesCards {
                                 // Lens order, like the cards: no date dividers (B5).
                                 ForEach(renderModel.segments) { segmentModel in
                                     VStack(alignment: .leading, spacing: 0) {
@@ -284,6 +313,21 @@ struct BriefingLensPageView: View, Equatable {
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
+                                }
+                            } else if renderModel.usesStoryGroups {
+                                ForEach(renderModel.segments) { segmentModel in
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        if segmentModel.segment.id != firstSegmentID,
+                                           !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id) {
+                                            Rectangle()
+                                                .fill(Color.outlineVariant)
+                                                .frame(height: 0.5)
+                                        }
+                                        segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
+                                    }
+                                    .padding(.horizontal, Spacing.appHorizontalMargin)
+                                    .frame(maxWidth: readingWidth ?? .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity)
                                 }
                             } else {
                                 ForEach(renderModel.segments) { segmentModel in
@@ -415,6 +459,7 @@ struct BriefingLensPageView: View, Equatable {
     }
 
     private func segmentSpacing(for renderModel: BriefingLensRenderModel) -> CGFloat {
+        if renderModel.usesStoryGroups { return 0 }
         guard renderModel.usesCards else { return 24 }
         return presentsCardsAsRows ? 0 : 20
     }
@@ -425,9 +470,10 @@ struct BriefingLensPageView: View, Equatable {
         firstSegmentID: Int?
     ) -> some View {
         let segment = segmentModel.segment
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: renderModel.usesStoryGroups ? 0 : 16) {
             if renderModel.timelineSeparatorSegmentIDs.contains(segment.id) {
                 BriefingTimelineSeparator(date: segment.createdAt)
+                    .padding(.top, renderModel.usesStoryGroups ? 14 : 0)
             }
 
             segmentView(segmentModel)
@@ -448,12 +494,26 @@ struct BriefingLensPageView: View, Equatable {
 
     private func isSelected(_ segmentModel: BriefingSegmentRenderModel) -> Bool {
         guard let selectedSourceKey else { return false }
-        return segmentModel.segment.sourceKeys.contains(selectedSourceKey)
+        if segmentModel.segment.sourceKeys.contains(selectedSourceKey) {
+            return true
+        }
+        return segmentModel.segment.storyGroup?.relatedSourceKeys.contains(selectedSourceKey) ?? false
     }
 
     @ViewBuilder
     private func segmentView(_ segmentModel: BriefingSegmentRenderModel) -> some View {
-        if let card = segmentModel.card, presentsCardsAsRows {
+        if let storyRow = segmentModel.storyRow {
+            BriefingStoryRowView(
+                model: segmentModel,
+                story: storyRow,
+                isSelected: isSelected(segmentModel),
+                savedSources: savedSources,
+                onOpenSource: onOpenSource,
+                onSourceAction: onSourceAction,
+                onOpenDiscussion: onOpenDiscussion,
+                onMarkRead: { onMarkSegmentSeen(segmentModel.segment) }
+            )
+        } else if let card = segmentModel.card, presentsCardsAsRows {
             BriefingSourceListRow(
                 model: segmentModel,
                 card: card,
@@ -629,6 +689,24 @@ enum BriefingTimelineSeparatorPolicy {
             guard anchorDate.timeIntervalSince(date) >= minimumInterval else { continue }
             result.insert(index)
             anchorDate = date
+        }
+        return result
+    }
+
+    /// Story-list lenses omit day headers unless the lens spans more than one calendar day.
+    static func dayChangeIndices(
+        for dates: [Date],
+        calendar: Calendar = .current
+    ) -> Set<Int> {
+        guard let firstDate = dates.first else { return [] }
+        var previousDay = calendar.startOfDay(for: firstDate)
+        var result = Set<Int>()
+        for (index, date) in dates.enumerated().dropFirst() {
+            let day = calendar.startOfDay(for: date)
+            if day != previousDay {
+                result.insert(index)
+                previousDay = day
+            }
         }
         return result
     }

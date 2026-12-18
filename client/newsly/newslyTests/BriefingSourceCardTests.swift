@@ -101,6 +101,7 @@ final class BriefingSourceCardTests: XCTestCase {
             id: 9,
             createdAt: Date(timeIntervalSince1970: 1_800_000_000),
             status: "active",
+            storyGroup: nil,
             narrationText: "",
             blocks: [passage("First idea."), passage("Second idea.")],
             sourceKeys: ["content:1"]
@@ -119,7 +120,7 @@ final class BriefingSourceCardTests: XCTestCase {
         let news = makeSource(key: "news:2", kind: "news", contentType: .news)
         func font(for source: APIBriefingSource) throws -> UIFont {
             let segment = APIBriefingSegment(
-                id: 1, createdAt: Date(), status: "active", narrationText: "",
+                id: 1, createdAt: Date(), status: "active", storyGroup: nil, narrationText: "",
                 blocks: [passage("Summary text.")], sourceKeys: [source.sourceKey]
             )
             let model = BriefingSegmentRenderModel(segment: segment, sourcesByKey: [source.sourceKey: source])
@@ -174,6 +175,7 @@ final class BriefingSourceCardTests: XCTestCase {
             id: 1,
             createdAt: Date(timeIntervalSince1970: 1_800_000_000),
             status: "active",
+            storyGroup: nil,
             narrationText: "",
             sourceKeys: sourceKeys
         )

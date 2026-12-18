@@ -65,7 +65,7 @@ struct E2EBriefingSourceActionsVisualState: View {
             ) : nil
         )
         let segment = APIBriefingSegment(
-            id: 42, createdAt: Date(), status: "active", narrationText: "",
+            id: 42, createdAt: Date(), status: "active", storyGroup: nil, narrationText: "",
             blocks: [APIBriefingBlock(
                 type: .passage, weight: nil,
                 paragraphs: [APIBriefingParagraph(runs: [

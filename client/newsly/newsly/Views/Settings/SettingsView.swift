@@ -32,6 +32,7 @@ struct SettingsView: View {
     @State private var isApprovingCLILink = false
     @State private var isDeletingAccount = false
     @State private var showingDeleteAccountConfirmation = false
+    @State private var isUpdatingReadingExperience = false
 
     init(
         showsDismissButton: Bool = false
@@ -52,7 +53,11 @@ struct SettingsView: View {
                 isFeedbackVisible: authViewModel.authState.authenticatedUser != nil,
                 xConnection: xConnectionStore.connection,
                 settings: settings,
+                isUpdatingReadingExperience: isUpdatingReadingExperience,
                 isProcessingMarkAll: isProcessingMarkAll,
+                onSelectReadingExperience: { experience in
+                    Task { await updateReadingExperience(experience) }
+                },
                 onLinkCLI: { activeSheet = .cliLinkScanner },
                 onSignOut: authViewModel.logout,
                 onDeleteAccount: { showingDeleteAccountConfirmation = true },
@@ -139,6 +144,23 @@ struct SettingsView: View {
         #else
         return { }
         #endif
+    }
+
+    @MainActor
+    private func updateReadingExperience(_ readingExperience: ReadingExperience) async {
+        guard !isUpdatingReadingExperience else { return }
+        isUpdatingReadingExperience = true
+        defer { isUpdatingReadingExperience = false }
+
+        do {
+            let updatedUser = try await dependencyFactory.authenticationService.updateReadingExperience(
+                readingExperience
+            )
+            authViewModel.updateUser(updatedUser)
+        } catch {
+            alertMessage = "Could not update News Layout: \(error.localizedDescription)"
+            showingAlert = true
+        }
     }
 
     @MainActor

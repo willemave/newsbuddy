@@ -64,7 +64,11 @@ final class AuthenticatedSession {
 
     func updateUser(_ user: User) {
         guard user.id == self.user.id else { return }
+        let layoutChanged = user.readingExperience != self.user.readingExperience
         self.user = user
+        if layoutChanged {
+            tabCoordinator.briefingVM.reloadForReadingExperienceChange()
+        }
     }
 
     /// Receives process lifecycle facts once, from `AppRuntime`.

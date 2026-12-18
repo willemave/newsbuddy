@@ -686,6 +686,27 @@ final class AuthenticationTestService: AuthenticationServicing, @unchecked Senda
         return try result.get()
     }
 
+    func updateReadingExperience(_ readingExperience: ReadingExperience) async throws -> User {
+        let current = try lock.withLock { currentUserResult }.get()
+        return User(
+            id: current.id,
+            appleId: current.appleId,
+            email: current.email,
+            fullName: current.fullName,
+            twitterUsername: current.twitterUsername,
+            hasXBookmarkSync: current.hasXBookmarkSync,
+            isAdmin: current.isAdmin,
+            isActive: current.isActive,
+            hasCompletedOnboarding: current.hasCompletedOnboarding,
+            hasCompletedNewUserTutorial: current.hasCompletedNewUserTutorial,
+            readingExperience: readingExperience,
+            timezone: current.timezone,
+            timezoneRevision: current.timezoneRevision,
+            createdAt: current.createdAt,
+            updatedAt: current.updatedAt
+        )
+    }
+
     func setCurrentUserResult(_ result: Result<User, Error>) {
         lock.withLock { currentUserResult = result }
     }

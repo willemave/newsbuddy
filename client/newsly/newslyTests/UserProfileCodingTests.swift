@@ -102,6 +102,6 @@ final class UserProfileCodingTests: XCTestCase {
 
         let user = try decoder.decode(User.self, from: json)
 
-        XCTAssertEqual(user.readingExperience, .briefing)
+        XCTAssertEqual(user.readingExperience, .stories)
     }
 }

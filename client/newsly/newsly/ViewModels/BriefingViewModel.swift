@@ -311,7 +311,27 @@ final class BriefingViewModel {
         }
     }
     func markSegmentSeen(_ segment: APIBriefingSegment) {
-        markSourcesSeen(segment.sourceKeys)
+        var keys = segment.sourceKeys
+        if let related = segment.storyGroup?.relatedSourceKeys {
+            keys.append(contentsOf: related)
+        }
+        markSourcesSeen(keys)
+    }
+
+    /// Discards cached lens bodies when the user flips News layout in Settings
+    /// so Briefing immediately fetches the newly selected representation.
+    func reloadForReadingExperienceChange() {
+        indexSynchronizer.cancelIndexLoad()
+        for key in Array(lensStates.keys) {
+            tasks.cancel(.lens(key))
+        }
+        lensStates.removeAll()
+        readVersionCompatibility = nil
+        staleReadReconciliationVersions = nil
+        rebuildSourceIndex()
+        Task { [weak self] in
+            await self?.loadIndex(force: true)
+        }
     }
 
     func markSourcesSeen(_ sourceKeys: [String]) {
@@ -416,11 +436,18 @@ final class BriefingViewModel {
             dismissedFirstRunID = nil
         }
         let versionChanged = index.map { $0.version != response.version } ?? false
+        let layoutChanged = index.map { $0.readingExperience != response.readingExperience } ?? false
         if let compatibility = readVersionCompatibility,
            response.version != compatibility.currentVersion {
             readVersionCompatibility = nil
         }
-        if versionChanged {
+        if layoutChanged {
+            for key in Array(lensStates.keys) {
+                tasks.cancel(.lens(key))
+            }
+            lensStates.removeAll()
+            rebuildSourceIndex()
+        } else if versionChanged {
             markLensesStale(validLensKeys: Set(response.lenses.map(\.key)))
         } else {
             let validKeys = Set(response.lenses.map(\.key))

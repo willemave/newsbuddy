@@ -252,7 +252,14 @@ private struct ContentDetailContentView: View {
                                                 selectedText: selectedText,
                                                 content: content
                                             )
-                                        }
+                                        },
+                                        onSelectRelatedNews: isDetailPaneRoot ? { relatedId in
+                                            Task {
+                                                viewModel.updateContentId(relatedId, contentType: .news)
+                                                await viewModel.loadContent()
+                                                onDetailVisibleContentChange?(relatedId)
+                                            }
+                                        } : nil
                                     )
 
                                     // Bottom spacing

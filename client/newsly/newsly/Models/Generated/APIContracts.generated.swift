@@ -626,8 +626,49 @@ enum APIBriefingRefreshStatus: String, Codable, CaseIterable {
 }
 
 enum APIReadingExperience: String, Codable, CaseIterable {
-    case classic = "classic"
+    case stories = "stories"
     case briefing = "briefing"
+}
+
+enum APIBriefingSegmentKind: Codable, Equatable, Hashable {
+    case card
+    case story_group
+    case prose_roundup
+    case unknown(String)
+
+    static let knownCases: [APIBriefingSegmentKind] = [
+        .card,
+        .story_group,
+        .prose_roundup,
+    ]
+
+    var rawValue: String {
+        switch self {
+        case .card: "card"
+        case .story_group: "story_group"
+        case .prose_roundup: "prose_roundup"
+        case .unknown(let rawValue): rawValue
+        }
+    }
+
+    init(rawValue: String) {
+        switch rawValue {
+        case "card": self = .card
+        case "story_group": self = .story_group
+        case "prose_roundup": self = .prose_roundup
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: try container.decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 enum APIBriefingBlockType: String, Codable, CaseIterable {

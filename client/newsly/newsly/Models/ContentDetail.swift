@@ -225,6 +225,8 @@ struct ContentDetail: Identifiable {
     let newsDiscussionURL: String?
     let newsKeyPoints: [String]?
     let newsSummary: String?
+    let relatedCoverage: [APINewsRelatedCoverageItem]
+    let relatedCoverageTotal: Int
     let detectedFeed: DetectedFeed?
     let canSubscribe: Bool?
 
@@ -279,6 +281,8 @@ struct ContentDetail: Identifiable {
         newsDiscussionURL = response.newsDiscussionUrl
         newsKeyPoints = response.newsKeyPoints
         newsSummary = response.newsSummary
+        relatedCoverage = []
+        relatedCoverageTotal = 0
         detectedFeed = response.detectedFeed
         canSubscribe = response.canSubscribe
 
@@ -340,6 +344,8 @@ struct ContentDetail: Identifiable {
         newsDiscussionURL = response.newsDiscussionUrl
         newsKeyPoints = response.newsKeyPoints
         newsSummary = response.newsSummary
+        relatedCoverage = response.relatedCoverage
+        relatedCoverageTotal = response.relatedCoverageTotal
         detectedFeed = nil
         canSubscribe = response.canSubscribe
 

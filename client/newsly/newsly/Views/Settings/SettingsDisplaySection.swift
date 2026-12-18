@@ -7,16 +7,67 @@ import SwiftUI
 
 struct SettingsDisplaySection: View {
     let settings: AppSettings
+    var readingExperience: ReadingExperience? = nil
+    var isUpdatingReadingExperience = false
+    var onSelectReadingExperience: ((ReadingExperience) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: "Display", font: .modalSupporting.weight(.semibold))
 
             VStack(spacing: 0) {
+                if let readingExperience, let onSelectReadingExperience {
+                    newsLayoutRow(
+                        selection: readingExperience,
+                        onSelect: onSelectReadingExperience
+                    )
+                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                }
                 textSizeRow
             }
             .settingsCard()
         }
+    }
+
+    private func newsLayoutRow(
+        selection: ReadingExperience,
+        onSelect: @escaping (ReadingExperience) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                SettingsIcon(systemName: "newspaper")
+
+                Text("News Layout")
+                    .font(.modalBody)
+                    .foregroundStyle(Color.onSurface)
+
+                Spacer(minLength: 8)
+
+                if isUpdatingReadingExperience {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+
+            Picker(
+                "News Layout",
+                selection: Binding(
+                    get: { selection },
+                    set: { newValue in
+                        guard newValue != selection else { return }
+                        onSelect(newValue)
+                    }
+                )
+            ) {
+                Text("Stories").tag(ReadingExperience.stories)
+                Text("Briefing").tag(ReadingExperience.briefing)
+            }
+            .pickerStyle(.segmented)
+            .disabled(isUpdatingReadingExperience)
+            .accessibilityIdentifier("settings.display.news_layout")
+        }
+        .padding(.horizontal, Spacing.rowHorizontal)
+        .padding(.vertical, Spacing.rowVertical)
     }
 
     private var textSizeRow: some View {

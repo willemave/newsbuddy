@@ -107,11 +107,11 @@ final class BriefingTimelineStampTests: XCTestCase {
         let segments = [
             APIBriefingSegment(
                 id: 1, createdAt: date("2026-06-06T12:00:00Z"),
-                status: "active", narrationText: ""
+                status: "active", kind: .prose_roundup, storyGroup: nil, narrationText: ""
             ),
             APIBriefingSegment(
                 id: 2, createdAt: date("2026-06-06T08:00:00Z"),
-                status: "active", narrationText: ""
+                status: "active", kind: .prose_roundup, storyGroup: nil, narrationText: ""
             ),
         ]
         for tier in APIBriefingTier.allCases {

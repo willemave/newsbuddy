@@ -523,6 +523,7 @@ final class BriefingRenderModelTests: XCTestCase {
             id: 44,
             createdAt: Date(timeIntervalSince1970: 1_800_000_100),
             status: "active",
+            storyGroup: nil,
             narrationText: "Narration",
             blocks: [
                 APIBriefingBlock(

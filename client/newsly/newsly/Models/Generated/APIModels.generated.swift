@@ -647,6 +647,8 @@ struct APINewsItemDetailResponse: Codable {
     let newsKeyPoints: [String]?
     let newsSummary: String?
     let canSubscribe: Bool
+    let relatedCoverage: [APINewsRelatedCoverageItem]
+    let relatedCoverageTotal: Int
 
     init(
         id: Int,
@@ -675,7 +677,9 @@ struct APINewsItemDetailResponse: Codable {
         newsDiscussionUrl: String?,
         newsKeyPoints: [String]?,
         newsSummary: String?,
-        canSubscribe: Bool
+        canSubscribe: Bool,
+        relatedCoverage: [APINewsRelatedCoverageItem] = [],
+        relatedCoverageTotal: Int = 0
     ) {
         self.id = id
         self.contentType = contentType
@@ -704,6 +708,8 @@ struct APINewsItemDetailResponse: Codable {
         self.newsKeyPoints = newsKeyPoints
         self.newsSummary = newsSummary
         self.canSubscribe = canSubscribe
+        self.relatedCoverage = relatedCoverage
+        self.relatedCoverageTotal = relatedCoverageTotal
     }
 
     enum CodingKeys: String, CodingKey {
@@ -734,6 +740,8 @@ struct APINewsItemDetailResponse: Codable {
         case newsKeyPoints = "news_key_points"
         case newsSummary = "news_summary"
         case canSubscribe = "can_subscribe"
+        case relatedCoverage = "related_coverage"
+        case relatedCoverageTotal = "related_coverage_total"
     }
 
     init(from decoder: Decoder) throws {
@@ -790,6 +798,8 @@ struct APINewsItemDetailResponse: Codable {
         newsKeyPoints = try container.decode([String]?.self, forKey: .newsKeyPoints)
         newsSummary = try container.decode(String?.self, forKey: .newsSummary)
         canSubscribe = try container.decode(Bool.self, forKey: .canSubscribe)
+        relatedCoverage = try container.decode([APINewsRelatedCoverageItem].self, forKey: .relatedCoverage)
+        relatedCoverageTotal = try container.decode(Int.self, forKey: .relatedCoverageTotal)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -821,6 +831,8 @@ struct APINewsItemDetailResponse: Codable {
         try container.encode(newsKeyPoints, forKey: .newsKeyPoints)
         try container.encode(newsSummary, forKey: .newsSummary)
         try container.encode(canSubscribe, forKey: .canSubscribe)
+        try container.encode(relatedCoverage, forKey: .relatedCoverage)
+        try container.encode(relatedCoverageTotal, forKey: .relatedCoverageTotal)
     }
 }
 
@@ -2219,6 +2231,7 @@ struct APIBriefingIndexResponse: Codable {
     let generatedAt: Date?
     let lenses: [APIBriefingLensSummary]
     let firstRun: APIBriefingFirstRunProgress?
+    let readingExperience: APIReadingExperience
 
     init(
         version: Int,
@@ -2226,7 +2239,8 @@ struct APIBriefingIndexResponse: Codable {
         mastheadDeck: String,
         generatedAt: Date?,
         lenses: [APIBriefingLensSummary] = [],
-        firstRun: APIBriefingFirstRunProgress?
+        firstRun: APIBriefingFirstRunProgress?,
+        readingExperience: APIReadingExperience = .stories
     ) {
         self.version = version
         self.mastheadTitle = mastheadTitle
@@ -2234,6 +2248,7 @@ struct APIBriefingIndexResponse: Codable {
         self.generatedAt = generatedAt
         self.lenses = lenses
         self.firstRun = firstRun
+        self.readingExperience = readingExperience
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2243,6 +2258,7 @@ struct APIBriefingIndexResponse: Codable {
         case generatedAt = "generated_at"
         case lenses = "lenses"
         case firstRun = "first_run"
+        case readingExperience = "reading_experience"
     }
 
     init(from decoder: Decoder) throws {
@@ -2260,6 +2276,7 @@ struct APIBriefingIndexResponse: Codable {
         }
         lenses = try container.decode([APIBriefingLensSummary].self, forKey: .lenses)
         firstRun = try container.decode(APIBriefingFirstRunProgress?.self, forKey: .firstRun)
+        readingExperience = try container.decode(APIReadingExperience.self, forKey: .readingExperience)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2270,6 +2287,7 @@ struct APIBriefingIndexResponse: Codable {
         try container.encode(generatedAt.map(ServerDate.format), forKey: .generatedAt)
         try container.encode(lenses, forKey: .lenses)
         try container.encode(firstRun, forKey: .firstRun)
+        try container.encode(readingExperience, forKey: .readingExperience)
     }
 }
 
@@ -2490,6 +2508,7 @@ struct APIBriefingLensResponse: Codable {
     let sources: [APIBriefingSource]
     let nextCursor: String?
     let hasMore: Bool
+    let readingExperience: APIReadingExperience
 
     init(
         version: Int,
@@ -2497,7 +2516,8 @@ struct APIBriefingLensResponse: Codable {
         segments: [APIBriefingSegment] = [],
         sources: [APIBriefingSource] = [],
         nextCursor: String?,
-        hasMore: Bool = false
+        hasMore: Bool = false,
+        readingExperience: APIReadingExperience = .stories
     ) {
         self.version = version
         self.lens = lens
@@ -2505,6 +2525,7 @@ struct APIBriefingLensResponse: Codable {
         self.sources = sources
         self.nextCursor = nextCursor
         self.hasMore = hasMore
+        self.readingExperience = readingExperience
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2514,6 +2535,7 @@ struct APIBriefingLensResponse: Codable {
         case sources = "sources"
         case nextCursor = "next_cursor"
         case hasMore = "has_more"
+        case readingExperience = "reading_experience"
     }
 
     init(from decoder: Decoder) throws {
@@ -2524,6 +2546,7 @@ struct APIBriefingLensResponse: Codable {
         sources = try container.decode([APIBriefingSource].self, forKey: .sources)
         nextCursor = try container.decode(String?.self, forKey: .nextCursor)
         hasMore = try container.decode(Bool.self, forKey: .hasMore)
+        readingExperience = try container.decode(APIReadingExperience.self, forKey: .readingExperience)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2534,6 +2557,7 @@ struct APIBriefingLensResponse: Codable {
         try container.encode(sources, forKey: .sources)
         try container.encode(nextCursor, forKey: .nextCursor)
         try container.encode(hasMore, forKey: .hasMore)
+        try container.encode(readingExperience, forKey: .readingExperience)
     }
 }
 
@@ -2541,6 +2565,8 @@ struct APIBriefingSegment: Codable {
     let id: Int
     let createdAt: Date
     let status: String
+    let kind: APIBriefingSegmentKind
+    let storyGroup: APIBriefingStoryGroup?
     let narrationText: String
     let blocks: [APIBriefingBlock]
     let sourceKeys: [String]
@@ -2549,6 +2575,8 @@ struct APIBriefingSegment: Codable {
         id: Int,
         createdAt: Date,
         status: String,
+        kind: APIBriefingSegmentKind = .card,
+        storyGroup: APIBriefingStoryGroup?,
         narrationText: String,
         blocks: [APIBriefingBlock] = [],
         sourceKeys: [String] = []
@@ -2556,6 +2584,8 @@ struct APIBriefingSegment: Codable {
         self.id = id
         self.createdAt = createdAt
         self.status = status
+        self.kind = kind
+        self.storyGroup = storyGroup
         self.narrationText = narrationText
         self.blocks = blocks
         self.sourceKeys = sourceKeys
@@ -2565,6 +2595,8 @@ struct APIBriefingSegment: Codable {
         case id = "id"
         case createdAt = "created_at"
         case status = "status"
+        case kind = "kind"
+        case storyGroup = "story_group"
         case narrationText = "narration_text"
         case blocks = "blocks"
         case sourceKeys = "source_keys"
@@ -2579,6 +2611,8 @@ struct APIBriefingSegment: Codable {
         }
         createdAt = createdAtParsed
         status = try container.decode(String.self, forKey: .status)
+        kind = try container.decode(APIBriefingSegmentKind.self, forKey: .kind)
+        storyGroup = try container.decode(APIBriefingStoryGroup?.self, forKey: .storyGroup)
         narrationText = try container.decode(String.self, forKey: .narrationText)
         blocks = try container.decode([APIBriefingBlock].self, forKey: .blocks)
         sourceKeys = try container.decode([String].self, forKey: .sourceKeys)
@@ -2589,6 +2623,8 @@ struct APIBriefingSegment: Codable {
         try container.encode(id, forKey: .id)
         try container.encode(ServerDate.format(createdAt), forKey: .createdAt)
         try container.encode(status, forKey: .status)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(storyGroup, forKey: .storyGroup)
         try container.encode(narrationText, forKey: .narrationText)
         try container.encode(blocks, forKey: .blocks)
         try container.encode(sourceKeys, forKey: .sourceKeys)
@@ -5690,6 +5726,67 @@ struct APIDetectedFeed: Codable {
     }
 }
 
+struct APINewsRelatedCoverageItem: Codable {
+    let id: Int
+    let title: String
+    let publisher: String?
+    let aggregator: String?
+    let url: String
+    let publishedAt: Date?
+
+    init(
+        id: Int,
+        title: String,
+        publisher: String?,
+        aggregator: String?,
+        url: String,
+        publishedAt: Date?
+    ) {
+        self.id = id
+        self.title = title
+        self.publisher = publisher
+        self.aggregator = aggregator
+        self.url = url
+        self.publishedAt = publishedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case title = "title"
+        case publisher = "publisher"
+        case aggregator = "aggregator"
+        case url = "url"
+        case publishedAt = "published_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        publisher = try container.decode(String?.self, forKey: .publisher)
+        aggregator = try container.decode(String?.self, forKey: .aggregator)
+        url = try container.decode(String.self, forKey: .url)
+        if let publishedAtRaw = try container.decode(String?.self, forKey: .publishedAt) {
+            guard let publishedAtParsed = ServerDate.parse(publishedAtRaw) else {
+                throw DecodingError.dataCorruptedError(forKey: .publishedAt, in: container, debugDescription: "Unparseable date for publishedAt")
+            }
+            publishedAt = publishedAtParsed
+        } else {
+            publishedAt = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(publisher, forKey: .publisher)
+        try container.encode(aggregator, forKey: .aggregator)
+        try container.encode(url, forKey: .url)
+        try container.encode(publishedAt.map(ServerDate.format), forKey: .publishedAt)
+    }
+}
+
 struct APISubmissionStatusResponse: Codable {
     let id: Int
     let contentType: APIContentType
@@ -6751,6 +6848,52 @@ struct APIBriefingFirstRunSourceProgress: Codable {
     }
 }
 
+struct APIBriefingStoryGroup: Codable {
+    let leadSourceKey: String
+    let relatedSourceKeys: [String]
+    let sourceCount: Int
+    let newestPublishedAt: Date
+
+    init(
+        leadSourceKey: String,
+        relatedSourceKeys: [String] = [],
+        sourceCount: Int,
+        newestPublishedAt: Date
+    ) {
+        self.leadSourceKey = leadSourceKey
+        self.relatedSourceKeys = relatedSourceKeys
+        self.sourceCount = sourceCount
+        self.newestPublishedAt = newestPublishedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case leadSourceKey = "lead_source_key"
+        case relatedSourceKeys = "related_source_keys"
+        case sourceCount = "source_count"
+        case newestPublishedAt = "newest_published_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        leadSourceKey = try container.decode(String.self, forKey: .leadSourceKey)
+        relatedSourceKeys = try container.decode([String].self, forKey: .relatedSourceKeys)
+        sourceCount = try container.decode(Int.self, forKey: .sourceCount)
+        let newestPublishedAtRaw = try container.decode(String.self, forKey: .newestPublishedAt)
+        guard let newestPublishedAtParsed = ServerDate.parse(newestPublishedAtRaw) else {
+            throw DecodingError.dataCorruptedError(forKey: .newestPublishedAt, in: container, debugDescription: "Unparseable date for newestPublishedAt")
+        }
+        newestPublishedAt = newestPublishedAtParsed
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(leadSourceKey, forKey: .leadSourceKey)
+        try container.encode(relatedSourceKeys, forKey: .relatedSourceKeys)
+        try container.encode(sourceCount, forKey: .sourceCount)
+        try container.encode(ServerDate.format(newestPublishedAt), forKey: .newestPublishedAt)
+    }
+}
+
 struct APIBriefingBlock: Codable {
     let type: APIBriefingBlockType
     let weight: String?
@@ -7234,7 +7377,7 @@ struct APIUserResponse: Codable {
         hasXBookmarkSync: Bool = false,
         hasCompletedOnboarding: Bool,
         hasCompletedNewUserTutorial: Bool,
-        readingExperience: APIReadingExperience = .briefing,
+        readingExperience: APIReadingExperience = .stories,
         timezone: String?,
         timezoneRevision: Int?,
         createdAt: Date,

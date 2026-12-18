@@ -11,7 +11,8 @@ extension APIBriefingIndexResponse {
             mastheadDeck: mastheadDeck,
             generatedAt: generatedAt,
             lenses: lenses ?? self.lenses,
-            firstRun: firstRun
+            firstRun: firstRun,
+            readingExperience: readingExperience
         )
     }
 
@@ -22,7 +23,8 @@ extension APIBriefingIndexResponse {
             mastheadDeck: mastheadDeck,
             generatedAt: generatedAt,
             lenses: lenses,
-            firstRun: nil
+            firstRun: nil,
+            readingExperience: readingExperience
         )
     }
 }
@@ -53,7 +55,8 @@ extension APIBriefingLensResponse {
             segments: segments,
             sources: sources ?? self.sources,
             nextCursor: nextCursor,
-            hasMore: hasMore
+            hasMore: hasMore,
+            readingExperience: readingExperience
         )
     }
 }

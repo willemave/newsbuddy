@@ -54,7 +54,7 @@ struct User: Codable, Identifiable, Equatable {
         isActive: Bool,
         hasCompletedOnboarding: Bool,
         hasCompletedNewUserTutorial: Bool,
-        readingExperience: ReadingExperience = .briefing,
+        readingExperience: ReadingExperience = .stories,
         timezone: String? = nil,
         timezoneRevision: Int = 0,
         createdAt: Date,
@@ -112,7 +112,7 @@ struct User: Codable, Identifiable, Equatable {
         readingExperience = try container.decodeIfPresent(
             ReadingExperience.self,
             forKey: .readingExperience
-        ) ?? .briefing
+        ) ?? .stories
         timezone = try container.decodeIfPresent(String.self, forKey: .timezone)
         timezoneRevision = try container.decodeIfPresent(Int.self, forKey: .timezoneRevision) ?? 0
         createdAt = try container.decode(Date.self, forKey: .createdAt)

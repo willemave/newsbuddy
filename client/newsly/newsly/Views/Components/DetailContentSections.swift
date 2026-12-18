@@ -22,6 +22,7 @@ struct DetailContentSections: View {
     let linkStateForLink: (String) -> LinkReadLaterState
     let onAddRelevantLink: (RelevantLink) -> Void
     let onDigDeeper: (String) -> Void
+    var onSelectRelatedNews: ((Int) -> Void)? = nil
 
     var body: some View {
         if (content.canSubscribe ?? false), let feed = content.detectedFeed {
@@ -80,8 +81,11 @@ struct DetailContentSections: View {
 
     @ViewBuilder
     private var newsDetailsView: some View {
-        if content.newsMetadata != nil {
-            NewsItemDetailView(content: content)
+        if content.newsMetadata != nil || !content.relatedCoverage.isEmpty {
+            NewsItemDetailView(
+                content: content,
+                onSelectRelatedNews: onSelectRelatedNews
+            )
                 .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
                 .padding(.top, DetailContentSectionsDesign.sectionSpacing)
         } else {

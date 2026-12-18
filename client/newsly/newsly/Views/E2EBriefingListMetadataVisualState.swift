@@ -132,6 +132,7 @@ struct E2EBriefingListMetadataVisualState: View {
                 id: index + 1,
                 createdAt: ServerDate.parse("2026-10-02T14:32:00Z")!,
                 status: "active",
+                storyGroup: nil,
                 narrationText: "",
                 blocks: [Self.passage(fixture.summary)],
                 sourceKeys: [sources[index].sourceKey]

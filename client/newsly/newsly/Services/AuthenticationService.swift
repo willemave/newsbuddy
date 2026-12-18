@@ -28,6 +28,7 @@ protocol AuthenticationServicing: AnyObject {
     func logout(matching event: CredentialTerminalEvent?) async -> CredentialSessionEndResult
     func getCurrentUser() async throws -> User
     func updateCurrentUserTimezone(_ timezone: String, revision: Int) async throws -> User
+    func updateReadingExperience(_ readingExperience: ReadingExperience) async throws -> User
 
     #if DEBUG
     @MainActor
@@ -158,6 +159,25 @@ final class AuthenticationService: NSObject {
         let body = APIUpdateUserProfileRequest(
             timezone: timezone,
             timezoneRevision: revision
+        )
+        do {
+            let response: APIUserResponse = try await apiClient.request(
+                APIEndpoints.authMe,
+                method: .patch,
+                body: JSONEncoder().encode(body),
+                authentication: .required,
+                decoding: .iso8601
+            )
+            return User(api: response)
+        } catch {
+            throw mapAuthenticationClientError(error)
+        }
+    }
+
+    /// Persist the user's preferred News lens layout (`stories` or `briefing`).
+    func updateReadingExperience(_ readingExperience: ReadingExperience) async throws -> User {
+        let body = APIUpdateUserProfileRequest(
+            readingExperience: readingExperience
         )
         do {
             let response: APIUserResponse = try await apiClient.request(

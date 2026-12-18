@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-private let briefingLensPageLimit = 12
+private let briefingLensPageLimit = 25
 
 extension BriefingViewModel {
     var lenses: [String: APIBriefingLensResponse] {
@@ -245,7 +245,8 @@ extension BriefingViewModel {
             segments: response.segments,
             sources: normalizedSources,
             nextCursor: response.nextCursor,
-            hasMore: response.hasMore
+            hasMore: response.hasMore,
+            readingExperience: response.readingExperience
         )
     }
 
@@ -278,7 +279,8 @@ extension BriefingViewModel {
                 .compactMap { sourcesByKey[$0] }
                 .map(applyingOptimisticReadOverlay),
             nextCursor: page.nextCursor,
-            hasMore: page.hasMore
+            hasMore: page.hasMore,
+            readingExperience: page.readingExperience
         )
     }
 
