@@ -152,14 +152,14 @@ struct BriefingStoryRowView: View {
     }
 
     private var rowBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             leadSection
 
             if !story.relatedSources.isEmpty {
                 relatedSection
             }
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 11)
         .padding(.horizontal, isSelected ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -173,14 +173,14 @@ struct BriefingStoryRowView: View {
     }
 
     private var leadSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             Button {
                 onOpenSource(leadKey)
             } label: {
                 Text(story.leadSource.title)
-                    .font(.appSerif(size: 19, relativeTo: .title3, weight: .semibold))
+                    .font(.appSerif(size: 16, relativeTo: .headline, weight: .semibold))
                     .foregroundStyle(Color.onSurface)
-                    .lineSpacing(2)
+                    .lineSpacing(1.5)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,20 +244,20 @@ struct BriefingStoryRowView: View {
     }
 
     private var relatedSection: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             Rectangle()
                 .fill(Color.outlineVariant)
                 .frame(width: 1.5)
                 .padding(.vertical, 2)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(story.relatedSources, id: \.sourceKey) { related in
                     relatedHeadlineRow(related)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 2)
+        .padding(.top, 1)
         .padding(.leading, 2)
     }
 
@@ -283,13 +283,13 @@ struct BriefingStoryRowView: View {
     private func relatedLineView(title: String, publisher: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(title)
-                .font(.appSans(size: 14, relativeTo: .subheadline, weight: .regular))
+                .font(.appSans(size: 13, relativeTo: .footnote, weight: .regular))
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if let publisher {
                 Text("· \(publisher)")
-                    .font(.appSans(size: 13, relativeTo: .footnote, weight: .medium))
+                    .font(.appSans(size: 12, relativeTo: .caption, weight: .medium))
                     .foregroundStyle(Color.onSurfaceTertiary)
                     .lineLimit(1)
                     .truncationMode(.tail)
