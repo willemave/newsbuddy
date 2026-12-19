@@ -8,10 +8,9 @@ import SwiftUI
 /// The open iPhone Duo layout: a tight icon rail, then the selected tier.
 ///
 /// - News reads in one column centred in the full view. Opening a story
-///   moves News to a leading column ending 40 pt before the hinge, with the
-///   story beside it.
-/// - Podcasts, Articles, and Knowledge are a 300 pt sidebar list with the
-///   selected item flush beside it and an interstitial before the first pick.
+///   moves News to the shared 300 pt sidebar beside the story.
+/// - Podcasts, Articles, and Knowledge use the same 300 pt sidebar list with
+///   the selected item flush beside it and an interstitial before the first pick.
 /// - Nothing overlays content: attached chats take a page of their own.
 /// - Held upright, a list and an item share one page; the list slides in
 ///   over the item on demand.
@@ -131,10 +130,6 @@ struct OpenDisplayShell: View {
         OpenDisplayMetrics.hingeX(foldFrame: foldFrame, contentHeight: contentHeight)
     }
 
-    private var newsLeadingWidth: CGFloat {
-        OpenDisplayMetrics.newsLeadingWidth(hingeX: hingeX, contentWidth: contentWidth)
-    }
-
     private func divider() -> some View {
         Rectangle()
             .fill(Color.borderSubtle)
@@ -237,7 +232,7 @@ struct OpenDisplayShell: View {
         case .newsAlone:
             .column(BriefingColumnLayout(readingWidth: OpenDisplayMetrics.newsReadingWidth))
         case .newsBeside, .chatBesideStory:
-            .column(BriefingColumnLayout(selectedSourceKey: selectedBriefingSourceKey))
+            .column(BriefingColumnLayout(isCompactSidebar: true, selectedSourceKey: selectedBriefingSourceKey))
         case .listBeside:
             .column(BriefingColumnLayout(presentsCardsAsRows: true, selectedSourceKey: selectedBriefingSourceKey))
         }
@@ -246,8 +241,7 @@ struct OpenDisplayShell: View {
     private func leadingWidth(for arrangement: OpenBriefingArrangement) -> CGFloat? {
         switch arrangement {
         case .newsAlone: nil
-        case .newsBeside, .chatBesideStory: newsLeadingWidth
-        case .listBeside: OpenDisplayMetrics.sidebarWidth
+        case .newsBeside, .chatBesideStory, .listBeside: OpenDisplayMetrics.sidebarWidth
         }
     }
 
@@ -279,10 +273,16 @@ struct OpenDisplayShell: View {
     }
 
     /// News keeps a close control on the story so the reader can return to
-    /// News on its own. It sits right of the hinge line.
+    /// News on its own. Steps past a vertical hinge only if the button would
+    /// overlap it.
     private var closeButton: some View {
-        let paneMinX = newsLeadingWidth + 1
-        let leading = hingeX.map { max($0 - paneMinX + 12, 14) } ?? 14
+        let paneMinX = OpenDisplayMetrics.sidebarWidth + 1
+        let leading: CGFloat
+        if let hingeX, hingeX > paneMinX, hingeX < paneMinX + 48 {
+            leading = max(hingeX - paneMinX + 12, 14)
+        } else {
+            leading = 14
+        }
         return OpenDisplayPaneButton(
             systemImage: "xmark",
             label: "Close story",

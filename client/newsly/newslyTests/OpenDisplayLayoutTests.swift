@@ -104,20 +104,19 @@ final class OpenDisplayLayoutTests: XCTestCase {
         )
     }
 
-    func testNewsBesideAStoryEndsFortyPointsBeforeTheHinge() {
+    func testHingeXResolvesOnlyForVerticalFolds() {
         let hinge = OpenDisplayMetrics.hingeX(
             foldFrame: CGRect(x: 402, y: 0, width: 40, height: 669),
             contentHeight: 669
         )
         XCTAssertEqual(hinge, 422)
-        XCTAssertEqual(OpenDisplayMetrics.newsLeadingWidth(hingeX: hinge, contentWidth: 898), 382)
-        // A horizontal fold (upright hold) has no hinge line to measure from.
+        // A horizontal fold (upright hold) has no vertical hinge line.
         XCTAssertNil(OpenDisplayMetrics.hingeX(
             foldFrame: CGRect(x: 0, y: 430, width: 617, height: 40),
             contentHeight: 899
         ))
-        XCTAssertEqual(OpenDisplayMetrics.newsLeadingWidth(hingeX: nil, contentWidth: 617), 300)
-        XCTAssertEqual(OpenDisplayMetrics.newsLeadingWidth(hingeX: nil, contentWidth: 900), 378, accuracy: 0.001)
+        // News beside a story, Podcasts, Articles, and Knowledge share the 300 pt sidebar width.
+        XCTAssertEqual(OpenDisplayMetrics.sidebarWidth, 300)
     }
 
     // MARK: Rail selection

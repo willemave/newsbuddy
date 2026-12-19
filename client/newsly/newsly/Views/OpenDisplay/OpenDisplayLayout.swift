@@ -27,11 +27,9 @@ enum RootLayout: Equatable {
 enum OpenDisplayMetrics {
     /// Tight, icon-only rail.
     static let railWidth: CGFloat = 52
-    /// Podcasts, Articles, and Knowledge lists: a narrow sidebar, so the
-    /// item beside it gets most of the display.
+    /// News beside a story, Podcasts, Articles, and Knowledge lists all share
+    /// the same narrow sidebar so the item beside it gets most of the display.
     static let sidebarWidth: CGFloat = 300
-    /// News beside a story ends this far before the hinge line.
-    static let newsHingeClearance: CGFloat = 40
     /// News with nothing open reads in one column centred in the full view,
     /// this wide with its margins.
     static let newsReadingWidth: CGFloat = 640
@@ -41,13 +39,6 @@ enum OpenDisplayMetrics {
     static func hingeX(foldFrame: CGRect?, contentHeight: CGFloat) -> CGFloat? {
         guard let foldFrame, foldFrame.height >= contentHeight * 0.5 else { return nil }
         return foldFrame.midX
-    }
-
-    /// News beside a story or chat: ends 40 pt before the hinge, or uses a
-    /// readable share of the width when there is no vertical hinge.
-    static func newsLeadingWidth(hingeX: CGFloat?, contentWidth: CGFloat) -> CGFloat {
-        if let hingeX { return max(hingeX - newsHingeClearance, sidebarWidth) }
-        return min(max(contentWidth * 0.42, sidebarWidth), 420)
     }
 }
 
@@ -60,13 +51,16 @@ enum BriefingLayout: Equatable {
 }
 
 /// One lens on the open display. News (and Start Here) reads in one centred
-/// column, or fills the leading column beside an open story; Podcasts and
-/// Articles are Knowledge-style rows in the sidebar.
+/// column when alone, or in the shared 300 pt sidebar beside an open story;
+/// Podcasts and Articles are Knowledge-style rows in the same sidebar.
 struct BriefingColumnLayout: Equatable {
     /// News with nothing open: the header and passages share this centred
     /// width. Nil fills the slot.
     var readingWidth: CGFloat?
     var presentsCardsAsRows = false
+    /// True when News renders inside the 300 pt leading sidebar beside or over
+    /// an open story, matching Articles/Podcasts sidebar typography and density.
+    var isCompactSidebar = false
     /// The source open beside the column.
     var selectedSourceKey: String?
 }

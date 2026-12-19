@@ -128,8 +128,8 @@ final class BriefingLensRenderModel {
         if lens.lens.tier != .news {
             separatorIndices = []
         } else if usesStoryGroups {
-            separatorIndices = BriefingTimelineSeparatorPolicy.dayChangeIndices(
-                for: lens.segments.map(\.createdAt)
+            separatorIndices = BriefingTimelineSeparatorPolicy.dayHeaderIndices(
+                for: lens.segments.map { $0.storyGroup?.newestPublishedAt ?? $0.createdAt }
             )
         } else {
             separatorIndices = BriefingTimelineSeparatorPolicy.separatorIndices(
@@ -187,6 +187,7 @@ struct BriefingLensPageView: View, Equatable {
 
     private var readingWidth: CGFloat? { columnLayout?.readingWidth }
     private var presentsCardsAsRows: Bool { columnLayout?.presentsCardsAsRows ?? false }
+    private var isCompactSidebar: Bool { columnLayout?.isCompactSidebar ?? false }
     private var selectedSourceKey: String? { columnLayout?.selectedSourceKey }
 
     @Environment(RootTabBarMinimizer.self) private var tabBarMinimizer: RootTabBarMinimizer?
@@ -315,13 +316,17 @@ struct BriefingLensPageView: View, Equatable {
                                     }
                                 }
                             } else if renderModel.usesStoryGroups {
-                                ForEach(renderModel.segments) { segmentModel in
+                                ForEach(Array(renderModel.segments.enumerated()), id: \.element.id) { index, segmentModel in
+                                    let previousSelected = index > 0 && isSelected(renderModel.segments[index - 1])
+                                    let currentSelected = isSelected(segmentModel)
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID,
-                                           !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id) {
+                                           !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
+                                           !previousSelected,
+                                           !currentSelected {
                                             Rectangle()
                                                 .fill(Color.outlineVariant)
-                                                .frame(height: 0.5)
+                                                .frame(height: 1 / max(displayScale, 1))
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
@@ -472,8 +477,13 @@ struct BriefingLensPageView: View, Equatable {
         let segment = segmentModel.segment
         return VStack(alignment: .leading, spacing: renderModel.usesStoryGroups ? 0 : 16) {
             if renderModel.timelineSeparatorSegmentIDs.contains(segment.id) {
-                BriefingTimelineSeparator(date: segment.createdAt)
-                    .padding(.top, renderModel.usesStoryGroups ? 14 : 0)
+                let separatorDate = segment.storyGroup?.newestPublishedAt ?? segment.createdAt
+                BriefingTimelineSeparator(
+                    date: separatorDate,
+                    showsTime: !renderModel.usesStoryGroups
+                )
+                .padding(.top, renderModel.usesStoryGroups ? (segment.id == firstSegmentID ? 4 : 18) : 0)
+                .padding(.bottom, renderModel.usesStoryGroups ? 2 : 0)
             }
 
             segmentView(segmentModel)
@@ -507,6 +517,7 @@ struct BriefingLensPageView: View, Equatable {
                 model: segmentModel,
                 story: storyRow,
                 isSelected: isSelected(segmentModel),
+                isCompactSidebar: isCompactSidebar,
                 savedSources: savedSources,
                 onOpenSource: onOpenSource,
                 onSourceAction: onSourceAction,
@@ -693,14 +704,15 @@ enum BriefingTimelineSeparatorPolicy {
         return result
     }
 
-    /// Story-list lenses omit day headers unless the lens spans more than one calendar day.
-    static func dayChangeIndices(
+    /// Story-list lenses always open with a day header (TODAY, YESTERDAY, or MMM d)
+    /// and add a new delimiter whenever the calendar day changes.
+    static func dayHeaderIndices(
         for dates: [Date],
         calendar: Calendar = .current
     ) -> Set<Int> {
         guard let firstDate = dates.first else { return [] }
         var previousDay = calendar.startOfDay(for: firstDate)
-        var result = Set<Int>()
+        var result: Set<Int> = [0]
         for (index, date) in dates.enumerated().dropFirst() {
             let day = calendar.startOfDay(for: date)
             if day != previousDay {
@@ -713,10 +725,13 @@ enum BriefingTimelineSeparatorPolicy {
 }
 
 private struct BriefingTimelineSeparator: View {
+    @Environment(\.displayScale) private var displayScale
     private let stamp: BriefingTimelineStamp
+    private let showsTime: Bool
 
-    init(date: Date) {
+    init(date: Date, showsTime: Bool = true) {
         self.stamp = .make(for: date)
+        self.showsTime = showsTime
     }
 
     var body: some View {
@@ -726,14 +741,16 @@ private struct BriefingTimelineSeparator: View {
 
             Rectangle()
                 .fill(Color.outlineVariant)
-                .frame(height: 1)
+                .frame(height: showsTime ? 1 : 1 / max(displayScale, 1))
 
-            Text(stamp.time)
-                .monospacedDigit()
-                .kicker(color: .sectionDelimiter)
+            if showsTime {
+                Text(stamp.time)
+                    .monospacedDigit()
+                    .kicker(color: .sectionDelimiter)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(stamp.day), \(stamp.time)")
+        .accessibilityLabel(showsTime ? "\(stamp.day), \(stamp.time)" : stamp.day)
     }
 }
 

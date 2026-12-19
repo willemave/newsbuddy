@@ -2,7 +2,7 @@ import XCTest
 @testable import newsly
 
 final class BriefingStoryRowTests: XCTestCase {
-    func testStoryRowFormatsPublisherCountRelatedLinesAndComments() throws {
+    func testStoryRowFormatsEyebrowSummaryRelatedLinesAndCounts() throws {
         let now = Date(timeIntervalSince1970: 1_800_007_200)
         let published = now.addingTimeInterval(-2 * 3_600)
         let lead = makeNewsSource(
@@ -10,6 +10,7 @@ final class BriefingStoryRowTests: XCTestCase {
             title: "Compact AI hardware turns homelab boards into test beds",
             publisher: "Jeff Geerling",
             aggregator: "hackernews",
+            summary: "Hands-on benchmarks show sub-$300 boards running quantized models locally.",
             commentCount: 38
         )
         let related1 = makeNewsSource(
@@ -59,19 +60,30 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertEqual(row.leadSource.sourceKey, "news:10")
         XCTAssertEqual(row.relatedSources.map(\.sourceKey), ["news:11", "news:12"])
         XCTAssertEqual(row.sourceCount, 4)
+        XCTAssertEqual(row.sourceCountLabel, "4 SOURCES")
         XCTAssertEqual(row.commentCount, 38)
+        XCTAssertEqual(row.leadMark, "J")
+        XCTAssertEqual(
+            row.summaryText,
+            "Hands-on benchmarks show sub-$300 boards running quantized models locally."
+        )
 
-        let kicker = BriefingStoryRowModel.formatKicker(
+        let eyebrow = BriefingStoryRowModel.formatEyebrow(
             leadSource: lead,
             newestPublishedAt: published,
-            sourceCount: 4,
             now: now
         )
-        XCTAssertTrue(kicker.hasPrefix("JEFF GEERLING · "))
-        XCTAssertTrue(kicker.hasSuffix(" · 4 SOURCES"))
+        XCTAssertEqual(eyebrow, "JEFF GEERLING · 2H AGO")
+        let compactEyebrow = BriefingStoryRowModel.formatEyebrow(
+            leadSource: lead,
+            newestPublishedAt: published,
+            now: now,
+            compactAge: true
+        )
+        XCTAssertEqual(compactEyebrow, "JEFF GEERLING · 2H")
     }
 
-    func testStoryRowFallsBackToAggregatorAndOmitsSingletonSourceCount() {
+    func testStoryRowFallsBackToAggregatorAndOmitsSingletonSourceCount() throws {
         let now = Date(timeIntervalSince1970: 1_800_007_200)
         let published = now.addingTimeInterval(-3_600)
         let lead = makeNewsSource(
@@ -80,18 +92,93 @@ final class BriefingStoryRowTests: XCTestCase {
             publisher: nil,
             aggregator: "hackernews"
         )
+        let segment = APIBriefingSegment(
+            id: 502,
+            createdAt: published,
+            status: "active",
+            kind: .story_group,
+            storyGroup: APIBriefingStoryGroup(
+                leadSourceKey: "news:20",
+                relatedSourceKeys: [],
+                sourceCount: 1,
+                newestPublishedAt: published
+            ),
+            narrationText: lead.title,
+            blocks: [],
+            sourceKeys: ["news:20"]
+        )
+        let renderModel = BriefingSegmentRenderModel(
+            segment: segment,
+            sourcesByKey: [lead.sourceKey: lead]
+        )
+        let row = try XCTUnwrap(renderModel.storyRow)
 
-        let kicker = BriefingStoryRowModel.formatKicker(
+        XCTAssertEqual(row.leadMark, "HN")
+        XCTAssertNil(row.sourceCountLabel)
+        XCTAssertNil(row.summaryText)
+
+        let eyebrow = BriefingStoryRowModel.formatEyebrow(
             leadSource: lead,
             newestPublishedAt: published,
-            sourceCount: 1,
             now: now
         )
-        XCTAssertTrue(kicker.hasPrefix("HACKER NEWS · "))
-        XCTAssertFalse(kicker.contains("SOURCES"))
+        XCTAssertEqual(eyebrow, "HACKER NEWS · 1H AGO")
     }
 
-    func testStoryGroupLensOnlyAddsSeparatorsWhenSpanningMultipleDays() {
+    func testSourceMarkStripsLeadingArticlesAndRecognizesAggregators() {
+        let theVerge = makeNewsSource(id: 1, title: "T", publisher: "The Verge", aggregator: nil)
+        let kobeissi = makeNewsSource(id: 2, title: "T", publisher: "The Kobeissi Letter", aggregator: nil)
+        let wwwSite = makeNewsSource(id: 3, title: "T", publisher: "www.nybooks.com", aggregator: nil)
+        let techmeme = makeNewsSource(id: 4, title: "T", publisher: "Techmeme", aggregator: "techmeme")
+        let reddit = makeNewsSource(id: 5, title: "T", publisher: nil, aggregator: "reddit")
+        let empty = makeNewsSource(id: 6, title: "T", publisher: "   ", aggregator: nil)
+
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: theVerge), "V")
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: kobeissi), "K")
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: wwwSite), "N")
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: techmeme), "Tm")
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: reddit), "r/")
+        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: empty), "N")
+    }
+
+    func testSummaryResolutionPrefersSummaryFallsBackToKeyPointsAndSkipsDuplicateTitle() {
+        let withSummary = makeNewsSource(
+            id: 1,
+            title: "Headline",
+            publisher: "Example",
+            aggregator: nil,
+            summary: "  First line.\n  Second line.  ",
+            keyPoints: ["Ignored point"]
+        )
+        let duplicateSummary = makeNewsSource(
+            id: 2,
+            title: "Headline",
+            publisher: "Example",
+            aggregator: nil,
+            summary: "headline",
+            keyPoints: ["Point one.", "Point two.", "Point three."]
+        )
+        let duplicateKeyPoint = makeNewsSource(
+            id: 3,
+            title: "Same text",
+            publisher: "Example",
+            aggregator: nil,
+            summary: nil,
+            keyPoints: ["  Same   text  "]
+        )
+
+        XCTAssertEqual(
+            BriefingStoryRowModel.resolveSummary(for: withSummary),
+            "First line. Second line."
+        )
+        XCTAssertEqual(
+            BriefingStoryRowModel.resolveSummary(for: duplicateSummary),
+            "Point one. Point two."
+        )
+        XCTAssertNil(BriefingStoryRowModel.resolveSummary(for: duplicateKeyPoint))
+    }
+
+    func testStoryGroupLensOpensWithDayHeaderAndMarksDayTransitions() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let day1Late = ISO8601DateFormatter().date(from: "2026-06-06T18:00:00Z")!
@@ -99,18 +186,25 @@ final class BriefingStoryRowTests: XCTestCase {
         let day2 = ISO8601DateFormatter().date(from: "2026-06-05T20:00:00Z")!
 
         XCTAssertEqual(
-            BriefingTimelineSeparatorPolicy.dayChangeIndices(
-                for: [day1Late, day1Early],
+            BriefingTimelineSeparatorPolicy.dayHeaderIndices(
+                for: [],
                 calendar: calendar
             ),
             []
         )
         XCTAssertEqual(
-            BriefingTimelineSeparatorPolicy.dayChangeIndices(
+            BriefingTimelineSeparatorPolicy.dayHeaderIndices(
+                for: [day1Late, day1Early],
+                calendar: calendar
+            ),
+            [0]
+        )
+        XCTAssertEqual(
+            BriefingTimelineSeparatorPolicy.dayHeaderIndices(
                 for: [day1Late, day1Early, day2],
                 calendar: calendar
             ),
-            [2]
+            [0, 2]
         )
     }
 
@@ -150,6 +244,7 @@ final class BriefingStoryRowTests: XCTestCase {
             )
         )
         XCTAssertTrue(initial.usesStoryGroups)
+        XCTAssertEqual(initial.timelineSeparatorSegmentIDs, [1])
         XCTAssertEqual(initial.segments.first?.storyRow?.relatedSources.first?.read, false)
 
         let updated = BriefingLensRenderModel(
@@ -173,6 +268,8 @@ final class BriefingStoryRowTests: XCTestCase {
         title: String,
         publisher: String?,
         aggregator: String?,
+        summary: String? = nil,
+        keyPoints: [String]? = nil,
         read: Bool = false,
         commentCount: Int? = nil
     ) -> APIBriefingSource {
@@ -183,8 +280,8 @@ final class BriefingStoryRowTests: XCTestCase {
             title: title,
             publisher: publisher,
             aggregator: aggregator,
-            summary: nil,
-            keyPoints: nil,
+            summary: summary,
+            keyPoints: keyPoints,
             url: "https://example.com/\(id)",
             imageUrl: nil,
             thumbnailUrl: nil,
