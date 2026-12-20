@@ -60,8 +60,8 @@ struct BriefingSourceListRow: View {
                 ) {
                     EmptyView()
                 }
-                .saturation(isRead && !isSelected ? 0.2 : 1)
-                .opacity(isRead && !isSelected ? 0.72 : 1)
+                .saturation(isRead && !isSelected ? ReadStateStyle.thumbnailSaturation : 1)
+                .opacity(isRead && !isSelected ? ReadStateStyle.dimOpacity : 1)
             }
             .buttonStyle(.plain)
             .briefingSourceMenu(

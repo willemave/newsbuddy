@@ -65,6 +65,7 @@ struct SettingsView: View {
                 onMarkAll: { showMarkAllDialog = true },
                 onOpenDebugMenu: openDebugMenu
             )
+            .readingWidth()
         }
         // E2E visual checks on devices UI automation cannot scroll.
         .defaultScrollAnchor(E2ETestLaunch.openScreen == .settingsDisplay ? .center : nil)

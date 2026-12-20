@@ -39,8 +39,7 @@ struct BriefingLensEmptyView: View {
                 .id(Self.topAnchor)
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.top, 28)
-                .frame(maxWidth: 680, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .readingWidth()
             }
             .contentMargins(.top, topContentInset)
             .contentMargins(.bottom, 40 + screenEdgeInsets.bottom)

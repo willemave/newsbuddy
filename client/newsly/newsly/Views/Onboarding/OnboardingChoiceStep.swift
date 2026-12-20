@@ -17,9 +17,7 @@ struct OnboardingChoiceStep: View {
             VStack(spacing: 32) {
                 VStack(spacing: 12) {
                     Text("GETTING STARTED")
-                        .font(.editorialMeta)
-                        .tracking(1.5)
-                        .foregroundColor(.onSurfaceSecondary)
+                        .kicker()
                     Text("How should we begin?")
                         .font(.onboardingDisplay)
                         .foregroundColor(.onSurface)

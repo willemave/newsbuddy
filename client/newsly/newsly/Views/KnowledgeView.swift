@@ -224,6 +224,7 @@ struct KnowledgeSavedContentButton: View {
                 .padding(.trailing, Spacing.appHorizontalMargin - 4)
             }
         }
+        .readingWidth()
         .sheet(isPresented: $showsPreparationStatus) {
             KnowledgePreparationStatusSheet(
                 content: content,

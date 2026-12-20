@@ -71,8 +71,7 @@ struct BriefingEmptyStateView: View {
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.bottom, 48)
-                .frame(maxWidth: 680, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .readingWidth()
             }
         }
         .refreshable {

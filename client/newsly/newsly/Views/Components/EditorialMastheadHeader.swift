@@ -68,6 +68,7 @@ struct EditorialMastheadHeader: View {
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.top, 16)
         .padding(.bottom, 24)
+        .readingWidth()
     }
 }
 

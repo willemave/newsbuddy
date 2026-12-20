@@ -195,10 +195,13 @@ private struct ContentDetailContentView: View {
                                 heroHeader(content: content, scrollProxy: scrollProxy)
 
                                 // Below the hero, text stays clear of the
-                                // closed Duo's status column.
+                                // closed Duo's status column and caps at the
+                                // canonical reading width on wide viewports.
                                 VStack(alignment: .leading, spacing: 0) {
-                                    Divider()
-                                        .padding(.horizontal, DetailDesign.horizontalPadding)
+                                    HairlineRule(
+                                        leadingInset: DetailDesign.horizontalPadding,
+                                        trailingInset: DetailDesign.horizontalPadding
+                                    )
 
                                     // Chat status banner (inline, under header)
                                     if let activeSession = chatCoordinator.activeSession(for: content) {
@@ -266,6 +269,7 @@ private struct ContentDetailContentView: View {
                                     Spacer()
                                         .frame(height: 40)
                                 }
+                                .readingWidth()
                                 .padding(.trailing, statusGutter?.width ?? 0)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

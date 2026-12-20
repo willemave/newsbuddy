@@ -31,6 +31,7 @@ struct KnowledgeChatRow: View {
                 .font(.appSymbol(size: 11, weight: .semibold))
                 .foregroundStyle(Color.onSurfaceTertiary)
         }
+        .readingWidth()
     }
 }
 
@@ -39,12 +40,13 @@ struct KnowledgeDayDelimiter: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Rectangle().fill(Color.outlineVariant).frame(height: 0.5)
+            HairlineRule()
             Text(title).kicker(color: .onSurfaceTertiary).fixedSize()
-            Rectangle().fill(Color.outlineVariant).frame(height: 0.5)
+            HairlineRule()
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, 10)
+        .readingWidth()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.capitalized)
     }
@@ -81,6 +83,7 @@ struct KnowledgeDeckTimelineRow: View {
                 .font(.appSymbol(size: 11, weight: .semibold))
                 .foregroundStyle(Color.onSurfaceTertiary)
         }
+        .readingWidth()
     }
 }
 
@@ -124,6 +127,7 @@ struct KnowledgeNarrationRow: View {
                 .background(Color.surfaceSecondary)
                 .clipShape(Circle())
         }
+        .readingWidth()
     }
 }
 
@@ -148,6 +152,7 @@ struct KnowledgeTimelineInlineError: View {
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, 10)
+        .readingWidth()
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
@@ -211,7 +216,7 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
                     .font(.terracottaHeadlineSmall)
                     .lineLimit(1)
                 Text(title)
-                    .font(.knowledgeRowWrappedTitle)
+                    .font(ListRowMetrics.compact.titleFont)
                     .lineLimit(2)
                     .minimumScaleFactor(0.9)
                     .allowsTightening(true)
@@ -228,20 +233,14 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
     }
 }
 
-private extension Font {
-    static let knowledgeRowWrappedTitle = Font.appSerif(size: 16, relativeTo: .headline, weight: .semibold)
-}
-
 /// Hairline between rows of the same day group, aligned with the text column.
-/// `Divider` renders as a stray vertical tick inside these list rows, so draw
-/// the rule explicitly like `KnowledgeDayDelimiter` does.
 struct KnowledgeTimelineRowDivider: View {
     var body: some View {
-        Rectangle()
-            .fill(Color.outlineVariant)
-            .frame(height: 0.5)
-            .padding(.leading, Spacing.appHorizontalMargin + KnowledgeTimelineArtwork.size + 12)
-            .padding(.trailing, Spacing.appHorizontalMargin)
+        HairlineRule(
+            leadingInset: Spacing.appHorizontalMargin + KnowledgeTimelineArtwork.size + 12,
+            trailingInset: Spacing.appHorizontalMargin
+        )
+        .readingWidth()
     }
 }
 

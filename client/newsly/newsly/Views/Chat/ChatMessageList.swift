@@ -110,6 +110,7 @@ struct ChatMessageList: View {
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.vertical, 10)
+                .readingWidth()
                 .animation(messageAnimation, value: timeline.last?.id)
                 .animation(messageAnimation, value: isShowingThinkingBubble)
             }

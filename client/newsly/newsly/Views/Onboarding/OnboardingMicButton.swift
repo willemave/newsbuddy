@@ -110,9 +110,7 @@ struct OnboardingMicButton: View {
             }
 
             Text(statusText)
-                .font(.appSans(size: 11, weight: .medium))
-                .tracking(2.5)
-                .foregroundColor(.onSurfaceTertiary)
+                .kicker(color: .onSurfaceTertiary)
                 .accessibilityIdentifier(
                     "onboarding.audio.state.\(audioState.accessibilityIdentifier)"
                 )

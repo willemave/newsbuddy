@@ -39,9 +39,7 @@ struct OnboardingLoadingStep: View {
                             )
 
                             if index < viewModel.discoveryLanes.count - 1 || isFinalizingLanes {
-                                Rectangle()
-                                    .fill(Color.onboardingText.opacity(0.06))
-                                    .frame(height: 0.5)
+                                HairlineRule(color: Color.onboardingText.opacity(0.06))
                             }
                         }
 

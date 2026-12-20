@@ -185,9 +185,19 @@ struct BriefingLensPageView: View, Equatable {
     var anchorRequest: BriefingScrollAnchorRequest? = nil
     var contentTransitionNamespace: Namespace.ID? = nil
 
-    private var readingWidth: CGFloat? { columnLayout?.readingWidth }
+    /// Reading column width for News and prose segments. Phone pager pages
+    /// (`columnLayout == nil`) cap at the canonical 640 pt column so landscape
+    /// phones never run full-bleed; open-display sidebars pass `nil` to fill 300 pt.
+    private var readingWidth: CGFloat? {
+        if let columnLayout {
+            return columnLayout.readingWidth
+        }
+        return LayoutMetrics.readingWidth
+    }
     private var presentsCardsAsRows: Bool { columnLayout?.presentsCardsAsRows ?? false }
-    private var isCompactSidebar: Bool { columnLayout?.isCompactSidebar ?? false }
+    private var rowDensity: ListRowDensity {
+        columnLayout?.rowDensity ?? .regular
+    }
     private var selectedSourceKey: String? { columnLayout?.selectedSourceKey }
 
     @Environment(RootTabBarMinimizer.self) private var tabBarMinimizer: RootTabBarMinimizer?
@@ -324,28 +334,25 @@ struct BriefingLensPageView: View, Equatable {
                                            !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
                                            !previousSelected,
                                            !currentSelected {
-                                            Rectangle()
-                                                .fill(Color.outlineVariant)
-                                                .frame(height: 1 / max(displayScale, 1))
+                                            HairlineRule()
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
                                     .padding(.horizontal, Spacing.appHorizontalMargin)
-                                    .frame(maxWidth: readingWidth ?? .infinity, alignment: .leading)
-                                    .frame(maxWidth: .infinity)
+                                    .readingWidth(readingWidth)
                                 }
                             } else {
                                 ForEach(renderModel.segments) { segmentModel in
                                     segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                         .padding(.horizontal, Spacing.appHorizontalMargin)
                                         // Leading within the (centred) reading column.
-                                        .frame(maxWidth: readingWidth ?? .infinity, alignment: .leading)
-                                        .frame(maxWidth: .infinity)
+                                        .readingWidth(readingWidth)
                                 }
                             }
 
                             if let firstRunProgress, firstRunProgress.processing > 0 || firstRunProgress.pendingSources > 0 || firstRunProgress.failed > 0 {
                                 BriefingTierProgressView(progress: firstRunProgress, title: lensTitle)
+                                    .readingWidth(readingWidth)
                             }
 
                             Color.clear
@@ -455,6 +462,7 @@ struct BriefingLensPageView: View, Equatable {
                     }
             }
         }
+        .environment(\.listRowDensity, rowDensity)
         .onChange(of: documentGeneration) { _, _ in
             resetPresentationForDocumentReplacement()
         }
@@ -517,7 +525,6 @@ struct BriefingLensPageView: View, Equatable {
                 model: segmentModel,
                 story: storyRow,
                 isSelected: isSelected(segmentModel),
-                isCompactSidebar: isCompactSidebar,
                 savedSources: savedSources,
                 onOpenSource: onOpenSource,
                 onSourceAction: onSourceAction,
@@ -556,8 +563,7 @@ struct BriefingLensPageView: View, Equatable {
                 }
             }
             // One centered column on wide screens; phones fill the margins.
-            .frame(maxWidth: Self.maximumCardWidth)
-            .frame(maxWidth: .infinity)
+            .readingWidth()
         } else {
             BriefingSegmentView(
                 model: segmentModel,
@@ -568,8 +574,6 @@ struct BriefingLensPageView: View, Equatable {
             )
         }
     }
-
-    private static let maximumCardWidth: CGFloat = 640
 
     private func openDiscussion(forSourceKey sourceKey: String, in segmentModel: BriefingSegmentRenderModel) {
         guard let source = segmentModel.sourcesByKey[sourceKey] else { return }
@@ -725,7 +729,6 @@ enum BriefingTimelineSeparatorPolicy {
 }
 
 private struct BriefingTimelineSeparator: View {
-    @Environment(\.displayScale) private var displayScale
     private let stamp: BriefingTimelineStamp
     private let showsTime: Bool
 
@@ -739,9 +742,7 @@ private struct BriefingTimelineSeparator: View {
             Text(stamp.day)
                 .kicker(color: .sectionDelimiter)
 
-            Rectangle()
-                .fill(Color.outlineVariant)
-                .frame(height: showsTime ? 1 : 1 / max(displayScale, 1))
+            HairlineRule()
 
             if showsTime {
                 Text(stamp.time)
@@ -784,7 +785,7 @@ private struct BriefingSegmentView: View {
         }
         .padding(.vertical, 2)
         // Read segments recede without losing legibility.
-        .opacity(model.allSourcesRead ? 0.72 : 1)
+        .opacity(model.allSourcesRead ? ReadStateStyle.dimOpacity : 1)
         .animation(readAnimation, value: model.allSourcesRead)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
@@ -797,7 +798,7 @@ private struct BriefingSegmentView: View {
 
     private func readOpacity(for sourceKeys: [String]) -> Double {
         guard !model.allSourcesRead, !sourceKeys.isEmpty else { return 1 }
-        return sourceKeys.allSatisfy { model.sourcesByKey[$0]?.read ?? true } ? 0.72 : 1
+        return sourceKeys.allSatisfy { model.sourcesByKey[$0]?.read ?? true } ? ReadStateStyle.dimOpacity : 1
     }
 }
 

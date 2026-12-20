@@ -153,9 +153,7 @@ private struct OnboardingAggregatorSection: View {
         let selectedTopics = selectedAggregatorTopics[option.key] ?? []
         return VStack(alignment: .leading, spacing: 8) {
             Text("TOPICS")
-                .font(.editorialMeta)
-                .tracking(1.4)
-                .foregroundColor(.onSurfaceTertiary)
+                .kicker(color: .onSurfaceTertiary)
 
             FlowLayout(spacing: 6) {
                 ForEach(option.topics) { topic in

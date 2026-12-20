@@ -227,7 +227,6 @@ struct BriefingStoryRowView: View {
     let model: BriefingSegmentRenderModel
     let story: BriefingStoryRowModel
     let isSelected: Bool
-    var isCompactSidebar: Bool = false
     var savedSources: BriefingSavedSources?
     let onOpenSource: (String) -> Void
     var onSourceAction: ((String, BriefingSourceAction) -> Void)?
@@ -236,10 +235,12 @@ struct BriefingStoryRowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.listRowDensity) private var rowDensity
     @State private var swipe = BriefingCardSwipe()
     @State private var swipeAnchorY: CGFloat = 0
     @State private var markReadFeedbackTrigger = 0
 
+    private var metrics: ListRowMetrics { .forDensity(rowDensity) }
     private var isRead: Bool { model.allSourcesRead }
     private var leadKey: String { story.leadSource.sourceKey }
     private var isSaved: Bool { savedSources?.isSaved(leadKey) ?? false }
@@ -270,7 +271,7 @@ struct BriefingStoryRowView: View {
     }
 
     private var rowBody: some View {
-        VStack(alignment: .leading, spacing: isCompactSidebar ? 5 : 7) {
+        VStack(alignment: .leading, spacing: metrics.rowSpacing) {
             eyebrowRow
             leadSection
 
@@ -278,16 +279,16 @@ struct BriefingStoryRowView: View {
                 relatedSection
             }
         }
-        .padding(.vertical, isCompactSidebar ? 10 : 14)
+        .padding(.vertical, metrics.verticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .fill(Color.surfaceContainer)
-                    .padding(.horizontal, isCompactSidebar ? -(Spacing.appHorizontalMargin - 6) : -10)
+                    .padding(.horizontal, -metrics.selectionHorizontalOutset)
             }
         }
-        .opacity(isRead && !isSelected ? 0.58 : 1)
+        .opacity(isRead && !isSelected ? ReadStateStyle.dimOpacity : 1)
         .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.readDim), value: isRead)
     }
 
@@ -316,10 +317,10 @@ struct BriefingStoryRowView: View {
         Button {
             onOpenSource(leadKey)
         } label: {
-            HStack(alignment: .center, spacing: isCompactSidebar ? 5 : 6) {
-                BriefingSourceMark(text: story.leadMark, compact: isCompactSidebar)
-                Text(isCompactSidebar ? story.compactEyebrowText : story.eyebrowText)
-                    .kicker(color: isCompactSidebar ? .onSurfaceTertiary : .onSurfaceSecondary)
+            HStack(alignment: .center, spacing: metrics.eyebrowSpacing) {
+                BriefingSourceMark(text: story.leadMark, compact: metrics.usesCompactSourceMark)
+                Text(metrics.usesCompactEyebrow ? story.compactEyebrowText : story.eyebrowText)
+                    .kicker(color: metrics.eyebrowColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -366,26 +367,20 @@ struct BriefingStoryRowView: View {
         Button {
             onOpenSource(leadKey)
         } label: {
-            VStack(alignment: .leading, spacing: isCompactSidebar ? 3 : 5) {
+            VStack(alignment: .leading, spacing: metrics.leadSpacing) {
                 Text(story.leadSource.title)
-                    .font(
-                        .appSerif(
-                            size: isCompactSidebar ? 16 : 17.5,
-                            relativeTo: .headline,
-                            weight: .semibold
-                        )
-                    )
+                    .font(metrics.titleFont)
                     .foregroundStyle(Color.onSurface)
-                    .lineSpacing(isCompactSidebar ? 1.2 : 1.5)
+                    .lineSpacing(metrics.titleLineSpacing)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let summaryText = story.summaryText {
                     Text(summaryText)
-                        .font(isCompactSidebar ? .terracottaBodySmall : .appSans(size: 14, relativeTo: .subheadline, weight: .regular))
+                        .font(metrics.summaryFont)
                         .foregroundStyle(Color.onSurfaceSecondary)
-                        .lineSpacing(isCompactSidebar ? 1.5 : 2)
+                        .lineSpacing(metrics.summaryLineSpacing)
                         .lineLimit(2)
                         .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
@@ -396,7 +391,7 @@ struct BriefingStoryRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(!isRead && story.leadSource.read ? 0.58 : 1)
+        .opacity(!isRead && story.leadSource.read ? ReadStateStyle.dimOpacity : 1)
         .briefingSourceMenu(
             sourceKey: leadKey,
             onAction: onSourceAction,
@@ -454,20 +449,20 @@ struct BriefingStoryRowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    HStack(alignment: .center, spacing: isCompactSidebar ? 5 : 6) {
+                    HStack(alignment: .center, spacing: metrics.relatedRowSpacing) {
                         BriefingSourceMark(
                             text: BriefingStoryRowModel.sourceMark(for: source),
                             compact: true
                         )
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(source.title)
-                                .font(isCompactSidebar ? .terracottaBodySmall : .appSans(size: 13, relativeTo: .footnote, weight: .regular))
+                                .font(metrics.relatedTitleFont)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             if let publisher {
                                 Text("· \(publisher)")
-                                    .font(.appSans(size: isCompactSidebar ? 11 : 12, relativeTo: .caption, weight: .medium))
+                                    .font(metrics.relatedPublisherFont)
                                     .foregroundStyle(Color.onSurfaceTertiary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -482,7 +477,7 @@ struct BriefingStoryRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(isIndividuallyRead ? 0.52 : 1)
+        .opacity(isIndividuallyRead ? ReadStateStyle.dimOpacity : 1)
         .briefingSourceMenu(sourceKey: source.sourceKey, onAction: onSourceAction)
         .accessibilityLabel(
             publisher.map { "\(source.title), \($0)" } ?? source.title

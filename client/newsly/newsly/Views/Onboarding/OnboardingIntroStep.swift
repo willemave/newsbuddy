@@ -17,9 +17,7 @@ struct OnboardingIntroStep: View {
 
                     VStack(spacing: 12) {
                         Text("HELLO")
-                            .font(.editorialMeta)
-                            .tracking(1.5)
-                            .foregroundColor(.onSurfaceSecondary)
+                            .kicker()
                         Text("I'm your news buddy,")
                             .font(.onboardingDisplay)
                             .foregroundColor(.onSurface)

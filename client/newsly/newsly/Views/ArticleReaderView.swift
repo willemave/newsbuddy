@@ -144,11 +144,10 @@ struct ArticleReaderView: View {
                     }
                 }
             }
-            .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, Spacing.appHorizontalMargin)
             .padding(.top, 30)
             .padding(.bottom, 56)
-            .frame(maxWidth: .infinity)
+            .readingWidth()
         }
     }
 
@@ -206,9 +205,7 @@ struct ArticleReaderView: View {
         .padding(.bottom, 10)
         .background(.ultraThinMaterial)
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.outlineVariant.opacity(0.28))
-                .frame(height: 0.5)
+            HairlineRule(color: Color.outlineVariant.opacity(0.28))
         }
     }
 

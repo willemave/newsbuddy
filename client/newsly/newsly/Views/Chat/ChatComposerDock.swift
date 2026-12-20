@@ -63,6 +63,7 @@ struct ChatComposerDock: View {
         )
         .animation(AppMotion.subtle, value: isRecording)
         .padding(.horizontal, Spacing.appHorizontalMargin)
+        .readingWidth()
     }
 
     private var moreActionsMenu: some View {

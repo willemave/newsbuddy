@@ -232,9 +232,9 @@ struct OpenDisplayShell: View {
         case .newsAlone:
             .column(BriefingColumnLayout(readingWidth: OpenDisplayMetrics.newsReadingWidth))
         case .newsBeside, .chatBesideStory:
-            .column(BriefingColumnLayout(isCompactSidebar: true, selectedSourceKey: selectedBriefingSourceKey))
+            .column(BriefingColumnLayout(rowDensity: .compact, selectedSourceKey: selectedBriefingSourceKey))
         case .listBeside:
-            .column(BriefingColumnLayout(presentsCardsAsRows: true, selectedSourceKey: selectedBriefingSourceKey))
+            .column(BriefingColumnLayout(presentsCardsAsRows: true, rowDensity: .compact, selectedSourceKey: selectedBriefingSourceKey))
         }
     }
 

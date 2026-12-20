@@ -32,7 +32,7 @@ enum OpenDisplayMetrics {
     static let sidebarWidth: CGFloat = 300
     /// News with nothing open reads in one column centred in the full view,
     /// this wide with its margins.
-    static let newsReadingWidth: CGFloat = 640
+    static let newsReadingWidth: CGFloat = LayoutMetrics.readingWidth
 
     /// The hinge line in content coordinates: the centre of a vertical fold.
     /// Nil for a horizontal fold (upright hold) or no fold at all.
@@ -58,9 +58,8 @@ struct BriefingColumnLayout: Equatable {
     /// width. Nil fills the slot.
     var readingWidth: CGFloat?
     var presentsCardsAsRows = false
-    /// True when News renders inside the 300 pt leading sidebar beside or over
-    /// an open story, matching Articles/Podcasts sidebar typography and density.
-    var isCompactSidebar = false
+    /// Row density for this column (`.compact` inside the 300 pt open-display sidebar).
+    var rowDensity: ListRowDensity = .regular
     /// The source open beside the column.
     var selectedSourceKey: String?
 }

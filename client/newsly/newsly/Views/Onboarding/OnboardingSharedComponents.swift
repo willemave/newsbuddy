@@ -15,9 +15,7 @@ struct OnboardingSuggestionSection: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(title)
-                    .font(.editorialMeta)
-                    .foregroundColor(.onSurfaceTertiary)
-                    .tracking(1.5)
+                    .kicker(color: .onSurfaceTertiary)
 
                 Spacer()
 
@@ -32,10 +30,10 @@ struct OnboardingSuggestionSection: View {
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.stableKey) { index, suggestion in
                     if index > 0 {
-                        Rectangle()
-                            .fill(Color.onboardingText.opacity(0.07))
-                            .frame(height: 0.5)
-                            .padding(.leading, 60)
+                        HairlineRule(
+                            color: Color.onboardingText.opacity(0.07),
+                            leadingInset: Spacing.rowDividerInset
+                        )
                     }
 
                     OnboardingSuggestionCard(
@@ -87,9 +85,7 @@ func onboardingHeaderBlock(
     return VStack(alignment: horizontalAlignment, spacing: 8) {
         if let eyebrow, !eyebrow.isEmpty {
             Text(eyebrow)
-                .font(.editorialMeta)
-                .tracking(1.5)
-                .foregroundColor(.onSurfaceSecondary)
+                .kicker()
         }
 
         Text(title)
@@ -121,9 +117,7 @@ func topicPreviewCard(
 ) -> some View {
     VStack(alignment: .leading, spacing: 12) {
         Text(eyebrow)
-            .font(.editorialMeta)
-            .tracking(1.6)
-            .foregroundColor(.onSurfaceTertiary)
+            .kicker(color: .onSurfaceTertiary)
 
         Text(title)
             .font(.appCallout.weight(.semibold))
@@ -168,7 +162,7 @@ var primaryButtonBackground: some View {
 var onboardingFooterBackground: some View {
     ZStack(alignment: .top) {
         Rectangle().fill(Color.surfacePrimary)
-        Rectangle().fill(Color.outlineVariant).frame(height: 0.5)
+        HairlineRule()
     }
     .ignoresSafeArea(edges: .bottom)
 }

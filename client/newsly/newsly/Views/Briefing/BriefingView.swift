@@ -540,6 +540,7 @@ struct BriefingView: View {
             }
             .animation(headerAnimation, value: viewModel.selectedLensKey)
         }
+        .readingWidth()
     }
 
     private var headerAnimation: Animation {
@@ -634,9 +635,7 @@ struct BriefingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("BRIEFING")
-                        .font(.appCaption2)
-                        .tracking(1)
-                        .foregroundStyle(Color.onSurfaceTertiary)
+                        .kicker(color: .onSurfaceTertiary)
                     Text(columnTitle)
                         .font(.appTitle2)
                         .foregroundStyle(Color.onSurface)
@@ -658,7 +657,7 @@ struct BriefingView: View {
             .padding(.top, 8)
             .padding(.bottom, showsColumnCategoryStrip ? 0 : 10)
 
-            Divider()
+            HairlineRule()
 
             columnLensPage(columnLayout)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

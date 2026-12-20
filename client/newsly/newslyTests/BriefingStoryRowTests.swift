@@ -263,6 +263,23 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertEqual(updated.segments.first?.storyRow?.relatedSources.first?.read, true)
     }
 
+    func testLayoutTokensUnifyReadingWidthRowDensityAndReadState() {
+        XCTAssertEqual(LayoutMetrics.readingWidth, 640)
+        XCTAssertEqual(OpenDisplayMetrics.newsReadingWidth, LayoutMetrics.readingWidth)
+
+        let regular = ListRowMetrics.forDensity(.regular)
+        let compact = ListRowMetrics.forDensity(.compact)
+        XCTAssertEqual(regular.titleFontSize, 18)
+        XCTAssertEqual(compact.titleFontSize, 16)
+        XCTAssertGreaterThan(regular.verticalPadding, compact.verticalPadding)
+        XCTAssertFalse(regular.usesCompactEyebrow)
+        XCTAssertTrue(compact.usesCompactEyebrow)
+
+        XCTAssertEqual(ReadStateStyle.dimOpacity, 0.58, accuracy: 0.001)
+        XCTAssertEqual(ReadStateStyle.thumbnailSaturation, 0.2, accuracy: 0.001)
+        XCTAssertNotEqual(ReadStateStyle.dimOpacity, ReadStateStyle.thumbnailSaturation)
+    }
+
     private func makeNewsSource(
         id: Int,
         title: String,

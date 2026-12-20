@@ -86,8 +86,8 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
                         .padding(.top, 2)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+            .readingWidth()
             .padding(.trailing, trailingInset)
             .padding(.bottom, 10)
         }
@@ -119,30 +119,33 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
             Spacer()
                 .frame(height: textOnlyHeaderTopSpacer)
 
-            VStack(alignment: .leading, spacing: 8) {
-                titleText(color: Color.onSurface)
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    titleText(color: Color.onSurface)
 
-                metadataRow(
-                    primaryColor: .onSurfaceSecondary,
-                    secondaryColor: .onSurfaceSecondary,
-                    separatorColor: Color.onSurfaceSecondary.opacity(0.4)
-                )
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
-            .padding(.trailing, trailingInset)
-            .padding(.top, DetailHeroHeaderDesign.textOnlyTitleTopPadding)
-            .padding(.bottom, 6)
+                    metadataRow(
+                        primaryColor: .onSurfaceSecondary,
+                        secondaryColor: .onSurfaceSecondary,
+                        separatorColor: Color.onSurfaceSecondary.opacity(0.4)
+                    )
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+                .padding(.top, DetailHeroHeaderDesign.textOnlyTitleTopPadding)
+                .padding(.bottom, 6)
 
-            actionBar(false)
-                .padding(.leading, DetailHeroHeaderDesign.headerHorizontalPadding)
-                .padding(.top, 4)
-
-            if showsPodcastPlaybackControls {
-                podcastPlaybackControls()
-                    .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+                actionBar(false)
+                    .padding(.leading, DetailHeroHeaderDesign.headerHorizontalPadding)
                     .padding(.top, 4)
+
+                if showsPodcastPlaybackControls {
+                    podcastPlaybackControls()
+                        .padding(.horizontal, DetailHeroHeaderDesign.headerHorizontalPadding)
+                        .padding(.top, 4)
+                }
             }
+            .readingWidth()
+            .padding(.trailing, trailingInset)
         }
         // The glass circles fill their frames, so they need clearance from
         // the divider that bare glyphs had built in.

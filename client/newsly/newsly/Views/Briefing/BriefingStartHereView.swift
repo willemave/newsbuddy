@@ -20,9 +20,7 @@ struct BriefingStartHereView: View {
                         .lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Rectangle()
-                        .fill(Color.outlineVariant.opacity(0.7))
-                        .frame(height: 0.5)
+                    HairlineRule(color: Color.outlineVariant.opacity(0.7))
                         .padding(.vertical, 28)
 
                 VStack(alignment: .leading, spacing: 16) {
@@ -80,8 +78,7 @@ struct BriefingStartHereView: View {
                 .id(Self.topAnchor)
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.top, 30)
-                .frame(maxWidth: 680, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .readingWidth()
                 .opacity(appeared || reduceMotion ? 1 : 0)
                 .offset(y: appeared || reduceMotion ? 0 : 12)
             }

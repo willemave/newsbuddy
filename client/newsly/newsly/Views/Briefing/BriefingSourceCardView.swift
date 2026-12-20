@@ -75,7 +75,7 @@ struct BriefingSourceCardView: View {
                 summary
                 footer
             }
-            .opacity(isRead ? 0.72 : 1)
+            .opacity(isRead ? ReadStateStyle.dimOpacity : 1)
         }
         .clipShape(cardShape)
         .background {
@@ -203,7 +203,7 @@ struct BriefingSourceCardView: View {
                     Color.surfaceContainer
                 }
             }
-            .saturation(isRead ? 0.2 : 1)
+            .saturation(isRead ? ReadStateStyle.thumbnailSaturation : 1)
             .clipped()
             // The filled image overflows the frame; keep taps inside the card.
             .contentShape(Rectangle())
@@ -228,9 +228,7 @@ struct BriefingSourceCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let publisher = card.publisher {
                 Text(publisher.uppercased())
-                    .font(.editorialMeta)
-                    .tracking(1.6)
-                    .foregroundStyle(onImage ? Self.overlayInk.opacity(0.86) : Color.onSurfaceSecondary)
+                    .kicker(color: onImage ? Self.overlayInk.opacity(0.86) : .onSurfaceSecondary)
                     .lineLimit(1)
             }
             Text(card.title)
@@ -287,9 +285,7 @@ struct BriefingSourceCardView: View {
 
     private var footer: some View {
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(Color.outlineVariant)
-                .frame(height: 1)
+            HairlineRule()
                 .padding(.top, 14)
 
             HStack(spacing: 0) {

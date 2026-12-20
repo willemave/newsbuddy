@@ -246,6 +246,7 @@ struct KnowledgeView: View {
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.vertical, 20)
+                .readingWidth()
                 .appListRow()
             }
         } else if items.isEmpty {
@@ -256,6 +257,7 @@ struct KnowledgeView: View {
             )
             .padding(.horizontal, Spacing.appHorizontalMargin)
             .padding(.vertical, 28)
+            .readingWidth()
             .appListRow()
         } else {
             let swipeHintContentID = sourceSwipeHintContentID
@@ -668,6 +670,7 @@ private struct KnowledgeComposerBar: View {
             in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
         )
         .padding(.horizontal, Spacing.appHorizontalMargin)
+        .readingWidth()
         .onChange(of: isVisible) { _, isVisible in
             if !isVisible {
                 // The open display keeps this list mounted while hidden; the
