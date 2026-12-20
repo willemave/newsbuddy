@@ -10,7 +10,7 @@ struct SettingsSourcesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Sources", font: .modalSupporting.weight(.semibold))
+            SectionHeader(title: "Sources", font: .appSubheadline.weight(.semibold))
 
             VStack(spacing: 0) {
                 NavigationLink {

@@ -154,7 +154,7 @@ struct StructuredSummaryView: View {
     private func modernQuoteCard(quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appSansItalic(size: 16, relativeTo: .callout))
+                .font(.appBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -196,7 +196,7 @@ struct StructuredSummaryView: View {
                 )
 
             Text(question)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -213,7 +213,7 @@ struct StructuredSummaryView: View {
                 .padding(.top, 2)
 
             Text(argument)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -311,7 +311,7 @@ struct ModernKeyPointRow: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(point.text)
-                    .font(.appCallout)
+                    .font(.appBody)
                     .foregroundColor(Color.readerBodyText)
                     .fixedSize(horizontal: false, vertical: true)
 

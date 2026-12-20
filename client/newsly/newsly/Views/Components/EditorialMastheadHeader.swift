@@ -29,7 +29,7 @@ struct EditorialMastheadHeader: View {
     private var titleText: some View {
         Text(title)
             .accessibilityIdentifier(ifPresent: titleAccessibilityIdentifier)
-            .font(.terracottaDisplayLarge)
+            .font(.appMasthead)
             .foregroundStyle(Color.onSurface)
             .lineLimit(1)
     }
@@ -59,7 +59,7 @@ struct EditorialMastheadHeader: View {
 
             if let subtitle {
                 Text(subtitle)
-                    .font(.terracottaHeadlineSmall)
+                    .font(.appHeadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)

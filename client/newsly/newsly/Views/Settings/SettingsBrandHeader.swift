@@ -6,27 +6,30 @@
 import SwiftUI
 
 struct SettingsBrandHeader: View {
+    /// Matches the iOS home-screen icon mask ratio on the 96 pt app icon.
+    private static let appIconCornerRadius: CGFloat = 21.5
+
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Spacing.md) {
             // The app icon itself, in the rounded-rect mask iOS gives it on the home screen.
             Image("AppMark")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 21.5, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Self.appIconCornerRadius, style: .continuous))
                 // The dark icon tile nearly matches the sheet surface; a hairline keeps its edge legible.
                 .overlay {
-                    RoundedRectangle(cornerRadius: 21.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: Self.appIconCornerRadius, style: .continuous)
                         .strokeBorder(Color.borderSubtle, lineWidth: 1)
                 }
                 .accessibilityLabel("Newsbuddy app icon")
 
             VStack(spacing: 2) {
                 Text("Newsbuddy")
-                    .font(.modalTitle.weight(.semibold))
+                    .font(.appTitle2.weight(.semibold))
                     .foregroundStyle(Color.onSurface)
                 Text(appVersionLabel)
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
         }

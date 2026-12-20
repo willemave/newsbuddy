@@ -54,7 +54,7 @@ struct OnboardingAggregatorsStep: View {
             Button("Back") {
                 viewModel.returnToSuggestions()
             }
-            .font(.appCallout.weight(.medium))
+            .font(.appBody.weight(.medium))
             .foregroundColor(.onSurfaceSecondary)
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.aggregators.back")
@@ -105,7 +105,7 @@ private struct OnboardingAggregatorSection: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(option.title)
-                            .font(.appCallout.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundColor(.onboardingText)
                         Text(option.subtitle)
                             .font(.appCaption)
@@ -119,10 +119,10 @@ private struct OnboardingAggregatorSection: View {
                 }
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: 18)
+                    RoundedRectangle(cornerRadius: CornerRadius.card)
                         .fill(Color.onboardingSurface.opacity(isSelected ? 0.92 : 0.7))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18)
+                            RoundedRectangle(cornerRadius: CornerRadius.card)
                                 .stroke(
                                     isSelected
                                         ? Color.onboardingSelectionAccent.opacity(0.4)

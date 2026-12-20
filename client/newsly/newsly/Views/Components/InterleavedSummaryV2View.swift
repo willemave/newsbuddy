@@ -19,7 +19,7 @@ struct InterleavedSummaryV2View: View {
     var body: some View {
         VStack(alignment: .leading, spacing: InterleavedV2Design.sectionSpacing) {
             Text(summary.hook)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -64,7 +64,7 @@ struct InterleavedSummaryV2View: View {
             VStack(alignment: .leading, spacing: 8) {
                 ReaderSectionHeader("Takeaway")
                 Text(summary.takeaway)
-                    .font(.appCallout)
+                    .font(.appBody)
                     .foregroundColor(Color.readerBodyText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -80,7 +80,7 @@ struct InterleavedSummaryV2View: View {
                 .padding(.top, 7)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -90,7 +90,7 @@ struct InterleavedSummaryV2View: View {
     private func quoteCard(_ quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appSansItalic(size: 16, relativeTo: .callout))
+                .font(.appBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 

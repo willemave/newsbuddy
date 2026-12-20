@@ -151,9 +151,9 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 100, height: 100)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl))
         } placeholder: {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: CornerRadius.nestedControl)
                 .fill(Color.gray.opacity(0.3))
                 .frame(width: 100, height: 100)
                 .overlay(ProgressView())

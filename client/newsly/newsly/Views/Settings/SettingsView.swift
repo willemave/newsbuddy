@@ -69,7 +69,7 @@ struct SettingsView: View {
         }
         // E2E visual checks on devices UI automation cannot scroll.
         .defaultScrollAnchor(E2ETestLaunch.openScreen == .settingsDisplay ? .center : nil)
-        .font(.modalBody)
+        .font(.appControl)
         .background(Color.surfacePrimary.ignoresSafeArea())
         .appNavigationTitle(
             "Settings",

@@ -26,7 +26,7 @@ struct OnboardingRedditStep: View {
 
                     if viewModel.subredditSuggestions.isEmpty {
                         Text("No subreddits matched your interests. You can add them later.")
-                            .font(.appCallout)
+                            .font(.appBody)
                             .foregroundColor(.onSurfaceSecondary)
                             .padding(.vertical, 20)
                     } else {
@@ -63,7 +63,7 @@ struct OnboardingRedditStep: View {
             Button("Back") {
                 viewModel.returnToAggregators()
             }
-            .font(.appCallout.weight(.medium))
+            .font(.appBody.weight(.medium))
             .foregroundColor(.onSurfaceSecondary)
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.reddit.back")

@@ -35,7 +35,7 @@ struct BriefingDigSheet: View {
 
     private var fragmentHeader: some View {
         Label(viewModel.fragment ?? "Dig Deeper", systemImage: "magnifyingglass")
-            .font(.modalBody.weight(.semibold))
+            .font(.appControl.weight(.semibold))
             .foregroundStyle(Color.onSurfaceSecondary)
             .lineLimit(2)
     }
@@ -68,7 +68,7 @@ struct BriefingDigSheet: View {
         case .error(let message):
             VStack(alignment: .leading, spacing: 12) {
                 Text(message)
-                    .font(.modalBody)
+                    .font(.appControl)
                     .foregroundStyle(Color.statusDestructive)
                 Button("Try Again") {
                     viewModel.retry()
@@ -84,7 +84,7 @@ struct BriefingDigSheet: View {
         HStack(spacing: 10) {
             ProgressView()
             Text(label)
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
     }
@@ -116,7 +116,7 @@ struct BriefingDigSheet: View {
                             safariItem = BriefingSafariItem(url: url)
                         } label: {
                             Text(result.title)
-                                .font(.modalBody.weight(.semibold))
+                                .font(.appControl.weight(.semibold))
                                 .foregroundStyle(Color.brandPrimary)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -170,8 +170,7 @@ struct BriefingNarrationChapterSheet: View {
                         .accessibilityIdentifier("briefing.narration.chapter.\(index + 1)")
 
                         if index < narration.chapters.count - 1 {
-                            Divider()
-                                .padding(.leading, 52)
+                            RowDivider()
                         }
                     }
                 }
@@ -205,14 +204,14 @@ struct BriefingNarrationChapterSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(chapter.title)
                     .font(
-                        .modalBody.weight(index == selectedIndex ? .semibold : .regular)
+                        .appControl.weight(index == selectedIndex ? .semibold : .regular)
                     )
                     .foregroundStyle(Color.onSurface)
 
                 let detail = chapterDetail(chapter)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
             }

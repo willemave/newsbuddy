@@ -167,11 +167,11 @@ struct ChatSessionHistoryView: View {
 
             VStack(spacing: 6) {
                 Text("No chats yet")
-                    .font(.terracottaHeadlineMedium)
+                    .font(.appTitle2)
                     .foregroundStyle(Color.onSurface)
 
                 Text("Start a new chat from the Knowledge hub.")
-                    .font(.terracottaBodyMedium)
+                    .font(.appBodyCompact)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
             .multilineTextAlignment(.center)
@@ -187,10 +187,10 @@ struct ChatSessionHistoryView: View {
                 .font(.appSymbol(size: Spacing.iconSize))
                 .foregroundStyle(Color.onSurfaceSecondary)
             Text("No matching chats")
-                .font(.terracottaHeadlineSmall)
+                .font(.appHeadline)
                 .fontWeight(.semibold)
             Text("Try a different keyword.")
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
         .frame(maxWidth: .infinity)

@@ -50,7 +50,7 @@ struct ArticlePreviewCard: View {
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
 
             VStack(spacing: 6) {
                 Text("Ask me anything about this article")

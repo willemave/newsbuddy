@@ -19,12 +19,12 @@ struct OnboardingChoiceStep: View {
                     Text("GETTING STARTED")
                         .kicker()
                     Text("How should we begin?")
-                        .font(.onboardingDisplay)
+                        .font(.appDisplay)
                         .foregroundColor(.onSurface)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("onboarding.choice.screen")
                     Text("Tell me what you like to read and I'll find newsletters, podcasts and communities to match. It takes about a minute.")
-                        .font(.onboardingSubtitle)
+                        .font(.appBody)
                         .foregroundColor(.onSurfaceSecondary)
                         .multilineTextAlignment(.center)
                         .lineSpacing(3)
@@ -49,7 +49,7 @@ struct OnboardingChoiceStep: View {
                 Button("Skip for now") {
                     viewModel.chooseDefaults()
                 }
-                .font(.appCallout.weight(.medium))
+                .font(.appBody.weight(.medium))
                 .foregroundColor(.onSurfaceSecondary)
                 .buttonStyle(OnboardingTextButtonStyle())
                 .accessibilityIdentifier("onboarding.choice.skip")

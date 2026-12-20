@@ -58,7 +58,7 @@ struct OnboardingSuggestionCard: View {
     }
 
     private var monogramTile: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
             .fill(tileColor)
             .frame(width: 34, height: 34)
             .overlay(

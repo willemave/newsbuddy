@@ -43,7 +43,7 @@ struct BriefingStartHereView: View {
 
                     if let narration = narrationText {
                         Text(narration)
-                            .font(.appCallout)
+                            .font(.appBody)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
@@ -61,7 +61,7 @@ struct BriefingStartHereView: View {
 
                 if !progress.readyCategoryKeys.isEmpty {
                     Text(readyText)
-                        .font(.appCallout)
+                        .font(.appBody)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineSpacing(4)
                         .padding(.top, 24)
@@ -344,18 +344,18 @@ private struct BriefingStartHereFeatureGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             Text(heading)
-                .font(.appCallout)
+                .font(.appBody)
                 .fontWeight(.semibold)
                 .foregroundStyle(Color.onSurface)
 
             ForEach(features) { feature in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("•")
-                        .font(.appCallout)
+                        .font(.appBody)
                         .foregroundStyle(Color.onSurfaceSecondary)
 
                     Text("\(Text(feature.title).fontWeight(.semibold)) \(feature.detail)")
-                        .font(.appCallout)
+                        .font(.appBody)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)

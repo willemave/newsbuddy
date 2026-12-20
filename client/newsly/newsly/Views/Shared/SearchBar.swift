@@ -16,12 +16,12 @@ struct SearchBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.listTitle)
+                .font(.appControl)
                 .foregroundColor(.onSurfaceSecondary)
                 .accessibilityHidden(true)
 
             TextField(placeholder, text: $text)
-                .font(.listTitle)
+                .font(.appControl)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -42,7 +42,7 @@ struct SearchBar: View {
                     onClear?()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.listTitle)
+                        .font(.appControl)
                         .foregroundColor(.onSurfaceSecondary)
                         .frame(width: 44, height: 44)
                 }
@@ -54,7 +54,7 @@ struct SearchBar: View {
         .padding(.vertical, 6)
         .padding(.horizontal, 14)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: CornerRadius.control)
                 .stroke(Color.outlineVariant, lineWidth: 1)
         )
     }

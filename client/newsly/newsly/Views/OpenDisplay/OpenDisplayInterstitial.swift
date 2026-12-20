@@ -54,12 +54,12 @@ struct OpenDisplayInterstitial: View {
                 .padding(.bottom, 16)
 
             Text(kind.title)
-                .font(.terracottaDisplayLarge)
+                .font(.appMasthead)
                 .foregroundStyle(Color.onSurface)
                 .multilineTextAlignment(.center)
 
             Text(kind.message)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
@@ -70,8 +70,8 @@ struct OpenDisplayInterstitial: View {
                     Label(action.title, systemImage: action.systemImage)
                         .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Color.surfacePrimary)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 11)
+                        .padding(.horizontal, Spacing.appHorizontalMargin)
+                        .padding(.vertical, Spacing.md)
                         .background(Capsule().fill(Color.appChromeAccent))
                 }
                 .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct OpenDisplayInterstitial: View {
                     .padding(.top, 12)
             }
         }
-        .padding(32)
+        .padding(Spacing.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.surfacePrimary.ignoresSafeArea())
         .accessibilityElement(children: .contain)

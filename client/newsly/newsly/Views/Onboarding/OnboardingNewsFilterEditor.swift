@@ -16,17 +16,17 @@ struct OnboardingNewsFilterEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your News filter").font(.modalTitle)
+            Text("Your News filter").font(.appTitle2)
             Text(viewModel.newsFilterText == nil
                  ? "Describe which News you want in upcoming Briefings. Articles and Podcasts are unaffected."
                  : "We kept your interests below. Edit them to choose which News enters upcoming Briefings. Articles and Podcasts are unaffected.")
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
             Toggle("Filter News in Briefing", isOn: enabled)
-                .font(.modalBody)
+                .font(.appControl)
                 .accessibilityIdentifier("onboarding.news_filter.enabled")
             TextEditor(text: text)
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundStyle(Color.onSurface)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 160)
@@ -36,17 +36,17 @@ struct OnboardingNewsFilterEditor: View {
                 .accessibilityLabel("News filter instructions")
                 .accessibilityIdentifier("onboarding.news_filter.text")
             Text("\((viewModel.newsFilterText ?? "").unicodeScalars.count) / 8,000 characters")
-                .font(.modalCaption)
+                .font(.appFootnote)
                 .foregroundStyle(Color.onSurfaceSecondary)
             if let message = NewsFilterValidation.message(
                 text: viewModel.newsFilterText ?? "", enabled: viewModel.newsFilterEnabled
             ) {
                 Text(message)
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.statusDestructive)
             }
             Text("You can change this in Settings and read all stories in All News.")
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
         .tint(Color.brandPrimary)

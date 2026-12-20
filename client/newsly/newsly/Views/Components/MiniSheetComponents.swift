@@ -22,14 +22,14 @@ struct MiniSheetHeader: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 2.5)
+            Capsule()
                 .fill(Color.outlineVariant.opacity(0.3))
                 .frame(width: 36, height: 5)
-                .padding(.top, 8)
+                .padding(.top, Spacing.sm)
 
             HStack {
                 Text(title)
-                    .font(.modalTitle)
+                    .font(.appTitle2)
                     .accessibilityIdentifier(titleAccessibilityIdentifier)
                 Spacer()
                 Button(action: dismiss) {
@@ -89,11 +89,11 @@ struct MiniSheetOptionRow: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.modalBody)
+                        .font(.appControl)
                         .fontWeight(.semibold)
                         .foregroundColor(Color.onSurface)
                     Text(subtitle)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundColor(Color.onSurfaceSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -102,7 +102,7 @@ struct MiniSheetOptionRow: View {
 
                 if let badge {
                     Text(badge)
-                        .font(.modalCaption)
+                        .font(.appFootnote)
                         .fontWeight(.semibold)
                         .foregroundColor(Color.onSurfaceSecondary)
                         .padding(.horizontal, 7)
@@ -125,7 +125,7 @@ struct MiniSheetOptionRow: View {
             .foregroundColor(iconColor)
             .frame(width: 34, height: 34)
             .background(iconColor.opacity(0.13))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
     }
 }
 
@@ -145,9 +145,9 @@ private extension View {
             .padding(.horizontal, 12)
             .frame(minHeight: 56)
             .background(Color.surfaceSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .stroke(Color.outlineVariant.opacity(0.28), lineWidth: 0.5)
             )
     }

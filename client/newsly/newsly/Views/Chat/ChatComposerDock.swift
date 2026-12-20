@@ -43,7 +43,7 @@ struct ChatComposerDock: View {
         VStack(alignment: .leading, spacing: 6) {
             if session?.isRetiredDeepResearch == true {
                 Text("Deep Research has been retired. Start a regular chat to research a topic.")
-                    .font(.terracottaBodySmall)
+                    .font(.appCaption)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .padding(8)
             } else {
@@ -59,7 +59,7 @@ struct ChatComposerDock: View {
         // destructive tint while recording instead of outlining the field.
         .glassEffect(
             isRecording ? .regular.tint(Color.statusDestructive.opacity(0.18)) : .floatingChrome,
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+            in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
         )
         .animation(AppMotion.subtle, value: isRecording)
         .padding(.horizontal, Spacing.appHorizontalMargin)
@@ -117,7 +117,7 @@ struct ChatComposerDock: View {
 
             TextField("Message", text: $inputText, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.terracottaBodyMedium)
+                .font(.appBodyCompact)
                 .lineLimit(1...5)
                 .focused(isInputFocused)
                 .padding(.horizontal, 14)
@@ -185,7 +185,7 @@ struct ChatComposerDock: View {
                     ProgressView()
                         .scaleEffect(0.7)
                     Text("Transcribing...")
-                        .font(.terracottaBodySmall)
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -234,7 +234,7 @@ private struct RecordingIndicator: View {
             }
 
             Text("Recording. Tap the mic to send.")
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
     }

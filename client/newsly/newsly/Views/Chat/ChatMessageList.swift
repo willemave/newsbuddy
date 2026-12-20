@@ -229,7 +229,7 @@ struct ChatMessageList: View {
                 scrollToLatest(proxy: proxy)
             } label: {
                 Label("Jump to latest", systemImage: "arrow.down")
-                    .font(.terracottaBodySmall.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Color.chatAccent)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -265,7 +265,7 @@ private struct ChatLoadErrorState: View {
 
             Button(action: onRetry) {
                 Label("Retry", systemImage: "arrow.clockwise")
-                    .font(.terracottaBodySmall.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Color.chatAccent)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)

@@ -13,7 +13,7 @@ struct SettingsDisplaySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Display", font: .modalSupporting.weight(.semibold))
+            SectionHeader(title: "Display", font: .appSubheadline.weight(.semibold))
 
             VStack(spacing: 0) {
                 if let readingExperience, let onSelectReadingExperience {
@@ -38,7 +38,7 @@ struct SettingsDisplaySection: View {
                 SettingsIcon(systemName: "newspaper")
 
                 Text("News Layout")
-                    .font(.modalBody)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
 
                 Spacer(minLength: 8)
@@ -113,20 +113,20 @@ struct SettingsDisplaySection: View {
                 SettingsIcon(systemName: icon)
 
                 Text(title)
-                    .font(.modalBody)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
 
                 Spacer(minLength: 8)
 
                 Text(valueLabel)
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .accessibilityHidden(true)
             }
 
             HStack(spacing: 10) {
                 Text("A")
-                    .font(.appSans(size: 13, weight: .medium))
+                    .font(.appSymbol(size: 13, weight: .medium))
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .accessibilityHidden(true)
 
@@ -136,7 +136,7 @@ struct SettingsDisplaySection: View {
                     .accessibilityValue(textSizeAccessibilityValue(value.wrappedValue, range: range))
 
                 Text("A")
-                    .font(.appSans(size: 20, weight: .medium))
+                    .font(.appSymbol(size: 20, weight: .medium))
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .accessibilityHidden(true)
             }

@@ -23,13 +23,13 @@ struct SourceRow: View {
             // Content
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
-                    .font(.listTitle)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
                     .lineLimit(1)
 
                 if let url {
                     Text(formattedURL(url))
-                        .font(.listValue)
+                        .font(.appCaption.monospacedDigit())
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineLimit(1)
                 }
@@ -124,7 +124,7 @@ struct SourceTypeIcon: View {
                 .frame(width: Spacing.iconSize, height: Spacing.iconSize)
         case .text(let value):
             Text(value)
-                .font(.appSans(size: 13, weight: .bold))
+                .font(.appFootnote.weight(.bold))
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .frame(width: Spacing.iconSize, height: Spacing.iconSize)
         }
@@ -141,7 +141,7 @@ struct SourceTypeIcon: View {
             stats: nil
         )
 
-        Divider().padding(.leading, 56)
+        RowDivider()
 
         SourceRow(
             name: "The Vergecast",
@@ -151,7 +151,7 @@ struct SourceTypeIcon: View {
             stats: nil
         )
 
-        Divider().padding(.leading, 56)
+        RowDivider()
 
         SourceRow(
             name: "MKBHD",

@@ -53,7 +53,7 @@ struct TweetSuggestionsSheet: View {
                     Menu {
                         Section {
                             Text("Current: \(viewModel.selectedProvider.displayName)")
-                                .font(.modalCaption)
+                                .font(.appFootnote)
                         }
                         Section("Switch Model") {
                             ForEach(ChatModelProvider.tweetProviders, id: \.self) { provider in
@@ -71,9 +71,9 @@ struct TweetSuggestionsSheet: View {
                         HStack(spacing: 4) {
                             Text(viewModel.selectedProvider.displayName)
                             Image(systemName: "chevron.down")
-                                .font(.modalCaption)
+                                .font(.appFootnote)
                         }
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundColor(Color.onSurface)
                     }
                     .disabled(viewModel.isLoading || viewModel.isRegenerating)
@@ -82,7 +82,7 @@ struct TweetSuggestionsSheet: View {
             .task {
                 await viewModel.initialize(contentId: contentId)
             }
-            .font(.modalBody)
+            .font(.appControl)
         }
         .accessibilityIdentifier("content.tweet.sheet")
         .onDisappear {
@@ -97,12 +97,12 @@ struct TweetSuggestionsSheet: View {
             // Header row: Creativity label + badge
             HStack {
                 Text("Creativity")
-                    .font(.modalBody.weight(.semibold))
+                    .font(.appControl.weight(.semibold))
 
                 Spacer()
 
                 Text(viewModel.creativityLabel)
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundColor(Color.onSurfaceSecondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -113,7 +113,7 @@ struct TweetSuggestionsSheet: View {
             // Slider row with voice button
             HStack(spacing: 16) {
                 Text("1")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundColor(Color.onSurfaceSecondary)
                 Slider(
                     value: Binding(
@@ -130,7 +130,7 @@ struct TweetSuggestionsSheet: View {
                 .tint(creativityColor)
                 .disabled(viewModel.isLoading || viewModel.isRegenerating)
                 Text("10")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundColor(Color.onSurfaceSecondary)
 
                 if viewModel.voiceDictationAvailable {
@@ -144,7 +144,7 @@ struct TweetSuggestionsSheet: View {
                     ProgressView()
                         .scaleEffect(0.7)
                     Text("Transcribing...")
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundColor(Color.onSurfaceSecondary)
                 }
             }
@@ -213,7 +213,7 @@ struct TweetSuggestionsSheet: View {
             ProgressView()
                 .scaleEffect(1.5)
             Text("Generating tweet suggestions...")
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundColor(Color.onSurfaceSecondary)
         }
         .frame(minHeight: 200)
@@ -227,7 +227,7 @@ struct TweetSuggestionsSheet: View {
                 .font(.appLargeTitle)
                 .foregroundColor(.brandPrimary)
             Text(message)
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundColor(Color.onSurfaceSecondary)
                 .multilineTextAlignment(.center)
             Button(viewModel.hasVoiceError ? "Try Voice Again" : "Try Again") {
@@ -290,7 +290,7 @@ struct TweetSuggestionCard: View {
             // Style Label Badge
             if let styleLabel = suggestion.styleLabel, !styleLabel.isEmpty {
                 Text(styleLabel.capitalized)
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .fontWeight(.medium)
                     .foregroundColor(.white)
                     .padding(.horizontal, 10)
@@ -301,14 +301,14 @@ struct TweetSuggestionCard: View {
 
             // Tweet Text
             Text(suggestion.text)
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundColor(Color.onSurface)
                 .fixedSize(horizontal: false, vertical: true)
 
             // Character Count
             HStack {
                 Text("\(suggestion.text.count)/280")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundColor(suggestion.text.count > 280 ? .statusDestructive : Color.onSurfaceSecondary)
 
                 Spacer()
@@ -330,7 +330,7 @@ struct TweetSuggestionCard: View {
                             Image(systemName: "paperplane.fill")
                             Text("Tweet")
                         }
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .fontWeight(.medium)
                     }
                     .buttonStyle(.borderedProminent)
@@ -340,12 +340,12 @@ struct TweetSuggestionCard: View {
         }
         .padding()
         .background(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: CornerRadius.control)
                 .fill(Color.surfaceSecondary)
                 .appShadow(.subtle)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: CornerRadius.control)
                 .stroke(isSelected ? Color.brandPrimary : Color.clear, lineWidth: 2)
         )
         .onTapGesture {

@@ -27,6 +27,19 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-19 — `art/ios-design-system` — iOS layout & design-token system unification
+
+- **Status:** Complete on branch; ready for review/merge.
+- **Scope:** `client/newsly/newsly`, `client/newsly/ShareExtension`, `client/newsly/newslyTests`, `scripts/check_ios_design_tokens.sh`, `scripts/architecture_guard.sh`, `docs/coding-guidelines-ios.md`.
+- **Decisions:**
+  - Unified all wide reading/list/chat/settings surfaces onto `LayoutMetrics.readingWidth` (`640 pt`) via `.readingWidth()`, including landscape phone pager News, Content Detail body & hero text, Knowledge timeline rows/composer/delimiters, Chat timeline/composer, Settings, Start Here, Empty States, and Article Reader.
+  - Replaced `BriefingStoryRowView.isCompactSidebar` (11 inline ternaries) and `KnowledgeTimelineRow`'s private `knowledgeRowWrappedTitle` with `@Environment(\.listRowDensity)` and `ListRowMetrics`.
+  - Standardized horizontal rules on 1-device-pixel `HairlineRule`, read-state styling on `ReadStateStyle` (`dimOpacity = 0.58`, `thumbnailSaturation = 0.2`), and tracked uppercase labels on `.kicker(color:)`.
+  - Collapsed 37 font tokens across 4 prefixes (`app`, `modal`, `list`, `terracotta`) and inline SwiftUI `.appSans`/`.appSerif(size:)` calls into one unified role-based scale in `DesignTokens.swift`, retiring `terracotta*`/`modal*`/`list*` duplicates and off-scale sizes (`17.5`, `23`, `8`).
+  - Formalized the 4 pt `Spacing` scale (`xs`/`sm`/`md`/`lg`/`xl`/`xxl`, `cardInset`, `rowDividerInset`) and 4-token `CornerRadius` scale (`badge`, `nestedControl`, `control`, `card`), and enforced them with `scripts/check_ios_design_tokens.sh` inside `scripts/architecture_guard.sh`.
+- **Validation:** Full `newslyTests` unit suite passed on iPhone 17 Simulator; `scripts/architecture_guard.sh` (including negative probe on all 4 rules of `check_ios_design_tokens.sh`) passed; visually verified landscape iPhone Pro Max (`956×440` light/dark), closed Duo (`466×678`), and open Duo wide (`898×669`) and upright (`617×899`) renders on Simulator.
+- **Remaining:** Awaiting owner confirmation to merge/push to `origin/main`.
+
 ### 2026-12-17 — `art/news-story-list` — News lens Story List default and Briefing prose feature flag
 
 - **Status:** Complete; ready for release.

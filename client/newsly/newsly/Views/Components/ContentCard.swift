@@ -95,7 +95,7 @@ struct ContentCard: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: thumbnailSize, height: thumbnailSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl))
             } placeholder: {
                 ProgressView()
                     .frame(width: thumbnailSize, height: thumbnailSize)
@@ -106,7 +106,7 @@ struct ContentCard: View {
     }
 
     private var thumbnailPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 8)
+        RoundedRectangle(cornerRadius: CornerRadius.nestedControl)
             .fill(Color.outlineVariant.opacity(0.15))
             .frame(width: thumbnailSize, height: thumbnailSize)
             .overlay(

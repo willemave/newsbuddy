@@ -19,17 +19,17 @@ struct OnboardingIntroStep: View {
                         Text("HELLO")
                             .kicker()
                         Text("I'm your news buddy,")
-                            .font(.onboardingDisplay)
+                            .font(.appDisplay)
                             .foregroundColor(.onSurface)
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("onboarding.intro.screen")
                         Text("giving you calm news in a hectic world.")
-                            .font(.onboardingSubtitle)
+                            .font(.appBody)
                             .foregroundColor(.onSurfaceSecondary)
                             .multilineTextAlignment(.center)
                             .lineSpacing(3)
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Spacing.appHorizontalMargin)
 
                     if !reduceMotion {
                         Text("Give me a spin")

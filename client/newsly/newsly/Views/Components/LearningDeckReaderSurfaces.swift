@@ -29,7 +29,7 @@ extension View {
     func learningDeckChatFieldSurface(isFocused: Bool) -> some View {
         background(
             isFocused ? Color.brandPrimary.opacity(0.08) : Color.surfaceSecondary,
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
         )
     }
 

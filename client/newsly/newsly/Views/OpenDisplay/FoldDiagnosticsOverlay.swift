@@ -87,7 +87,7 @@ private struct FoldDiagnosticsCanvas: View {
         .font(.system(size: 9, weight: .semibold, design: .monospaced))
         .foregroundStyle(.white)
         .padding(5)
-        .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 5))
+        .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: CornerRadius.badge))
         .padding(.leading, 60)
         .padding(.top, 60)
     }

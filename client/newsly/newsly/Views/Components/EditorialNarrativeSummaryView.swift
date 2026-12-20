@@ -22,7 +22,7 @@ struct EditorialNarrativeSummaryView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(summary.narrativeParagraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph)
-                            .font(.appCallout)
+                            .font(.appBody)
                             .foregroundColor(Color.readerBodyText)
                             .lineSpacing(5)
                             .fixedSize(horizontal: false, vertical: true)
@@ -79,7 +79,7 @@ struct EditorialNarrativeSummaryView: View {
                 .padding(.top, 7)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -89,7 +89,7 @@ struct EditorialNarrativeSummaryView: View {
     private func quoteCard(_ quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appSansItalic(size: 16, relativeTo: .callout))
+                .font(.appBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 

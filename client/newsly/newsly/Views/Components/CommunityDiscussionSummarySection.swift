@@ -59,7 +59,7 @@ struct CommunityDiscussionSummarySection: View {
             }
 
             Text(topic.summary)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

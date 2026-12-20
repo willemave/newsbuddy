@@ -102,10 +102,7 @@ struct OnboardingMicButton: View {
         VStack(spacing: 8) {
             if audioState == .recording {
                 Text(formattedDuration)
-                    .font(
-                        .appSans(size: 20, relativeTo: .title3, weight: .semibold)
-                            .monospacedDigit()
-                    )
+                    .font(.appTitle3.monospacedDigit())
                     .foregroundColor(.onSurfaceSecondary)
             }
 

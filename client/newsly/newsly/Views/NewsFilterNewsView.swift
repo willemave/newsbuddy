@@ -47,7 +47,7 @@ struct NewsFilterNewsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ContentCard(content: row.content, reservesThumbnailSpace: true)
                         Text(newsFilterStatusText(row.status))
-                            .font(.modalCaption)
+                            .font(.appFootnote)
                             .foregroundStyle(Color.onSurfaceSecondary)
                     }
                 }

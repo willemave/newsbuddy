@@ -87,7 +87,7 @@ struct NewsItemDetailView: View {
 
         return VStack(alignment: .leading, spacing: 3) {
             Text(item.title)
-                .font(.appSans(size: 15, relativeTo: .subheadline, weight: .medium))
+                .font(.appSubheadline.weight(.medium))
                 .foregroundStyle(Color.onSurface)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -110,7 +110,7 @@ struct NewsItemDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(keyPoints.enumerated()), id: \.offset) { _, point in
                     Text(point)
-                        .font(.appCallout)
+                        .font(.appBody)
                         .foregroundColor(Color.readerBodyText)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

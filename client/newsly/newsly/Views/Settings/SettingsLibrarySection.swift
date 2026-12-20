@@ -13,7 +13,7 @@ struct SettingsLibrarySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Library", font: .modalSupporting.weight(.semibold))
+            SectionHeader(title: "Library", font: .appSubheadline.weight(.semibold))
 
             VStack(spacing: 0) {
                 libraryLink(

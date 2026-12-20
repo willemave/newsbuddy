@@ -241,7 +241,7 @@ struct KnowledgeView: View {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Loading knowledge")
-                        .font(.terracottaBodyMedium)
+                        .font(.appBodyCompact)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
@@ -630,7 +630,7 @@ private struct KnowledgeComposerBar: View {
                         KnowledgeComposerPlaceholder(isRotating: rotatesComposerPlaceholder)
                     }
                 }
-                .font(.terracottaBodyLarge)
+                .font(.appBody)
 
             if !trimmedComposerText.isEmpty && !chats.isVoiceRecording {
                 Button(action: sendComposerMessage) {

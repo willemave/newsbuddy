@@ -23,27 +23,28 @@ struct SettingsFeedbackSheet: View {
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $message)
                         .scrollContentBackground(.hidden)
-                        .font(.modalBody)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurface)
                         .frame(minHeight: 180)
                         .accessibilityLabel("Feedback message")
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
 
                     if message.isEmpty {
                         Text("What should we improve?")
-                            .font(.modalBody)
+                            .font(.appControl)
                             .foregroundStyle(Color.onSurfaceSecondary)
-                            .padding(.horizontal, 17)
-                            .padding(.vertical, 18)
+                            // Aligns placeholder with UIKit TextEditor's built-in 5 pt textContainer inset.
+                            .padding(.horizontal, Spacing.md + 5)
+                            .padding(.vertical, Spacing.lg + 2)
                             .allowsHitTesting(false)
                     }
                 }
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundStyle(Color.statusDestructive)
                 }
 

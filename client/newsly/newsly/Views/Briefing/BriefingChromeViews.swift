@@ -562,7 +562,7 @@ struct BriefingNowPlayingPanel: View {
         .padding(.trailing, 2)
         .padding(.top, 4)
         .padding(.bottom, 7)
-        .glassEffect(.floatingChrome, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassEffect(.floatingChrome, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
         .overlay(alignment: .bottom) {
             // Hairline progress along the bottom edge stands in for the scrubber.
             GeometryReader { geometry in

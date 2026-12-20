@@ -50,10 +50,10 @@ struct OnboardingSuggestionSection: View {
 }
 
 private var listPanelSurface: some View {
-    RoundedRectangle(cornerRadius: 20, style: .continuous)
+    RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
         .fill(Color.onboardingSurface.opacity(0.94))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
                 .stroke(Color.onboardingText.opacity(0.08), lineWidth: 0.5)
         )
         .appShadow(.card)
@@ -62,7 +62,7 @@ private var listPanelSurface: some View {
 func onboardingPrimaryButton(_ title: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         Text(title)
-            .font(.appCallout.weight(.semibold))
+            .font(.appBody.weight(.semibold))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .foregroundColor(.onboardingSurface)
@@ -96,7 +96,7 @@ func onboardingHeaderBlock(
 
         if let subtitle, !subtitle.isEmpty {
             Text(subtitle)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(.onSurfaceSecondary)
                 .multilineTextAlignment(textAlignment)
                 .lineSpacing(3)
@@ -120,7 +120,7 @@ func topicPreviewCard(
             .kicker(color: .onSurfaceTertiary)
 
         Text(title)
-            .font(.appCallout.weight(.semibold))
+            .font(.appBody.weight(.semibold))
             .foregroundColor(.onboardingText)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -139,7 +139,7 @@ func topicPreviewCard(
             }
         }
     }
-    .padding(18)
+    .padding(Spacing.cardInset)
     .background(cardSurface())
 }
 

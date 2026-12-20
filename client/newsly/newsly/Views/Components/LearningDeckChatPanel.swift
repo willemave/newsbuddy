@@ -109,10 +109,10 @@ struct LearningDeckChatFlyover: View {
                             .foregroundStyle(Color.brandPrimary)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Ask about this slide")
-                                .font(.terracottaBodyMedium.weight(.semibold))
+                                .font(.appBodyCompact.weight(.semibold))
                                 .foregroundStyle(Color.onSurface)
                             Text(viewModel.currentSlideContext.title ?? "Open deck chat")
-                                .font(.terracottaBodySmall)
+                                .font(.appCaption)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .lineLimit(1)
                         }
@@ -204,7 +204,7 @@ struct LearningDeckChatPanel: View {
                 .foregroundStyle(Color.brandPrimary)
 
             Text("Deck chat")
-                .font(.terracottaBodyMedium.weight(.semibold))
+                .font(.appBodyCompact.weight(.semibold))
                 .foregroundStyle(Color.onSurface)
 
             Spacer()
@@ -329,7 +329,7 @@ struct LearningDeckChatPanel: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Ask for an explanation, example, or implication.")
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -352,7 +352,7 @@ struct LearningDeckChatPanel: View {
             viewModel.performSendMessage(text: prompt)
         } label: {
             Text(prompt)
-                .font(.terracottaBodySmall.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.onSurface)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
@@ -389,7 +389,7 @@ private struct LearningDeckChatSlidePill: View {
 
     var body: some View {
         Text(label)
-            .font(.terracottaBodySmall)
+            .font(.appCaption)
             .foregroundStyle(Color.onSurfaceSecondary)
             .monospacedDigit()
             .lineLimit(1)
@@ -418,13 +418,13 @@ private struct LearningDeckChatErrorRow: View {
             Image(systemName: "exclamationmark.triangle")
                 .font(.appCaption)
             Text(message)
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Color.statusDestructive)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color.statusDestructive.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.statusDestructive.opacity(0.08), in: RoundedRectangle(cornerRadius: CornerRadius.nestedControl))
         .accessibilityIdentifier("learning_deck.chat.error")
     }
 }

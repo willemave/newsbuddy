@@ -165,13 +165,13 @@ struct RailIconTile: View {
             .foregroundStyle(isSelected ? Color.onSurface : Color.onSurfaceSecondary)
             .frame(width: 36, height: 36)
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                     .fill(isSelected ? Color.surfaceContainer : Color.clear)
             }
             .overlay(alignment: .topTrailing) {
                 if item.badge > 0 {
                     Text(item.badge > 99 ? "99+" : "\(item.badge)")
-                        .font(.appSans(size: 8, weight: .bold))
+                        .font(.appMicro)
                         .foregroundStyle(Color.surfacePrimary)
                         .padding(.horizontal, 3.5)
                         .frame(minWidth: 14, minHeight: 14)

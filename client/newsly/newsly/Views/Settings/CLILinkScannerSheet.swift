@@ -27,10 +27,10 @@ struct CLILinkScannerSheet: View {
                             .foregroundStyle(Color.brandPrimary)
 
                         Text("Camera access is required")
-                            .font(.modalTitle)
+                            .font(.appTitle2)
 
                         Text("Allow camera access to scan the QR code shown by the Newsbuddy CLI.")
-                            .font(.modalBody)
+                            .font(.appControl)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .multilineTextAlignment(.center)
 

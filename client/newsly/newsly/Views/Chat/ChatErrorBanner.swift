@@ -16,7 +16,7 @@ struct ChatErrorBanner: View {
                 .foregroundStyle(Color.statusDestructive)
 
             Text(error)
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurface)
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -30,15 +30,14 @@ struct ChatErrorBanner: View {
             .accessibilityLabel("Dismiss error")
             .accessibilityIdentifier("knowledge.chat_error_dismiss")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Spacing.lg)
+        .padding(.vertical, Spacing.md)
         .background(Color.statusDestructive.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                 .stroke(Color.statusDestructive.opacity(0.22), lineWidth: 1)
         )
-        .padding(.horizontal, 16)
         .accessibilityIdentifier("knowledge.chat_error_banner")
     }
 }

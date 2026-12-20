@@ -36,7 +36,7 @@ struct DebugMenuView: View {
                             .font(.appCaption)
                             .foregroundColor(Color.onSurfaceSecondary)
                         Text(appSettings.baseURL)
-                            .font(.listValue)
+                            .font(.appCaption.monospacedDigit())
                             .foregroundColor(.brandSecondary)
                             .textSelection(.enabled)
                     }
@@ -51,9 +51,9 @@ struct DebugMenuView: View {
                             .padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
                             .background(Color.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                                     .stroke(Color.outlineVariant.opacity(0.5), lineWidth: 1)
                             )
                             .accessibilityLabel("Host")
@@ -69,9 +69,9 @@ struct DebugMenuView: View {
                             .padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
                             .background(Color.surfaceSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                                     .stroke(Color.outlineVariant.opacity(0.5), lineWidth: 1)
                             )
                             .accessibilityLabel("Port")
@@ -474,14 +474,14 @@ struct TokenInputView: View {
                 Section(header: Text("Access Token (Required)")) {
                     TextEditor(text: $accessToken)
                         .frame(height: 100)
-                        .font(.modalSupporting.monospacedDigit())
+                        .font(.appSubheadline.monospacedDigit())
                         .accessibilityLabel("Access token")
                 }
 
                 Section(header: Text("Refresh Token (Required)")) {
                     TextEditor(text: $refreshToken)
                         .frame(height: 100)
-                        .font(.modalSupporting.monospacedDigit())
+                        .font(.appSubheadline.monospacedDigit())
                         .accessibilityLabel("Refresh token")
                 }
 
@@ -500,7 +500,7 @@ struct TokenInputView: View {
                     )
                 }
             }
-            .font(.modalBody)
+            .font(.appControl)
             .navigationTitle("Enter Tokens")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

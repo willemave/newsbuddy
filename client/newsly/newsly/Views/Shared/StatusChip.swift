@@ -17,13 +17,13 @@ struct StatusChip: View {
                 .frame(width: 6, height: 6)
 
             Text(isActive ? "Active" : "Inactive")
-                .font(.chipLabel)
+                .font(.appCaption2.weight(.medium))
                 .foregroundStyle(isActive ? Color.onSurface : Color.onSurfaceSecondary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: CornerRadius.badge)
                 .fill(Color.surfaceSecondary)
         )
     }

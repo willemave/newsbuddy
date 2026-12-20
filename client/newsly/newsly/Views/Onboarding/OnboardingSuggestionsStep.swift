@@ -22,7 +22,7 @@ struct OnboardingSuggestionsStep: View {
 
                     if !hasPicks, let emptyStateMessage {
                         Text(emptyStateMessage)
-                            .font(.appCallout)
+                            .font(.appBody)
                             .foregroundColor(.onSurfaceSecondary)
                             .padding(.vertical, 20)
                     }
@@ -66,7 +66,7 @@ struct OnboardingSuggestionsStep: View {
                 Button("Try again") {
                     viewModel.retryPersonalization()
                 }
-                .font(.appCallout.weight(.medium))
+                .font(.appBody.weight(.medium))
                 .foregroundColor(.onSurfaceSecondary)
                 .buttonStyle(OnboardingTextButtonStyle())
                 .accessibilityIdentifier("onboarding.suggestions.retry")
@@ -74,7 +74,7 @@ struct OnboardingSuggestionsStep: View {
                 Button("Personalize instead") {
                     viewModel.retryPersonalization()
                 }
-                .font(.appCallout.weight(.medium))
+                .font(.appBody.weight(.medium))
                 .foregroundColor(.onSurfaceSecondary)
                 .buttonStyle(OnboardingTextButtonStyle())
                 .accessibilityIdentifier("onboarding.suggestions.personalize")

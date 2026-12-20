@@ -15,7 +15,7 @@ struct LearningDeckChatComposer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask about this slide", text: $viewModel.inputText, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.terracottaBodyMedium)
+                    .font(.appBodyCompact)
                     .lineLimit(1...4)
                     .focused($isInputFocused)
                     .padding(.horizontal, 14)
@@ -54,7 +54,7 @@ struct LearningDeckChatComposer: View {
 
             if viewModel.isVoiceRecording || viewModel.isVoiceTranscribing {
                 Text(viewModel.isVoiceRecording ? "Listening… Tap stop to send." : "Transcribing…")
-                    .font(.terracottaBodySmall)
+                    .font(.appCaption)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .accessibilityIdentifier("learning_deck.chat.voice_status")
             }

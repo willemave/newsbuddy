@@ -223,7 +223,7 @@ private struct LearningDeckReaderContent: View {
                 ProgressView()
                     .tint(Color.brandPrimary)
                 Text("Getting your deck ready…")
-                    .font(.terracottaBodySmall)
+                    .font(.appCaption)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -244,12 +244,12 @@ private struct LearningDeckReaderContent: View {
                 .font(.appSymbol(size: 26, weight: .regular))
                 .foregroundStyle(Color.onSurfaceSecondary)
             Text(deck.displayTitle)
-                .font(.terracottaHeadlineSmall)
+                .font(.appHeadline)
                 .foregroundStyle(Color.onSurface)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
             Text("This deck didn't load. Want to try again?")
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .multilineTextAlignment(.center)
             pillButton(
@@ -273,11 +273,11 @@ private struct LearningDeckReaderContent: View {
                     .font(.appSymbol(size: 26, weight: .regular))
                     .foregroundStyle(Color.onSurfaceSecondary)
                 Text(deck.displayTitle)
-                    .font(.terracottaHeadlineSmall)
+                    .font(.appHeadline)
                     .foregroundStyle(Color.onSurface)
                     .lineLimit(2)
                 Text(viewModel.generationNote ?? "That deck didn't come together.")
-                    .font(.terracottaBodySmall)
+                    .font(.appCaption)
                     .foregroundStyle(Color.onSurfaceSecondary)
                 pillButton(
                     viewModel.viewerFailureActionTitle,
@@ -297,15 +297,15 @@ private struct LearningDeckReaderContent: View {
                         .accessibilityIdentifier("learning_deck.reader.generating")
                 }
                 Text(deck.displayTitle)
-                    .font(.terracottaHeadlineSmall)
+                    .font(.appHeadline)
                     .foregroundStyle(Color.onSurface)
                     .lineLimit(2)
                 Text(viewModel.generationStatusLabel)
-                    .font(.terracottaBodyMedium.weight(.semibold))
+                    .font(.appBodyCompact.weight(.semibold))
                     .foregroundStyle(Color.onSurface)
                 if let note = viewModel.generationNote {
                     Text(note)
-                        .font(.terracottaBodySmall)
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
                 if viewModel.isStatusObservationPaused {
@@ -410,7 +410,7 @@ private struct LearningDeckReaderContent: View {
     private func progressPill(_ progress: (current: Int, total: Int, fraction: Double)) -> some View {
         HStack(spacing: 8) {
             Text("\(progress.current) / \(progress.total)")
-                .font(.terracottaBodySmall.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.onSurface)
             ZStack(alignment: .leading) {
@@ -439,7 +439,7 @@ private struct LearningDeckReaderContent: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.terracottaBodyMedium.weight(.semibold))
+                .font(.appBodyCompact.weight(.semibold))
                 .foregroundStyle(Color.onSurface)
                 .padding(.horizontal, 18)
                 .frame(height: 44)

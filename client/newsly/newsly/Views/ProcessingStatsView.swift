@@ -32,7 +32,7 @@ struct ProcessingStatsView: View {
             feedSection("Article Feeds", types: APIScraperType.articleFeedTypes)
             feedSection("Podcasts", types: APIScraperType.podcastTypes)
         }
-        .font(.modalBody)
+        .font(.appControl)
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.surfacePrimary)
@@ -77,7 +77,7 @@ struct ProcessingStatsView: View {
                     Text(title).font(.appHeadline).foregroundStyle(Color.onSurface)
                     Spacer()
                     Text("\(feeds.count) \(feeds.count == 1 ? "feed" : "feeds")")
-                        .font(.modalSupporting).foregroundStyle(Color.onSurfaceSecondary)
+                        .font(.appSubheadline).foregroundStyle(Color.onSurfaceSecondary)
                 }
                 .textCase(nil)
                 .padding(.bottom, 6)
@@ -123,14 +123,14 @@ private struct FeedStatusRow: View {
                     .font(.appSymbol(size: 15, weight: .medium))
                     .foregroundStyle(Color.brandPrimary)
                     .frame(width: 30, height: 30)
-                    .background(Color.surfaceTertiary, in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.surfaceTertiary, in: RoundedRectangle(cornerRadius: CornerRadius.nestedControl))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(config.displayName ?? "Feed")
                         .font(.appHeadline)
                         .foregroundStyle(Color.onSurface)
                     Text(activity)
-                        .font(.modalSupporting.weight(hasWork ? .semibold : .regular))
+                        .font(.appSubheadline.weight(hasWork ? .semibold : .regular))
                         .foregroundStyle(hasWork ? Color.brandPrimary : Color.onSurfaceSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -148,12 +148,12 @@ private struct FeedStatusRow: View {
                 }
                 if let issue = stats.issueSummary {
                     Label(issue, systemImage: "exclamationmark.triangle.fill")
-                        .font(.modalSupporting.weight(.semibold))
+                        .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Color.statusDestructive)
                 }
                 if stats.ingestionError != nil {
                     Label("Could not refresh feed", systemImage: "exclamationmark.triangle.fill")
-                        .font(.modalSupporting.weight(.semibold))
+                        .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Color.statusDestructive)
                 }
             }
@@ -166,10 +166,10 @@ private struct FeedStatusRow: View {
     private func metric(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.modalCaption)
+                .font(.appFootnote)
                 .foregroundStyle(Color.onSurfaceSecondary)
             Text(value)
-                .font(.modalBody.weight(.medium))
+                .font(.appControl.weight(.medium))
                 .foregroundStyle(Color.onSurface)
                 .contentTransition(.numericText())
                 .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle), value: value)
@@ -200,11 +200,11 @@ struct FeedStatusSummary: View {
                         .foregroundStyle(Color.statusDestructive)
                 }
             }
-            .font(.modalSupporting)
+            .font(.appSubheadline)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("Stats unavailable").font(.modalSupporting).foregroundStyle(.secondary)
+            Text("Stats unavailable").font(.appSubheadline).foregroundStyle(.secondary)
         }
     }
 }

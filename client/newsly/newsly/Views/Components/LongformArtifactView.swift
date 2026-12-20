@@ -76,7 +76,7 @@ private struct ExtraSection: View {
 
                         ForEach(section.items, id: \.self) { item in
                             Text(item)
-                                .font(.appCallout)
+                                .font(.appBody)
                                 .foregroundColor(Color.readerBodyText)
                                 .lineSpacing(3)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -116,7 +116,7 @@ private struct KeyPointList: View {
                         ArtifactEyebrowText(point.heading)
 
                         Text(point.content)
-                            .font(.appCallout)
+                            .font(.appBody)
                             .foregroundColor(Color.readerBodyText)
                             .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +135,7 @@ private struct TakeawayBanner: View {
         VStack(alignment: .leading, spacing: 8) {
             ReaderSectionHeader("Takeaway")
             Text(text)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundStyle(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -149,7 +149,7 @@ private struct ArtifactQuoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appSansItalic(size: 16, relativeTo: .callout))
+                .font(.appBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 

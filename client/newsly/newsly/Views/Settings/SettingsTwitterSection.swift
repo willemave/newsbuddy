@@ -12,7 +12,7 @@ struct SettingsTwitterSection: View {
     var body: some View {
         if case .authenticated = authState {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Connections", font: .modalSupporting.weight(.semibold))
+                SectionHeader(title: "Connections", font: .appSubheadline.weight(.semibold))
 
                 NavigationLink {
                     TwitterSettingsView()
@@ -64,16 +64,16 @@ struct XConnectionAttentionBanner: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("X bookmark sync paused")
-                        .font(.modalBody.weight(.semibold))
+                        .font(.appControl.weight(.semibold))
                         .foregroundStyle(Color.onSurface)
 
                     Text(message)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text("\(connection.connectActionTitle) ›")
-                        .font(.modalSupporting.weight(.semibold))
+                        .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Color.brandPrimary)
                         .padding(.top, 2)
                 }

@@ -20,12 +20,12 @@ struct ToastView: View {
                 .foregroundColor(Color.onSurface)
                 .multilineTextAlignment(.leading)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
+        .padding(.vertical, Spacing.md)
         // Rounded rectangle, not a capsule: a multi-line toast's half-height
         // corners would cut into its first and last lines.
-        .glassEffect(.floatingChrome, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal)
+        .glassEffect(.floatingChrome, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
+        .padding(.horizontal, Spacing.appHorizontalMargin)
     }
 }
 

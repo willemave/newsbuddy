@@ -21,7 +21,7 @@ struct InterleavedSummaryView: View {
         VStack(alignment: .leading, spacing: InterleavedDesign.sectionSpacing) {
             // Hook
             Text(summary.hook)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -37,7 +37,7 @@ struct InterleavedSummaryView: View {
                 ReaderSectionHeader("Takeaway")
 
                 Text(summary.takeaway)
-                    .font(.appCallout)
+                    .font(.appBody)
                     .foregroundColor(Color.readerBodyText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -55,7 +55,7 @@ struct InterleavedSummaryView: View {
 
             // Insight text
             Text(insight.insight)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -63,7 +63,7 @@ struct InterleavedSummaryView: View {
             if let quote = insight.supportingQuote, !quote.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(quote)
-                        .font(.appSansItalic(size: 16, relativeTo: .callout))
+                        .font(.appBodyItalic)
                         .foregroundColor(Color.readerBodyText)
                         .fixedSize(horizontal: false, vertical: true)
 

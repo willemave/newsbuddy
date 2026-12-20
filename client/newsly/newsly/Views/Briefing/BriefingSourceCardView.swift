@@ -141,16 +141,16 @@ struct BriefingSourceCardView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     hero(aspectRatio: Self.stackedHeroAspectRatio)
                     titleBlock(onImage: false)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 16)
+                        .padding(.horizontal, Spacing.cardInset)
+                        .padding(.top, Spacing.lg)
                 }
             } else {
                 hero(aspectRatio: Self.heroAspectRatio)
                     .overlay(alignment: .bottomLeading) {
                         titleBlock(onImage: true)
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, Spacing.cardInset)
                             .padding(.top, 64)
-                            .padding(.bottom, 16)
+                            .padding(.bottom, Spacing.lg)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background { titleScrim }
                     }
@@ -232,7 +232,7 @@ struct BriefingSourceCardView: View {
                     .lineLimit(1)
             }
             Text(card.title)
-                .font(.appSerif(size: 23, relativeTo: .title2, weight: .semibold))
+                .font(.appTitle2)
                 .foregroundStyle(onImage ? Self.overlayInk : Color.brandPrimary)
                 .lineSpacing(1)
                 .lineLimit(onImage ? 4 : nil)
@@ -276,8 +276,8 @@ struct BriefingSourceCardView: View {
                     }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
+            .padding(.horizontal, Spacing.cardInset)
+            .padding(.top, Spacing.lg)
         }
     }
 
@@ -344,8 +344,8 @@ struct BriefingSourceCardView: View {
                 .accessibilityLabel(isSaved ? "Saved to Knowledge" : "Save to Knowledge")
                 .accessibilityIdentifier("briefing.card.save.\(model.segment.id)")
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 8)
+            .padding(.leading, Spacing.cardInset)
+            .padding(.trailing, Spacing.sm)
             .padding(.vertical, 2)
         }
     }

@@ -88,7 +88,7 @@ struct StateView: View {
                 } else {
                     Button(action: action) {
                         Text(actionTitle)
-                            .font(.listSubtitle.weight(.medium))
+                            .font(.appSubheadline.weight(.medium))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

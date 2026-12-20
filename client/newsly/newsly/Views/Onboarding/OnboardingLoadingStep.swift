@@ -27,7 +27,7 @@ struct OnboardingLoadingStep: View {
 
                 if viewModel.discoveryLanes.isEmpty {
                     Text("Preparing search…")
-                        .font(.appCallout)
+                        .font(.appBody)
                         .foregroundColor(.onSurfaceSecondary)
                 } else {
                     VStack(spacing: 6) {
@@ -85,7 +85,7 @@ struct OnboardingLoadingStep: View {
                         Image(systemName: "hourglass")
                             .font(.appSymbol(size: 14, weight: .semibold))
                         Text("Keep waiting")
-                            .font(.appCallout.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
@@ -105,16 +105,16 @@ struct OnboardingLoadingStep: View {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.appSymbol(size: 13, weight: .semibold))
                         Text("Try again")
-                            .font(.appCallout.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
                     .foregroundColor(.onboardingText)
                     .background(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
                             .fill(Color.onboardingText.opacity(0.08))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
                                     .stroke(Color.onboardingText.opacity(0.14), lineWidth: 0.5)
                             )
                     )
@@ -164,10 +164,10 @@ struct OnboardingLoadingStep: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                 .fill(Color.statusDestructive.opacity(0.12))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                         .stroke(Color.statusDestructive.opacity(0.28), lineWidth: 0.5)
                 )
         )
@@ -201,7 +201,7 @@ struct OnboardingLoadingStep: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Finalizing")
-                    .font(.appCallout.weight(.medium))
+                    .font(.appBody.weight(.medium))
                     .foregroundColor(.onboardingText)
                 Text("Shaping your first picks")
                     .font(.appCaption)

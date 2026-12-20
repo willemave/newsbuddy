@@ -23,7 +23,7 @@ struct OnboardingAudioStep: View {
             if isTyping {
                 ScrollView {
                     TextEditor(text: $typedInterests)
-                        .font(.modalBody)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurface)
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 160)
@@ -58,14 +58,14 @@ struct OnboardingAudioStep: View {
                     isTyping.toggle()
                     if isTyping { viewModel.resetAudioState() }
                 }
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .accessibilityIdentifier("onboarding.type_instead")
 
                 Button("Skip") {
                     viewModel.chooseDefaults()
                 }
-                .font(.appCallout.weight(.medium))
+                .font(.appBody.weight(.medium))
                 .foregroundColor(.onSurfaceSecondary)
                 .buttonStyle(OnboardingTextButtonStyle())
                 .padding(.bottom, 8)
@@ -92,7 +92,7 @@ struct OnboardingAudioStep: View {
                 .scaleEffect(1.2)
                 .tint(.onboardingText)
             Text("Processing your interests...")
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(.onSurfaceSecondary)
                 .accessibilityIdentifier("onboarding.audio.state.transcribing")
 

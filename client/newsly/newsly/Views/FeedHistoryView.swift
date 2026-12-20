@@ -119,7 +119,7 @@ struct FeedHistoryView: View {
 
     private func historyRow(_ item: APIFeedHistoryItem) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(item.title).font(.appCallout).foregroundStyle(Color.onSurface)
+            Text(item.title).font(.appBody).foregroundStyle(Color.onSurface)
             if let processed = item.processedAt {
                 Text("Processed \(processed, style: .relative) ago")
             } else {

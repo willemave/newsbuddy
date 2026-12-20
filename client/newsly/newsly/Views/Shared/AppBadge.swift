@@ -16,7 +16,7 @@ struct CountBadge: View {
 
     var body: some View {
         Text("\(count)")
-            .font(.appSans(size: 14, weight: .medium))
+            .font(.appBodyCompact.weight(.medium))
             .foregroundStyle(color)
             .monospacedDigit()
             .contentTransition(.numericText(value: Double(count)))
@@ -37,7 +37,7 @@ struct TextBadge: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.chipLabel)
+            .font(.appCaption2.weight(.medium))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

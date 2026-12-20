@@ -60,12 +60,12 @@ struct SettingsRow<Accessory: View>: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.listTitle)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
 
                 if let subtitle {
                     Text(subtitle)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundStyle(subtitleColor)
                         .lineLimit(1)
                 }

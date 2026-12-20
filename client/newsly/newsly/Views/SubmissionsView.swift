@@ -24,7 +24,7 @@ struct SubmissionsView: View {
                 listView
             }
         }
-        .font(.modalBody)
+        .font(.appControl)
         .background(Color.surfacePrimary.ignoresSafeArea())
         .toolbarBackground(Color.surfacePrimary, for: .navigationBar)
         .appNavigationTitle("Submissions")

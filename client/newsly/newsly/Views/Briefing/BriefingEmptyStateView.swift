@@ -44,7 +44,7 @@ struct BriefingEmptyStateView: View {
                     NavigationLink("All News") {
                         NewsFilterNewsView(service: dependencyFactory.newsFilterService, filtered: false)
                     }
-                    .font(.appCallout.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .foregroundStyle(Color.brandPrimary)
                     .padding(.top, 20)
                     .accessibilityIdentifier("briefing.empty.all_news")
@@ -52,7 +52,7 @@ struct BriefingEmptyStateView: View {
                     NavigationLink("Edit News Filter") {
                         NewsFilterView(service: dependencyFactory.newsFilterService)
                     }
-                    .font(.appCallout.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .foregroundStyle(Color.brandPrimary)
                     .padding(.top, 12)
                     .accessibilityIdentifier("briefing.empty.news_filter")
@@ -61,7 +61,7 @@ struct BriefingEmptyStateView: View {
                         SettingsView()
                     } label: {
                         Text("Manage sources")
-                            .font(.appCallout.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundStyle(Color.brandPrimary)
                             .frame(minHeight: 44)
                     }
@@ -85,7 +85,7 @@ struct BriefingEmptyStateView: View {
             statusIndicator
 
             Text(statusText)
-                .font(.appCallout.weight(.medium))
+                .font(.appBody.weight(.medium))
                 .foregroundStyle(statusColor)
                 .fixedSize(horizontal: false, vertical: true)
         }

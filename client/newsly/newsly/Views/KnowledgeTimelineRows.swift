@@ -143,7 +143,7 @@ struct KnowledgeTimelineInlineError: View {
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .accessibilityHidden(true)
             Text(message)
-                .font(.terracottaBodyMedium)
+                .font(.appBodyCompact)
                 .foregroundStyle(Color.onSurfaceSecondary)
             Spacer(minLength: 8)
             Button(actionTitle, action: action)
@@ -186,7 +186,7 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
 
                 if let subtitle, !subtitle.isEmpty, subtitle != title {
                     Text(subtitle)
-                        .font(.terracottaBodySmall)
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -213,7 +213,7 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
             // more only before it would truncate.
             ViewThatFits(in: .horizontal) {
                 Text(title)
-                    .font(.terracottaHeadlineSmall)
+                    .font(.appHeadline)
                     .lineLimit(1)
                 Text(title)
                     .font(ListRowMetrics.compact.titleFont)
@@ -225,7 +225,7 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
             .foregroundStyle(Color.onSurface)
         } else {
             Text(title)
-                .font(.terracottaHeadlineSmall)
+                .font(.appHeadline)
                 .foregroundStyle(Color.onSurface)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -279,9 +279,9 @@ struct KnowledgeTimelineArtwork: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                 .stroke(Color.outlineVariant.opacity(0.45), lineWidth: 0.5)
         }
     }

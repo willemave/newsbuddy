@@ -164,14 +164,14 @@ struct SourcesView: View {
                     if kind == .feed {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("TYPE")
-                                .font(.modalCaption.weight(.semibold))
+                                .font(.appFootnote.weight(.semibold))
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .tracking(0.5)
 
                             FormChoicePillGroup(
                                 options: feedTypeOptions,
                                 selection: $newFeedType,
-                                font: .modalSupporting
+                                font: .appSubheadline
                             )
                         }
                     }
@@ -179,7 +179,7 @@ struct SourcesView: View {
                     // URL field
                     VStack(alignment: .leading, spacing: 8) {
                         Text("FEED URL")
-                            .font(.modalCaption.weight(.semibold))
+                            .font(.appFootnote.weight(.semibold))
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .tracking(0.5)
 
@@ -191,13 +191,13 @@ struct SourcesView: View {
                             autocorrectionDisabled: true,
                             accessibilityLabel: kind == .feed ? "Feed URL" : "Podcast feed URL"
                         )
-                        .font(.modalBody)
+                        .font(.appControl)
                     }
 
                     // Name field
                     VStack(alignment: .leading, spacing: 8) {
                         Text("DISPLAY NAME")
-                            .font(.modalCaption.weight(.semibold))
+                            .font(.appFootnote.weight(.semibold))
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .tracking(0.5)
 
@@ -206,20 +206,20 @@ struct SourcesView: View {
                             text: $newFeedName,
                             accessibilityLabel: "Display name"
                         )
-                        .font(.modalBody)
+                        .font(.appControl)
                     }
 
                     if kind == .podcast {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("EPISODE LIMIT")
-                                .font(.modalCaption.weight(.semibold))
+                                .font(.appFootnote.weight(.semibold))
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .tracking(0.5)
                             FormTextField(
                                 placeholder: "1-100, optional", text: $newLimit,
                                 keyboardType: .numberPad, accessibilityLabel: "Episode limit"
                             )
-                            .font(.modalBody)
+                            .font(.appControl)
                         }
                     }
 
@@ -259,13 +259,13 @@ struct SourcesView: View {
                 .accessibilityHidden(true)
 
             Text(error)
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurface)
 
             Spacer()
         }
         .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     @MainActor

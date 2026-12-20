@@ -194,7 +194,7 @@ private struct BriefingSourceMark: View {
 
     private var clampedScale: CGFloat { min(max(scaleFactor, 1), 1.35) }
     private var dimension: CGFloat { ((compact ? 15 : 17) * clampedScale).rounded() }
-    private var cornerRadius: CGFloat { compact ? 3.5 : 4 }
+    private var cornerRadius: CGFloat { CornerRadius.badge }
     private var fontSize: CGFloat {
         let base: CGFloat = text.count > 1
             ? (compact ? 7.5 : 8.5)
@@ -435,13 +435,13 @@ struct BriefingStoryRowView: View {
                             )
                             if let publisher {
                                 Text(publisher)
-                                    .font(.appSans(size: 12, relativeTo: .caption, weight: .medium))
+                                    .font(.appCaption.weight(.medium))
                                     .foregroundStyle(Color.onSurfaceTertiary)
                                     .lineLimit(1)
                             }
                         }
                         Text(source.title)
-                            .font(.appSans(size: 13, relativeTo: .footnote, weight: .regular))
+                            .font(.appFootnote)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .lineLimit(2)
                             .truncationMode(.tail)

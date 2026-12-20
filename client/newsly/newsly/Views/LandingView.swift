@@ -64,12 +64,12 @@ struct LandingView: View {
 
             VStack(spacing: 10) {
                 Text("Newsbuddy")
-                    .font(.onboardingDisplay)
+                    .font(.appDisplay)
                     .foregroundColor(.onSurface)
                     .accessibilityIdentifier("auth.landing.screen")
 
                 Text("Your quiet news companion.")
-                    .font(.onboardingSubtitle)
+                    .font(.appBody)
                     .foregroundColor(.onSurfaceSecondary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -91,7 +91,7 @@ struct LandingView: View {
                             Image(systemName: "apple.logo")
                                 .font(.appBody.weight(.medium))
                             Text("Continue with Apple")
-                                .font(.appCallout.weight(.semibold))
+                                .font(.appBody.weight(.semibold))
                         }
                         .foregroundColor(.onboardingSurface)
                     }
@@ -99,7 +99,7 @@ struct LandingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
                 .background(Color.onboardingText)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.card))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("auth.continue_with_apple")
@@ -113,7 +113,7 @@ struct LandingView: View {
             }
         }
         .padding(24)
-        .glassCard(cornerRadius: 40)
+        .glassCard(cornerRadius: CornerRadius.card)
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.bottom, 16)
     }

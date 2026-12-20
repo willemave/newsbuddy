@@ -17,12 +17,12 @@ struct SubmissionStatusRow: View {
                 statusIcon
                     .frame(width: RowMetrics.smallThumbnailSize, height: RowMetrics.smallThumbnailSize)
                     .background(statusColor.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl))
 
                 VStack(alignment: .leading, spacing: 6) {
                     // Title — primary visual weight
                     Text(submission.displayTitle)
-                        .font(.listTitle)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurface)
                         .lineLimit(2)
 
@@ -30,15 +30,15 @@ struct SubmissionStatusRow: View {
                     HStack(spacing: 4) {
                         if let host = URL(string: submission.url)?.host {
                             Text(host)
-                                .font(.modalSupporting)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                         }
                         if let date = submission.statusDateDisplay {
                             Text("·")
-                                .font(.modalSupporting)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Color.onSurfaceTertiary)
                             Text(date)
-                                .font(.modalSupporting)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                         }
                     }
@@ -60,11 +60,11 @@ struct SubmissionStatusRow: View {
                     if let detail = submission.statusDetailText {
                         HStack(alignment: .top, spacing: 4) {
                             Image(systemName: submission.isError ? "info.circle" : "checkmark.circle")
-                                .font(.modalCaption)
+                                .font(.appFootnote)
                                 .foregroundStyle(statusColor)
                                 .padding(.top, 1)
                             Text(detail)
-                                .font(.modalSupporting)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .lineLimit(2)
                         }

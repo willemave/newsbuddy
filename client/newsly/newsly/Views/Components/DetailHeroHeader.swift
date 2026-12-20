@@ -154,8 +154,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
 
     private func titleText(color: Color) -> some View {
         Text(content.displayTitle)
-            .font(.appSerif(size: 20, relativeTo: .title3, weight: .medium))
-            .fontWeight(.medium)
+            .font(.appTitle3.weight(.medium))
             .foregroundColor(color)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("content.detail.title.\(content.id)")

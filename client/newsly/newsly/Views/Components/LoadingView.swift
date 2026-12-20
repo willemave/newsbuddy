@@ -28,14 +28,14 @@ struct LoadingView: View {
 
                 VStack(spacing: 10) {
                     Text("Newsbuddy")
-                        .font(.onboardingDisplay)
+                        .font(.appDisplay)
                         .tracking(frame.titleTracking)
                         .foregroundColor(.onSurface)
                         .opacity(frame.title)
                         .offset(y: (1 - frame.title) * 10)
 
                     Text("Your quiet news companion.")
-                        .font(.onboardingSubtitle)
+                        .font(.appBody)
                         .foregroundColor(.onSurfaceSecondary)
                         .opacity(frame.tagline)
                         .offset(y: (1 - frame.tagline) * 8)
@@ -276,7 +276,7 @@ struct BuddyLoadingView: View {
 
             if let message {
                 Text(message)
-                    .font(.appCallout.weight(.medium))
+                    .font(.appBody.weight(.medium))
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
         }

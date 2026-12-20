@@ -14,7 +14,7 @@ struct NewsFilterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Tell Newsbuddy which News stories to keep or skip. Articles and Podcasts are never filtered.")
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Spacing.appHorizontalMargin)
@@ -31,18 +31,18 @@ struct NewsFilterView: View {
                 .padding(.top, 16)
                 .disabled(model.isBusy || model.preference == nil)
 
-                SectionHeader(title: "Instructions", font: .modalSupporting.weight(.semibold))
+                SectionHeader(title: "Instructions", font: .appSubheadline.weight(.semibold))
                 instructionsEditor
                     .disabled(model.isBusy || model.preference == nil)
 
                 actions
 
                 if !model.previewItems.isEmpty {
-                    SectionHeader(title: "Draft preview", font: .modalSupporting.weight(.semibold))
+                    SectionHeader(title: "Draft preview", font: .appSubheadline.weight(.semibold))
                     previewList
                 }
 
-                SectionHeader(title: "Browse", font: .modalSupporting.weight(.semibold))
+                SectionHeader(title: "Browse", font: .appSubheadline.weight(.semibold))
                 VStack(spacing: 0) {
                     NavigationLink {
                         NewsFilterNewsView(service: service, filtered: false)
@@ -63,7 +63,7 @@ struct NewsFilterView: View {
                 .settingsCard()
 
                 Text("Filtered stories are never deleted. You can still read them here.")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .padding(.horizontal, Spacing.appHorizontalMargin + Spacing.rowHorizontal)
                     .padding(.top, 8)
@@ -84,7 +84,7 @@ struct NewsFilterView: View {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $model.text)
                     .scrollContentBackground(.hidden)
-                    .font(.modalBody)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
                     .frame(minHeight: 132)
                     .accessibilityLabel("News filter instructions")
@@ -92,7 +92,7 @@ struct NewsFilterView: View {
 
                 if model.text.isEmpty {
                     Text("e.g. More science and climate research. Skip celebrity gossip and sports scores.")
-                        .font(.modalBody)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
@@ -113,7 +113,7 @@ struct NewsFilterView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
-            .font(.modalCaption)
+            .font(.appFootnote)
         }
         .padding(.horizontal, Spacing.rowHorizontal)
         .padding(.vertical, 10)
@@ -154,13 +154,13 @@ struct NewsFilterView: View {
                     Text("Preview tests this draft on up to 20 recent stories without saving. Apply affects News added from now on.")
                 }
             }
-            .font(.modalCaption)
+            .font(.appFootnote)
             .foregroundStyle(Color.onSurfaceSecondary)
             .fixedSize(horizontal: false, vertical: true)
 
             if model.needsReload || (model.preference == nil && !model.isLoading) {
                 Button("Reload saved filter") { Task { await model.load() } }
-                    .font(.modalSupporting.weight(.semibold))
+                    .font(.appSubheadline.weight(.semibold))
                     .accessibilityIdentifier("news_filter.reload")
             }
         }
@@ -174,7 +174,7 @@ struct NewsFilterView: View {
             Text(title ?? " ").opacity(title == nil ? 0 : 1)
             if title == nil { ProgressView() }
         }
-        .font(.appCallout.weight(.semibold))
+        .font(.appBody.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44)
     }
 
@@ -189,11 +189,11 @@ struct NewsFilterView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.news.title)
-                            .font(.modalBody)
+                            .font(.appControl)
                             .foregroundStyle(item.filterStatus == "filtered_out" ? Color.onSurfaceSecondary : Color.onSurface)
                             .lineLimit(2)
                         Text(newsFilterPreviewStatusText(item.filterStatus))
-                            .font(.modalCaption)
+                            .font(.appFootnote)
                             .foregroundStyle(Color.onSurfaceSecondary)
                     }
                     Spacer(minLength: 0)

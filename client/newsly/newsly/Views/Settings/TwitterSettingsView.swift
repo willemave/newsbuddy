@@ -29,7 +29,7 @@ struct TwitterSettingsView: View {
             }
             .padding(.bottom, 40)
         }
-        .font(.modalBody)
+        .font(.appControl)
         .background(Color.surfacePrimary)
         .navigationTitle("X / Twitter")
         .navigationBarTitleDisplayMode(.inline)
@@ -73,7 +73,7 @@ struct TwitterSettingsView: View {
                     .frame(width: 64, height: 64)
 
                 Text("𝕏")
-                    .font(.appSans(size: 28, weight: .semibold))
+                    .font(.appSymbol(size: 28, weight: .semibold))
                     .foregroundStyle(isXConnected ? Color.surfacePrimary : Color.onSurfaceSecondary)
             }
             .accessibilityHidden(true)
@@ -99,7 +99,7 @@ struct TwitterSettingsView: View {
                 .frame(width: 6, height: 6)
 
             Text(statusLabel)
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
         .padding(.horizontal, 10)
@@ -109,11 +109,11 @@ struct TwitterSettingsView: View {
 
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Bookmark Sync", font: .modalSupporting.weight(.semibold))
+            SectionHeader(title: "Bookmark Sync", font: .appSubheadline.weight(.semibold))
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("Posts you bookmark on X are pulled in and read alongside the rest of your long-form feed.")
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Spacing.rowHorizontal)
@@ -124,13 +124,13 @@ struct TwitterSettingsView: View {
 
                     HStack(spacing: 12) {
                         Text("Last synced")
-                            .font(.modalBody)
+                            .font(.appControl)
                             .foregroundStyle(Color.onSurface)
 
                         Spacer(minLength: 8)
 
                         Text(lastSyncedLabel)
-                            .font(.modalSupporting)
+                            .font(.appSubheadline)
                             .foregroundStyle(Color.onSurfaceSecondary)
                     }
                     .appRow(.compact)
@@ -142,7 +142,7 @@ struct TwitterSettingsView: View {
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Connection", font: .modalSupporting.weight(.semibold))
+            SectionHeader(title: "Connection", font: .appSubheadline.weight(.semibold))
 
             Group {
                 if isXConnected {
@@ -234,24 +234,24 @@ struct TwitterSettingsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(connection.issueTitle)
-                    .font(.modalBody.weight(.semibold))
+                    .font(.appControl.weight(.semibold))
                     .foregroundStyle(Color.onSurface)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(connection.issueMessage)
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let details = connection.issueDetails {
                     Text(details)
-                        .font(.modalCaption)
+                        .font(.appFootnote)
                         .foregroundStyle(Color.statusDestructive)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text("Bookmarks already synced stay in Knowledge.")
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -262,7 +262,7 @@ struct TwitterSettingsView: View {
         .padding(.vertical, Spacing.rowVertical)
         .background(
             Color.statusDestructive.opacity(0.1),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
         )
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.top, Spacing.sectionTop)

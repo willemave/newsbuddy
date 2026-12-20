@@ -16,18 +16,18 @@ struct PlatformIcon: View {
                 switch metadata.glyph {
                 case .text(let value):
                     Text(value)
-                        .font(.appSans(size: 13, weight: .bold))
+                        .font(.appFootnote.weight(.bold))
                         .foregroundColor(Color.onSurfaceSecondary)
                         .frame(width: 18, height: 18)
                         .background(Color.onSurfaceSecondary.opacity(0.16))
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge))
                 case .system(let name):
                     Image(systemName: name)
                         .foregroundColor(Color.onSurfaceSecondary)
                 }
             }
         }
-        .font(.appCallout)
+        .font(.appBody)
     }
 }
 

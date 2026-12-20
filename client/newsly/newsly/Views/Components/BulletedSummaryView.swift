@@ -37,7 +37,7 @@ struct BulletedSummaryView: View {
                     .accessibilityHidden(true)
 
                 Text(point.text)
-                    .font(.appCallout)
+                    .font(.appBody)
                     .foregroundColor(Color.readerBodyText)
                     .multilineTextAlignment(.leading)
 
@@ -67,7 +67,7 @@ struct BulletedSummaryView: View {
     private func quoteCard(_ quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(quote.text)
-                .font(.appSansItalic(size: 15, relativeTo: .subheadline))
+                .font(.appSubheadlineItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 

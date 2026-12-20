@@ -127,7 +127,7 @@ struct SubmissionDetailView: View {
                 }
             }
         }
-        .font(.modalBody)
+        .font(.appControl)
         .contentMargins(.horizontal, Spacing.appHorizontalMargin, for: .scrollContent)
         .navigationTitle(submission.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -196,12 +196,12 @@ private struct LinkRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(.modalCaption)
+                .font(.appFootnote)
                 .foregroundStyle(Color.onSurfaceSecondary)
             if let url = URL(string: value) {
                 Link(destination: url) {
                     Text(value)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
@@ -209,7 +209,7 @@ private struct LinkRow: View {
                 .accessibilityLabel("\(label): \(value)")
             } else {
                 Text(value)
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }

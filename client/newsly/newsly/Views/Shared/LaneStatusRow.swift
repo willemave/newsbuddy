@@ -18,7 +18,7 @@ struct LaneStatusRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(lane.name)
-                        .font(.appCallout.weight(isCompleted ? .regular : .medium))
+                        .font(.appBody.weight(isCompleted ? .regular : .medium))
                         .foregroundColor(isCompleted ? .onSurfaceSecondary : .onboardingText)
                         .lineLimit(1)
 

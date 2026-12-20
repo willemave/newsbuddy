@@ -16,7 +16,7 @@ struct FormChoicePillGroup: View {
     let options: [FormChoiceOption]
     @Binding var selection: String
     var unselectedBackground: Color = .surfaceSecondary
-    var font: Font = .terracottaBodyMedium
+    var font: Font = .appBodyCompact
 
     var body: some View {
         HStack(spacing: 8) {
@@ -48,9 +48,9 @@ private struct FormChoicePillButton: View {
                 .foregroundStyle(isSelected ? Color.brandPrimary : Color.onSurface)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(isSelected ? Color.brandPrimary.opacity(0.14) : unselectedBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                         .stroke(isSelected ? Color.brandPrimary.opacity(0.5) : Color.outlineVariant, lineWidth: 1)
                 )
         }
@@ -77,9 +77,9 @@ struct FormTextField: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(backgroundColor)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                     .stroke(Color.outlineVariant.opacity(0.5), lineWidth: 1)
             )
             .accessibilityLabel(accessibilityLabel)

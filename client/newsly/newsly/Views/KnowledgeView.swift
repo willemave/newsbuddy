@@ -286,14 +286,14 @@ struct KnowledgeSavedRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(content.displayTitle)
-                    .font(.terracottaHeadlineSmall)
+                    .font(.appHeadline)
                     .foregroundStyle(Color.onSurface)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if let subtitle {
                     Text(subtitle)
-                        .font(.terracottaBodySmall)
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -412,18 +412,18 @@ private struct KnowledgePreparationStatusSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(content.displayTitle)
-                            .font(.modalBody.weight(.semibold))
+                            .font(.appControl.weight(.semibold))
                             .foregroundStyle(Color.onSurface)
                             .lineLimit(2)
 
                         Text(message)
-                            .font(.modalSupporting)
+                            .font(.appSubheadline)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         if reprocessFailed {
                             Text("Couldn't restart preparation. Try again.")
-                                .font(.modalSupporting)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Color.statusDestructive)
                                 .accessibilityIdentifier("knowledge.status.reprocess_error")
                         }

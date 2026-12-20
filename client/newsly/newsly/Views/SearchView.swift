@@ -130,22 +130,22 @@ struct SearchView: View {
                                 .foregroundStyle(Color.onSurfaceSecondary)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.displayTitle)
-                                    .font(.listTitle)
+                                    .font(.appControl)
                                     .lineLimit(3)
                                 if let summary = item.summaryDisplayText {
                                     Text(summary)
-                                        .font(.listCaption)
+                                        .font(.appCaption)
                                         .foregroundStyle(Color.onSurfaceSecondary)
                                         .lineLimit(2)
                                 }
                                 HStack(spacing: 6) {
                                     if let source = item.source {
                                         Text(source)
-                                            .font(.listCaption)
+                                            .font(.appCaption)
                                             .foregroundStyle(Color.onSurfaceSecondary)
                                     }
                                     Text(item.contentType.displayName)
-                                        .font(.chipLabel)
+                                        .font(.appCaption2.weight(.medium))
                                         .foregroundStyle(Color.onSurfaceSecondary)
                                 }
                             }
@@ -209,9 +209,9 @@ struct SearchView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(result.title)
-                                .font(.listTitle.weight(.semibold))
+                                .font(.appControl.weight(.semibold))
                             Text(result.rationale ?? result.description ?? result.siteURL)
-                                .font(.listCaption)
+                                .font(.appCaption)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .lineLimit(3)
                         }
@@ -246,7 +246,7 @@ struct SearchView: View {
 
                         if let actionError = actionState.errorMessage {
                             Text(actionError)
-                                .font(.listCaption)
+                                .font(.appCaption)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .accessibilityIdentifier("search.feed.\(result.id).error")
                         }
@@ -280,13 +280,13 @@ struct SearchView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(result.title)
-                                .font(.listTitle.weight(.semibold))
+                                .font(.appControl.weight(.semibold))
                             Text(result.podcastTitle ?? result.source ?? result.episodeURL)
-                                .font(.listCaption)
+                                .font(.appCaption)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                             if let snippet = result.snippet, !snippet.isEmpty {
                                 Text(snippet)
-                                    .font(.listCaption)
+                                    .font(.appCaption)
                                     .foregroundStyle(Color.onSurfaceSecondary)
                                     .lineLimit(3)
                             }
@@ -339,7 +339,7 @@ struct SearchView: View {
 
                         if let actionError = episodeAction.errorMessage ?? feedAction?.errorMessage {
                             Text(actionError)
-                                .font(.listCaption)
+                                .font(.appCaption)
                                 .foregroundStyle(Color.onSurfaceSecondary)
                                 .accessibilityIdentifier("search.podcast.\(result.id).error")
                         }
@@ -363,7 +363,7 @@ private struct SearchInlineError: View {
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .accessibilityHidden(true)
             Text(message)
-                .font(.listCaption)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
             Spacer(minLength: 8)
             Button("Try Again", action: retry)

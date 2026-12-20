@@ -14,11 +14,11 @@ struct LoadingOverlay: View {
         VStack(spacing: 10) {
             BuddyLoadingIndicator(size: 44)
             Text(message)
-                .font(.appCallout)
+                .font(.appBody)
                 .foregroundColor(.onSurfaceSecondary)
         }
         .padding(20)
-        .glassCard(cornerRadius: 14)
+        .glassCard(cornerRadius: CornerRadius.control)
         .appShadow(.floating)
     }
 }

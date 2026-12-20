@@ -165,56 +165,29 @@ extension Font {
         Font.system(size: size, weight: weight)
     }
 
+    // Unified role-based type scale: serif for editorial display/headlines, sans for controls/body/metadata.
+    static let appMasthead = Font.appSerif(size: 44, relativeTo: .largeTitle, weight: .semibold)
+    static let appDisplay = Font.appSerif(size: 40, relativeTo: .largeTitle, weight: .semibold)
     static let appLargeTitle = Font.appSerif(size: 34, relativeTo: .largeTitle, weight: .semibold)
     static let appTitle = Font.appSerif(size: 28, relativeTo: .title, weight: .semibold)
     static let appTitle2 = Font.appSerif(size: 22, relativeTo: .title2, weight: .semibold)
     static let appTitle3 = Font.appSerif(size: 20, relativeTo: .title3, weight: .semibold)
-    static let appHeadline = Font.appSerif(size: 17, relativeTo: .headline, weight: .semibold)
-    static let appSubheadline = Font.appSans(size: 15, relativeTo: .subheadline)
+    static let appHeadline = Font.appSerif(size: 18, relativeTo: .headline, weight: .semibold)
+
+    static let appControl = Font.appSans(size: 17, relativeTo: .body)
     static let appBody = Font.appSans(size: 16, relativeTo: .body)
-    static let appCallout = Font.appSans(size: 16, relativeTo: .callout)
-    static let chatBody = Font.appSans(size: 13, relativeTo: .callout)
+    static let appBodyItalic = Font.appSansItalic(size: 16, relativeTo: .callout)
+    static let appSubheadline = Font.appSans(size: 15, relativeTo: .subheadline)
+    static let appSubheadlineItalic = Font.appSansItalic(size: 15, relativeTo: .subheadline)
+    static let appBodyCompact = Font.appSans(size: 14, relativeTo: .subheadline)
     static let appFootnote = Font.appSans(size: 13, relativeTo: .footnote)
     static let appCaption = Font.appSans(size: 12, relativeTo: .caption)
     static let appCaption2 = Font.appSans(size: 11, relativeTo: .caption2)
+    static let appKicker = Font.appSans(size: 10, relativeTo: .caption2, weight: .semibold)
+    static let appMicro = Font.appSans(size: 9, relativeTo: .caption2, weight: .bold)
 
-    // Modal forms and actions need readable text without relying on reader scaling.
-    static let modalTitle = Font.appSerif(size: 22, relativeTo: .title2, weight: .semibold)
-    static let modalBody = Font.appSans(size: 17, relativeTo: .body)
-    static let modalSupporting = Font.appSans(size: 15, relativeTo: .subheadline)
-    static let modalCaption = Font.appSans(size: 13, relativeTo: .footnote)
-
-    static let listTitle = Font.appSans(size: 17, relativeTo: .body)
-    static let listSubtitle = Font.appSans(size: 15, relativeTo: .subheadline)
-    static let listCaption = Font.appSans(size: 12, relativeTo: .caption)
-    static let listValue = Font.appCaption.monospacedDigit()
-
-    static let sectionHeader = Font.appSans(size: 13, relativeTo: .footnote, weight: .semibold)
-    static let chipLabel = Font.appSans(size: 11, relativeTo: .caption2, weight: .medium)
-
-    // Editorial typography.
-    static let editorialMeta = Font.appSans(size: 11, relativeTo: .caption2, weight: .bold)
-
-    // Onboarding display type, matched to the Briefing masthead scale.
-    static let onboardingDisplay = Font.appSerif(size: 40, relativeTo: .largeTitle, weight: .semibold)
-    static let onboardingSubtitle = Font.appSans(size: 16, relativeTo: .body)
-
-    // Terracotta typography - title aliases use the serif family, body/labels use the sans family.
-    static let terracottaDisplayLarge = Font.appSerif(size: 44, relativeTo: .largeTitle, weight: .semibold)
-    static let terracottaHeadlineMedium = Font.appSerif(size: 22, relativeTo: .title2, weight: .semibold)
-    static let terracottaHeadlineSmall = Font.appSerif(size: 18, relativeTo: .headline, weight: .semibold)
-
-    // Terracotta typography — body/labels/UI
-    static let terracottaBodyLarge = Font.appSans(size: 16, relativeTo: .body)
-    static let terracottaBodyMedium = Font.appSans(size: 14, relativeTo: .subheadline)
-    static let terracottaBodySmall = Font.appSans(size: 12, relativeTo: .caption)
-    static let terracottaLabelSmall = Font.appSans(size: 9, relativeTo: .caption2, weight: .bold)
-    static let terracottaCategoryPill = Font.appSans(size: 10, relativeTo: .caption2, weight: .semibold)
-
-    static let readerTitle = Font.appSerif(size: 34, relativeTo: .largeTitle, weight: .semibold)
-    static let readerControlLabel = Font.appSans(size: 16, relativeTo: .callout, weight: .semibold)
-
-    // Reader typography — regular body copy.
+    // UIKit-bridged reading/chat body fonts (paired with UIFont.chatBody and UIFont.appReaderBody).
+    static let chatBody = Font.appSans(size: 13, relativeTo: .callout)
     static let readerBody = Font.appSans(size: ReaderContentStyle.bodyFontSize, relativeTo: .body)
         .weight(ReaderContentStyle.bodyFontWeight)
 }
@@ -258,12 +231,14 @@ enum ReaderContentStyle {
 // MARK: - Corner Radius
 
 enum CornerRadius {
-    /// Cards and other top-level surfaces.
+    /// Cards and top-level containers.
     static let card: CGFloat = 24
-    /// Standalone controls (buttons, toasts) sitting directly on a screen surface.
+    /// Standalone controls, banners, inputs, and toasts sitting on a screen surface.
     static let control: CGFloat = 14
-    /// Controls nested inside a card: card radius minus card content padding.
+    /// Thumbnails, chips, and controls nested inside a card or bar.
     static let nestedControl: CGFloat = 8
+    /// Compact marks, status badges, and placeholder bars.
+    static let badge: CGFloat = 4
 }
 
 // MARK: - Text Size
@@ -332,16 +307,26 @@ enum ContentTextSize: Int, CaseIterable {
 // MARK: - Spacing
 
 enum Spacing {
+    /// Canonical 4 pt spacing scale.
+    static let xs: CGFloat = 4
+    static let sm: CGFloat = 8
+    static let md: CGFloat = 12
+    static let lg: CGFloat = 16
+    static let xl: CGFloat = 24
+    static let xxl: CGFloat = 32
+
     /// Single horizontal content margin used for screen-level gutters.
     static let appHorizontalMargin: CGFloat = 20
-    static let rowHorizontal: CGFloat = 12
-    static let rowVertical: CGFloat = 12
-    static let sectionTop: CGFloat = 24
-    static let sectionBottom: CGFloat = 8
+    /// Horizontal content inset inside editorial cards and top-level panels.
+    static let cardInset: CGFloat = 20
+    static let rowHorizontal: CGFloat = md
+    static let rowVertical: CGFloat = md
+    static let sectionTop: CGFloat = xl
+    static let sectionBottom: CGFloat = sm
     static let iconSize: CGFloat = 28
 
     /// Leading inset for row dividers (aligns with text after icon + spacing).
-    static let rowDividerInset: CGFloat = rowHorizontal + iconSize + 12
+    static let rowDividerInset: CGFloat = rowHorizontal + iconSize + md
 }
 
 // MARK: - Row Metrics
@@ -450,7 +435,7 @@ enum AppRowFamily {
 extension Text {
     /// Shared uppercase micro-label style: masthead dates, day delimiters, and metadata rows.
     func kicker(color: Color = .onSurfaceSecondary) -> some View {
-        font(.terracottaCategoryPill)
+        font(.appKicker)
             .tracking(1.5)
             .foregroundStyle(color)
     }

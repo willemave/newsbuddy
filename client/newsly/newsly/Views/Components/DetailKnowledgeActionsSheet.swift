@@ -69,13 +69,13 @@ struct DetailKnowledgeActionsSheet: View {
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundColor(.statusDestructive)
             Text(message)
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundColor(.statusDestructive)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.statusDestructive.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
     }
 }
 
@@ -94,7 +94,7 @@ private struct DetailKnowledgeActionTile: View {
                 Spacer(minLength: 0)
 
                 Text(title)
-                    .font(.modalBody.weight(.semibold))
+                    .font(.appControl.weight(.semibold))
                     .foregroundColor(Color.onSurface)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -124,11 +124,11 @@ private struct DetailKnowledgeWideAction: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.modalBody.weight(.semibold))
+                        .font(.appControl.weight(.semibold))
                         .foregroundColor(Color.onSurface)
 
                     Text(subtitle)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundColor(Color.onSurfaceSecondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -164,7 +164,7 @@ private struct KnowledgeActionIcon: View {
             .foregroundColor(.brandPrimary)
             .frame(width: 42, height: 42)
             .background(Color.brandPrimary.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
     }
 }
 
@@ -174,12 +174,12 @@ private extension View {
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .fill(Color.surfaceSecondary)
                     .appShadow(.floating)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .stroke(Color.outlineVariant.opacity(0.34), lineWidth: 0.5)
             )
     }

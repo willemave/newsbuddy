@@ -114,7 +114,7 @@ struct ProcessSummaryRow: View {
                             .font(.appCaption2.weight(.semibold))
                     }
                 }
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

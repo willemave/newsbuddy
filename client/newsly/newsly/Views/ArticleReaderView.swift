@@ -232,7 +232,7 @@ struct ArticleReaderView: View {
             .accessibilityIdentifier("article.reader.text_size.decrease")
 
             Text("Aa")
-                .font(.readerControlLabel)
+                .font(.appBody.weight(.semibold))
                 .foregroundStyle(Color.onSurface)
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
@@ -262,7 +262,7 @@ struct ArticleReaderView: View {
     private var readerHeader: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(content.displayTitle)
-                .font(.readerTitle)
+                .font(.appLargeTitle)
                 .foregroundStyle(Color.onSurface)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -271,7 +271,7 @@ struct ArticleReaderView: View {
             HStack(spacing: 8) {
                 if let source = sourceLabel {
                     Text(source)
-                        .font(.terracottaBodySmall.weight(.semibold))
+                        .font(.appCaption.weight(.semibold))
                         .foregroundStyle(Color.onSurfaceSecondary)
 
                     Circle()
@@ -283,7 +283,7 @@ struct ArticleReaderView: View {
                     rawValue: content.primaryTimestamp,
                     fallback: "Recent"
                 )
-                .font(.terracottaBodySmall)
+                .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .accessibilityIdentifier("article.reader.screen")
 
@@ -293,7 +293,7 @@ struct ArticleReaderView: View {
                         .frame(width: 3, height: 3)
 
                     Text(estimatedReadTime)
-                        .font(.terracottaBodySmall)
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
             }
@@ -322,7 +322,7 @@ struct ArticleReaderView: View {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundStyle(Color.statusDestructive)
                 Text(message)
-                    .font(.terracottaBodyMedium)
+                    .font(.appBodyCompact)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
 
@@ -333,7 +333,7 @@ struct ArticleReaderView: View {
                     Image(systemName: "arrow.clockwise")
                     Text("Try Again")
                 }
-                .font(.terracottaBodySmall.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.surfacePrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
@@ -389,7 +389,7 @@ struct ArticleReaderView: View {
         let opacity = index % 3 == 0 ? 0.12 : 0.08
         let height: CGFloat = index == 0 ? 17 : 13
 
-        return RoundedRectangle(cornerRadius: 3)
+        return RoundedRectangle(cornerRadius: CornerRadius.badge)
             .fill(Color.onSurface.opacity(opacity))
             .frame(height: height)
             .frame(maxWidth: loadingLineWidth(for: index), alignment: .leading)

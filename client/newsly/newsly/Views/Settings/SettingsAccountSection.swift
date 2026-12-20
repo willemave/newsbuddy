@@ -18,7 +18,7 @@ struct SettingsAccountSection: View {
         // than leaving a label hanging over empty space.
         if case .authenticated(let user) = authState {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Account", font: .modalSupporting.weight(.semibold))
+                SectionHeader(title: "Account", font: .appSubheadline.weight(.semibold))
 
                 VStack(spacing: 0) {
                     AccountCard(user: user)
@@ -80,7 +80,7 @@ private struct AccountCard: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(user.email.prefix(1).uppercased())
-                .font(.appSans(size: 14, weight: .semibold))
+                .font(.appBodyCompact.weight(.semibold))
                 .foregroundStyle(Color.surfacePrimary)
                 .frame(width: Spacing.iconSize, height: Spacing.iconSize)
                 .background(Color.brandPrimary, in: Circle())
@@ -88,12 +88,12 @@ private struct AccountCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(user.fullName ?? user.email)
-                    .font(.modalBody.weight(.medium))
+                    .font(.appControl.weight(.medium))
                     .foregroundStyle(Color.onSurface)
 
                 if user.fullName != nil {
                     Text(user.email)
-                        .font(.modalSupporting)
+                        .font(.appSubheadline)
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
             }

@@ -87,13 +87,13 @@ struct SourceDetailSheet: View {
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("INFORMATION")
-                .font(.modalSupporting.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .tracking(0.5)
 
             HStack {
                 Text("Type")
-                    .font(.listTitle)
+                    .font(.appControl)
                     .foregroundStyle(Color.onSurface)
 
                 Spacer()
@@ -102,13 +102,13 @@ struct SourceDetailSheet: View {
                     SourceTypeIcon(type: config.scraperType)
                         .accessibilityHidden(true)
                     Text(config.scraperType.capitalized)
-                        .font(.modalSupporting.monospacedDigit())
+                        .font(.appSubheadline.monospacedDigit())
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
             }
         }
         .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     // MARK: - Settings Card
@@ -116,7 +116,7 @@ struct SourceDetailSheet: View {
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("SETTINGS")
-                .font(.modalSupporting.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .tracking(0.5)
 
@@ -126,7 +126,7 @@ struct SourceDetailSheet: View {
             } label: {
                 HStack {
                     Text("Active")
-                        .font(.listTitle)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurface)
 
                     Spacer()
@@ -148,7 +148,7 @@ struct SourceDetailSheet: View {
             // Display name
             VStack(alignment: .leading, spacing: 6) {
                 Text("Display Name")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundStyle(Color.onSurfaceSecondary)
 
                 FormTextField(
@@ -157,13 +157,13 @@ struct SourceDetailSheet: View {
                     backgroundColor: .surfacePrimary,
                     accessibilityLabel: "Display name"
                 )
-                .font(.modalBody)
+                .font(.appControl)
             }
 
             // Feed URL
             VStack(alignment: .leading, spacing: 6) {
                 Text("Feed URL")
-                    .font(.modalCaption)
+                    .font(.appFootnote)
                     .foregroundStyle(Color.onSurfaceSecondary)
 
                 FormTextField(
@@ -175,14 +175,14 @@ struct SourceDetailSheet: View {
                     backgroundColor: .surfacePrimary,
                     accessibilityLabel: "Feed URL"
                 )
-                .font(.modalBody)
+                .font(.appControl)
             }
 
             // Limit (podcasts only)
             if config.scraperType == APIScraperType.podcast_rss.rawValue {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Episode Limit (1-100)")
-                        .font(.modalCaption)
+                        .font(.appFootnote)
                         .foregroundStyle(Color.onSurfaceSecondary)
 
                     FormTextField(
@@ -192,18 +192,18 @@ struct SourceDetailSheet: View {
                         backgroundColor: .surfacePrimary,
                         accessibilityLabel: "Episode limit"
                     )
-                    .font(.modalBody)
+                    .font(.appControl)
                 }
             }
         }
         .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     private func statsCard(_ stats: ScraperConfigStats) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("STATS")
-                .font(.modalSupporting.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .tracking(0.5)
 
@@ -229,7 +229,7 @@ struct SourceDetailSheet: View {
             }
         }
         .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     // MARK: - Error Banner
@@ -237,18 +237,18 @@ struct SourceDetailSheet: View {
     private func sourceIssueBanner(_ issue: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Source needs attention", systemImage: "exclamationmark.triangle.fill")
-                .font(.modalSupporting.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.statusDestructive)
             Text(issue)
-                .font(.modalBody)
+                .font(.appControl)
                 .foregroundStyle(Color.onSurface)
             Text("Update the source URL, pause the source, or remove it if these items aren't accessible.")
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     private func errorBanner(_ error: String) -> some View {
@@ -258,13 +258,13 @@ struct SourceDetailSheet: View {
                 .accessibilityHidden(true)
 
             Text(error)
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.onSurface)
 
             Spacer()
         }
         .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
     // MARK: - Delete Button
@@ -276,7 +276,7 @@ struct SourceDetailSheet: View {
             HStack {
                 Spacer()
                 Label("Delete Source", systemImage: "trash")
-                    .font(.modalBody.weight(.medium))
+                    .font(.appControl.weight(.medium))
                 Spacer()
             }
             .padding(.vertical, 12)
@@ -342,11 +342,11 @@ struct SourceDetailSheet: View {
     private func statLine(_ title: String, value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
-                .font(.listTitle)
+                .font(.appControl)
                 .foregroundStyle(Color.onSurface)
             Spacer()
             Text(value)
-                .font(.modalSupporting.monospacedDigit())
+                .font(.appSubheadline.monospacedDigit())
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .multilineTextAlignment(.trailing)
         }

@@ -11,7 +11,7 @@ struct SectionHeader: View {
     let title: String
     var action: (() -> Void)? = nil
     var actionLabel: String? = nil
-    var font: Font = .sectionHeader
+    var font: Font = .appFootnote.weight(.semibold)
 
     var body: some View {
         HStack {

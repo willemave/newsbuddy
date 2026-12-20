@@ -48,7 +48,7 @@ struct RelevantLinksSection: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(link.title ?? link.url)
-                            .font(.appCallout.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundColor(Color.onSurface)
                             .multilineTextAlignment(.leading)
                             .lineLimit(3)

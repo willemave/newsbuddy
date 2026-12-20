@@ -119,10 +119,10 @@ struct AssistantFeedOptionsSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.surfaceTertiary)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: CornerRadius.control)
                         .stroke(Color.outlineVariant.opacity(0.5), lineWidth: 0.5)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,9 +283,9 @@ private struct FeedOptionActionButtonStyle: ButtonStyle {
             .foregroundStyle(foregroundColor)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(backgroundColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(backgroundColor, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .stroke(borderColor, lineWidth: 0.5)
             )
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.74)

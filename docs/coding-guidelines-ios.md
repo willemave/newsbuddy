@@ -170,12 +170,30 @@ Order SwiftUI view files this way:
   contrast-providing scrim. Do not substitute fixed white, black, or system
   label colors for adaptive roles on ordinary app surfaces.
 
-## Type And Accessibility
+## Type, Layout, And Accessibility
 
-- App-owned modal forms and actions use `modalBody` (17pt) for primary copy and
-  controls, `modalSupporting` (15pt) for explanatory copy, and `modalCaption`
-  (13pt) only for quiet metadata. Titles use `modalTitle`. These fonts scale with
-  Dynamic Type; allow wrapping and scrolling instead of shrinking labels to fit.
+- Use the unified role-based font scale in `DesignTokens.swift` (`appMasthead`,
+  `appDisplay`, `appLargeTitle`, `appTitle`, `appTitle2`, `appTitle3`,
+  `appHeadline` in serif; `appControl` 17 pt, `appBody` 16 pt, `appSubheadline`
+  15 pt, `appBodyCompact` 14 pt, `appFootnote` 13 pt, `appCaption` 12 pt,
+  `appCaption2` 11 pt, `appKicker` 10 pt, `appMicro` 9 pt in sans; plus
+  `readerBody` and `chatBody` for UIKit-bridged surfaces). Do not add inline
+  `.font(.appSans(size: ...))` calls or prefix-scoped aliases.
+- App-owned modal forms and actions use `appControl` (17 pt) for primary copy
+  and controls, `appSubheadline` (15 pt) for explanatory copy, `appFootnote`
+  (13 pt) for quiet metadata, and `appTitle2` for modal titles. These fonts
+  scale with Dynamic Type; allow wrapping and scrolling instead of shrinking
+  labels to fit.
+- Use `.kicker(color:)` for uppercase tracked micro-labels, `HairlineRule` (1
+  device pixel) for horizontal rules, `ReadStateStyle.dimOpacity` and
+  `ReadStateStyle.thumbnailSaturation` for read dimming, `.readingWidth()`
+  (`LayoutMetrics.readingWidth` = 640 pt) for wide reading/list/chat/settings
+  columns, and `@Environment(\.listRowDensity)` with `ListRowMetrics` instead of
+  boolean sidebar flags.
+- Use `Spacing` (`xs`/`sm`/`md`/`lg`/`xl`/`xxl`, `appHorizontalMargin`,
+  `cardInset`, `rowDividerInset`) and `CornerRadius` (`badge`, `nestedControl`,
+  `control`, `card`) tokens rather than numeric literals. `scripts/check_ios_design_tokens.sh`
+  enforces these rules in `scripts/architecture_guard.sh`.
 
 - Use App Text Size for chrome, settings, controls, and navigation-heavy
   surfaces. Use Content Text Size for reading surfaces: Long Read, Fast Read,

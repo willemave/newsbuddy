@@ -46,7 +46,7 @@ struct LearningDeckCreateSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let sourceTitle = normalizedSourceTitle {
                         Text(sourceTitle)
-                            .font(.modalBody)
+                            .font(.appControl)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -56,10 +56,10 @@ struct LearningDeckCreateSheet: View {
                         HStack(spacing: 10) {
                             HStack(spacing: 6) {
                                 Text("Focus")
-                                    .font(.modalBody.weight(.semibold))
+                                    .font(.appControl.weight(.semibold))
                                     .foregroundStyle(Color.onSurface)
                                 Text("optional")
-                                    .font(.modalSupporting)
+                                    .font(.appSubheadline)
                                     .foregroundStyle(Color.onSurfaceSecondary)
                             }
 
@@ -96,11 +96,11 @@ struct LearningDeckCreateSheet: View {
                                 .foregroundStyle(Color.onSurfaceTertiary),
                             axis: .vertical
                         )
-                        .font(.modalBody)
+                        .font(.appControl)
                         .foregroundStyle(Color.onSurface)
                         .lineLimit(3...6)
                         .padding(14)
-                        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: 14))
+                        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                         .accessibilityLabel("Deck focus")
                         .accessibilityIdentifier("learning_deck.create.focus")
 
@@ -131,7 +131,7 @@ struct LearningDeckCreateSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .font(.modalBody)
+                    .font(.appControl)
                     .disabled(isSubmitting)
                     .accessibilityIdentifier("learning_deck.create.cancel")
                 }
@@ -151,7 +151,7 @@ struct LearningDeckCreateSheet: View {
                             Text("Create")
                         }
                     }
-                    .font(.modalBody.weight(.semibold))
+                    .font(.appControl.weight(.semibold))
                     .disabled(!canSubmit)
                     .accessibilityIdentifier("learning_deck.create.submit")
                 }
@@ -174,7 +174,7 @@ struct LearningDeckCreateSheet: View {
                     .frame(width: 7, height: 7)
 
                 Text("Recording focus...")
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
             .accessibilityIdentifier("learning_deck.focus_recording")
@@ -184,13 +184,13 @@ struct LearningDeckCreateSheet: View {
                     .controlSize(.small)
 
                 Text("Transcribing focus...")
-                    .font(.modalSupporting)
+                    .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
             }
             .accessibilityIdentifier("learning_deck.focus_transcribing")
         } else if let errorMessage = focusRecorder.errorMessage {
             Text(errorMessage)
-                .font(.modalSupporting)
+                .font(.appSubheadline)
                 .foregroundStyle(Color.statusDestructive)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("learning_deck.focus_recording_error")
@@ -211,9 +211,9 @@ struct LearningDeckCreateSheet: View {
 private extension View {
     func learningDeckCreatePanelSurface() -> some View {
         self
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
                     .stroke(Color.outlineVariant.opacity(0.22), lineWidth: 1)
             }
     }

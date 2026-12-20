@@ -26,7 +26,7 @@ struct MessageRow: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text("Still working")
-                        .font(.terracottaLabelSmall)
+                        .font(.appMicro)
                 }
                 .foregroundStyle(Color.onSurfaceTertiary)
                 .accessibilityElement(children: .combine)
@@ -35,7 +35,7 @@ struct MessageRow: View {
 
             if item.isQueued {
                 Label("Queued", systemImage: "clock")
-                    .font(.terracottaLabelSmall)
+                    .font(.appMicro)
                     .foregroundStyle(Color.onSurfaceTertiary)
                     .accessibilityIdentifier("knowledge.chat_queued")
             }
@@ -44,7 +44,7 @@ struct MessageRow: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let error = item.message.error, !error.isEmpty {
                         Text(error)
-                            .font(.terracottaBodySmall)
+                            .font(.appCaption)
                             .foregroundStyle(Color.statusDestructive)
                             .multilineTextAlignment(.trailing)
                     }
@@ -61,7 +61,7 @@ struct MessageRow: View {
             onRetrySend(text)
         } label: {
             Label("Retry", systemImage: "arrow.clockwise")
-                .font(.terracottaBodySmall.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.statusDestructive)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
