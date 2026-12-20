@@ -126,7 +126,7 @@ struct ChatStatusBanner: View {
     }
 
     private var bannerShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: style == .inline ? 14 : 16, style: .continuous)
+        RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
     }
 
     private var glass: Glass {

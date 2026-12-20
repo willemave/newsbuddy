@@ -26,7 +26,7 @@ struct MessageRow: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text("Still working")
-                        .font(.appMicro)
+                        .font(.appCaption2)
                 }
                 .foregroundStyle(Color.onSurfaceTertiary)
                 .accessibilityElement(children: .combine)
@@ -35,7 +35,7 @@ struct MessageRow: View {
 
             if item.isQueued {
                 Label("Queued", systemImage: "clock")
-                    .font(.appMicro)
+                    .font(.appCaption2)
                     .foregroundStyle(Color.onSurfaceTertiary)
                     .accessibilityIdentifier("knowledge.chat_queued")
             }

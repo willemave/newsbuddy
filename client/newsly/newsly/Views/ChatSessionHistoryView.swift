@@ -68,7 +68,8 @@ struct ChatSessionHistoryView: View {
                             text: $searchText
                         )
                         .padding(.horizontal, Spacing.appHorizontalMargin)
-                        .padding(.bottom, 4)
+                        .padding(.bottom, Spacing.xs)
+                        .readingWidth()
 
                         if let error = displayedErrorMessage {
                             KnowledgeTimelineInlineError(

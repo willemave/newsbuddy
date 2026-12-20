@@ -31,8 +31,9 @@ struct KnowledgeSearchView: View {
             searchField
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.vertical, 10)
+                .readingWidth()
 
-            Divider()
+            HairlineRule()
 
             List {
                 if trimmedQuery.count < 2 {

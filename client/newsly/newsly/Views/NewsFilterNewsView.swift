@@ -50,6 +50,7 @@ struct NewsFilterNewsView: View {
                             .font(.appFootnote)
                             .foregroundStyle(Color.onSurfaceSecondary)
                     }
+                    .readingWidth()
                 }
                 .buttonStyle(.plain)
                 .appListRow()

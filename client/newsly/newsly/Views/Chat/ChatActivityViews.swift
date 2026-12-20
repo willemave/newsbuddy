@@ -65,7 +65,14 @@ struct ThinkingBubbleView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(Color.surfaceContainer)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 16))
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: CornerRadius.badge,
+                bottomLeadingRadius: CornerRadius.control,
+                bottomTrailingRadius: CornerRadius.control,
+                topTrailingRadius: CornerRadius.control
+            )
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             isVisible = true

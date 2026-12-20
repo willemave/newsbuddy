@@ -107,7 +107,7 @@ struct TweetSuggestionsSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(creativityColor.opacity(0.2))
-                    .cornerRadius(8)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
             }
 
             // Slider row with voice button
@@ -151,7 +151,7 @@ struct TweetSuggestionsSheet: View {
         }
         .padding()
         .background(Color.surfaceSecondary)
-        .cornerRadius(12)
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
     }
 
     private var creativityColor: Color {
@@ -296,7 +296,7 @@ struct TweetSuggestionCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(styleColor(for: styleLabel))
-                    .cornerRadius(12)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
             }
 
             // Tweet Text

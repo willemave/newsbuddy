@@ -69,6 +69,7 @@ struct NewsFilterView: View {
                     .padding(.top, 8)
             }
             .padding(.bottom, 48)
+            .readingWidth()
         }
         .tint(Color.brandPrimary)
         .background(Color.surfacePrimary.ignoresSafeArea())

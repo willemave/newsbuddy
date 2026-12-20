@@ -235,12 +235,14 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
 
 /// Hairline between rows of the same day group, aligned with the text column.
 struct KnowledgeTimelineRowDivider: View {
+    var readingWidth: CGFloat? = LayoutMetrics.readingWidth
+
     var body: some View {
         HairlineRule(
-            leadingInset: Spacing.appHorizontalMargin + KnowledgeTimelineArtwork.size + 12,
+            leadingInset: Spacing.appHorizontalMargin + KnowledgeTimelineArtwork.size + Spacing.md,
             trailingInset: Spacing.appHorizontalMargin
         )
-        .readingWidth()
+        .readingWidth(readingWidth)
     }
 }
 

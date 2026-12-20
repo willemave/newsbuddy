@@ -68,6 +68,6 @@ struct ExpandableSection<Content: View>: View {
 }
 
 private enum ExpandableSectionDesign {
-    static let cardPadding: CGFloat = 16
-    static let cardRadius: CGFloat = 14
+    static let cardPadding: CGFloat = Spacing.lg
+    static let cardRadius: CGFloat = CornerRadius.control
 }

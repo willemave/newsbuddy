@@ -8,7 +8,7 @@
 import SwiftUI
 
 enum SettingsCardShape {
-    static let cornerRadius: CGFloat = 22
+    static let cornerRadius: CGFloat = CornerRadius.card
     static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 }
 

@@ -290,8 +290,9 @@ struct BriefingLensPageView: View, Equatable {
             } else if let firstRunProgress, renderModel?.segments.isEmpty != false {
                 ScrollView {
                     BriefingTierProgressView(progress: firstRunProgress, title: lensTitle)
-                        .padding(.top, topContentInset + 24)
+                        .padding(.top, topContentInset + Spacing.xl)
                         .padding(.horizontal, Spacing.appHorizontalMargin)
+                        .readingWidth(readingWidth)
                 }
                 .contentMargins(.bottom, 40 + screenEdgeInsets.bottom)
                 // The bar supplies the status-bar part of the top inset.
@@ -320,7 +321,7 @@ struct BriefingLensPageView: View, Equatable {
                                 ForEach(renderModel.segments) { segmentModel in
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID {
-                                            KnowledgeTimelineRowDivider()
+                                            KnowledgeTimelineRowDivider(readingWidth: readingWidth)
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
@@ -352,6 +353,7 @@ struct BriefingLensPageView: View, Equatable {
 
                             if let firstRunProgress, firstRunProgress.processing > 0 || firstRunProgress.pendingSources > 0 || firstRunProgress.failed > 0 {
                                 BriefingTierProgressView(progress: firstRunProgress, title: lensTitle)
+                                    .padding(.horizontal, Spacing.appHorizontalMargin)
                                     .readingWidth(readingWidth)
                             }
 
@@ -562,8 +564,6 @@ struct BriefingLensPageView: View, Equatable {
                         .allowsHitTesting(false)
                 }
             }
-            // One centered column on wide screens; phones fill the margins.
-            .readingWidth()
         } else {
             BriefingSegmentView(
                 model: segmentModel,
@@ -812,8 +812,8 @@ struct BriefingTierProgressView: View {
             Text(title).font(.appTitle3).foregroundStyle(Color.onSurface)
             if !progress.sourceNames.isEmpty {
                 Text(progress.sourceNames.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.appSubheadline)
+                    .foregroundStyle(Color.onSurfaceSecondary)
             }
             if progress.sourceCount == 0 {
                 Text("Add a source to start reading here.")

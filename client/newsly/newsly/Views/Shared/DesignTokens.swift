@@ -176,7 +176,7 @@ extension Font {
 
     static let appControl = Font.appSans(size: 17, relativeTo: .body)
     static let appBody = Font.appSans(size: 16, relativeTo: .body)
-    static let appBodyItalic = Font.appSansItalic(size: 16, relativeTo: .callout)
+    static let appBodyItalic = Font.appSansItalic(size: 16, relativeTo: .body)
     static let appSubheadline = Font.appSans(size: 15, relativeTo: .subheadline)
     static let appSubheadlineItalic = Font.appSansItalic(size: 15, relativeTo: .subheadline)
     static let appBodyCompact = Font.appSans(size: 14, relativeTo: .subheadline)

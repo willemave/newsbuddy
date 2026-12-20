@@ -74,9 +74,9 @@ struct DetectedFeedCard: View {
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(16)
+        .padding(Spacing.lg)
         .background(Color.surfaceSecondary)
-        .cornerRadius(12)
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
     }
 }
 

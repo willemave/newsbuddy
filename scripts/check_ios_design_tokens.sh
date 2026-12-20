@@ -34,17 +34,18 @@ check_pattern \
   '\.frame\(height:\s*0\.5\)' \
   --glob '*.swift'
 
-# 3. Hand-set numeric cornerRadius literals in SwiftUI views instead of CornerRadius tokens.
+# 3. Hand-set numeric cornerRadius / uneven radius literals in SwiftUI views instead of CornerRadius tokens.
 check_pattern \
   "numeric cornerRadius literal in SwiftUI view (use CornerRadius.badge / .nestedControl / .control / .card)" \
-  '(RoundedRectangle\(cornerRadius:\s*[0-9]|\.glassCard\(cornerRadius:\s*[0-9])' \
+  '(RoundedRectangle\(\s*cornerRadius:\s*[0-9]|\.glassCard\(\s*cornerRadius:\s*[0-9]|\.cornerRadius\(\s*[0-9]|(top|bottom)(Leading|Trailing)Radius:\s*[0-9])' \
+  -U \
   --glob '*.swift' \
   --glob '!*DesignTokens.swift'
 
 # 4. Inline SwiftUI Font.appSans/appSerif(size:) calls outside DesignTokens/LayoutTokens.
 check_pattern \
   "inline SwiftUI Font.appSans/appSerif(size:) call (use a role token in DesignTokens.swift)" \
-  '\.font\(\s*\.app(Sans|Serif|SansItalic|SerifItalic)\(size:' \
+  '(^|[^A-Za-z0-9_])(Font)?\.app(Sans|Serif|SansItalic|SerifItalic)\(size:' \
   --glob '*.swift' \
   --glob '!*DesignTokens.swift' \
   --glob '!*LayoutTokens.swift'

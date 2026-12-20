@@ -99,7 +99,7 @@ struct LandingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
                 .background(Color.onboardingText)
-                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.card))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("auth.continue_with_apple")
