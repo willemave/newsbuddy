@@ -211,12 +211,15 @@ struct SwipeActionRow<Content: View>: View {
     @State private var offset: CGFloat = 0
     @State private var dragStartOffset: CGFloat = 0
     @State private var openSide: RowSwipeEdgeSide?
+    /// Tracks which edge's tray stays mounted through the close spring animation so
+    /// neither the tray nor a selected row's pill pops on frame 0 of closing.
+    @State private var activeSide: RowSwipeEdgeSide?
     @State private var isDragging = false
     @State private var isFullSwipeArmed = false
     @State private var fullSwipeHapticTrigger = 0
 
     private var isCompact: Bool { rowDensity == .compact }
-    private var isSwipeActive: Bool { isDragging || openSide != nil || abs(offset) > 0.5 }
+    private var isSwipeActive: Bool { isDragging || openSide != nil || activeSide != nil || abs(offset) > 0.5 }
     private var leadingTrayWidth: CGFloat {
         RowSwipeGeometry.trayWidth(actionCount: leading.actions.count, isCompact: isCompact)
     }
@@ -228,33 +231,33 @@ struct SwipeActionRow<Content: View>: View {
         content(isSwipeActive)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.surfacePrimary)
+            .accessibilityHidden(openSide != nil && !isDragging)
             .overlay {
                 if openSide != nil && !isDragging {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            closeAnimated()
-                        }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel("Close actions")
+                    Button(action: closeAnimated) {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close actions")
                 }
             }
             .offset(x: offset)
             .background {
-                if offset > 0.5, !leading.isEmpty {
+                if activeSide == .leading, !leading.isEmpty {
                     RowSwipeActionTray(
                         side: .leading,
                         actions: leading.actions,
-                        revealedWidth: offset,
+                        revealedWidth: max(offset, 0),
                         isCompact: isCompact,
                         isFullSwipeArmed: isFullSwipeArmed,
                         onTrigger: trigger
                     )
-                } else if offset < -0.5, !trailing.isEmpty {
+                } else if activeSide == .trailing, !trailing.isEmpty {
                     RowSwipeActionTray(
                         side: .trailing,
                         actions: trailing.actions,
-                        revealedWidth: -offset,
+                        revealedWidth: max(-offset, 0),
                         isCompact: isCompact,
                         isFullSwipeArmed: isFullSwipeArmed,
                         onTrigger: trigger
@@ -272,26 +275,32 @@ struct SwipeActionRow<Content: View>: View {
                 )
             )
             .clipped()
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            rowWidth = width
-        }
-        .onChange(of: coordinator?.openRowID) { _, currentOpenID in
-            guard currentOpenID != rowID, openSide != nil || (!isDragging && offset != 0) else {
-                return
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                rowWidth = width
             }
-            closeAnimated()
-        }
-        .onChange(of: trailing.actions.map(\.id)) { _, ids in
-            if openSide == .trailing {
-                reconcileOpenTray(actionCount: ids.count, side: .trailing)
+            .onChange(of: coordinator?.openRowID) { _, currentOpenID in
+                guard currentOpenID != rowID,
+                      openSide != nil || (!isDragging && (offset != 0 || activeSide != nil)) else {
+                    return
+                }
+                closeAnimated()
             }
-        }
-        .onChange(of: leading.actions.map(\.id)) { _, ids in
-            if openSide == .leading {
-                reconcileOpenTray(actionCount: ids.count, side: .leading)
+            .onChange(of: isCompact) { _, _ in
+                guard !isDragging, let side = openSide else { return }
+                let count = side == .leading ? leading.actions.count : trailing.actions.count
+                reconcileOpenTray(actionCount: count, side: side)
             }
-        }
-        .sensoryFeedback(.impact(weight: .medium), trigger: fullSwipeHapticTrigger)
+            .onChange(of: trailing.actions.map(\.id)) { _, ids in
+                if !isDragging, openSide == .trailing {
+                    reconcileOpenTray(actionCount: ids.count, side: .trailing)
+                }
+            }
+            .onChange(of: leading.actions.map(\.id)) { _, ids in
+                if !isDragging, openSide == .leading {
+                    reconcileOpenTray(actionCount: ids.count, side: .leading)
+                }
+            }
+            .sensoryFeedback(.impact(weight: .medium), trigger: fullSwipeHapticTrigger)
     }
 
     private func handleDragBegan() {
@@ -309,6 +318,11 @@ struct SwipeActionRow<Content: View>: View {
             trailingTrayWidth: trailingTrayWidth,
             trailingAllowsFullSwipe: trailing.allowsFullSwipe
         )
+        if nextOffset > 0.5 {
+            activeSide = .leading
+        } else if nextOffset < -0.5 {
+            activeSide = .trailing
+        }
         let armed = RowSwipeGeometry.isFullSwipeArmed(
             offset: nextOffset,
             rowWidth: rowWidth,
@@ -330,10 +344,19 @@ struct SwipeActionRow<Content: View>: View {
 
     private func handleDragEnded(_ translationX: CGFloat, velocityX: CGFloat, cancelled: Bool) {
         isDragging = false
-        let finalOffset = cancelled ? dragStartOffset : offset
-        let outcome: RowSwipeRelease = cancelled
-            ? .closed
-            : RowSwipeGeometry.resolveRelease(
+        let outcome: RowSwipeRelease
+        if cancelled {
+            outcome = .closed
+        } else {
+            let finalOffset = RowSwipeGeometry.dragOffset(
+                startOffset: dragStartOffset,
+                translationX: translationX,
+                leadingTrayWidth: leadingTrayWidth,
+                leadingAllowsFullSwipe: leading.allowsFullSwipe,
+                trailingTrayWidth: trailingTrayWidth,
+                trailingAllowsFullSwipe: trailing.allowsFullSwipe
+            )
+            outcome = RowSwipeGeometry.resolveRelease(
                 offset: finalOffset,
                 velocityX: velocityX,
                 rowWidth: rowWidth,
@@ -342,6 +365,7 @@ struct SwipeActionRow<Content: View>: View {
                 trailingTrayWidth: trailingTrayWidth,
                 trailingAllowsFullSwipe: trailing.allowsFullSwipe
             )
+        }
 
         switch outcome {
         case .commit(let side):
@@ -351,6 +375,7 @@ struct SwipeActionRow<Content: View>: View {
         case .open(let side):
             let target = side == .leading ? leadingTrayWidth : -trailingTrayWidth
             coordinator?.markOpen(rowID)
+            activeSide = side
             withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.press)) {
                 openSide = side
                 isFullSwipeArmed = false
@@ -372,6 +397,10 @@ struct SwipeActionRow<Content: View>: View {
             openSide = nil
             isFullSwipeArmed = false
             offset = 0
+        } completion: {
+            if !isDragging && openSide == nil && abs(offset) < 0.5 {
+                activeSide = nil
+            }
         }
     }
 
@@ -413,20 +442,23 @@ struct RowSwipeActionTray: View {
                 ForEach(orderedActions) { action in
                     let isPrimary = action.id == actions.first?.id
                     let width = buttonWidth(isPrimary: isPrimary)
-                    if width > 0.5 {
-                        Button {
-                            onTrigger(action)
-                        } label: {
-                            buttonLabel(for: action)
-                                .frame(width: width)
-                                .frame(maxHeight: .infinity)
-                                .background(action.tint)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(action.title)
-                        .accessibilityIdentifier(ifPresent: action.accessibilityIdentifier)
+                    let isVisible = width > 1
+                    Button {
+                        onTrigger(action)
+                    } label: {
+                        buttonLabel(for: action)
+                            .frame(width: width)
+                            .frame(maxHeight: .infinity)
+                            .background(action.tint)
+                            .clipped()
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .opacity(isVisible ? 1 : 0)
+                    .allowsHitTesting(isVisible)
+                    .accessibilityHidden(!isVisible)
+                    .accessibilityLabel(action.title)
+                    .accessibilityIdentifier(ifPresent: action.accessibilityIdentifier)
                 }
             }
             .frame(width: max(revealedWidth, 0), alignment: side == .leading ? .leading : .trailing)
@@ -461,6 +493,7 @@ struct RowSwipeActionTray: View {
                 Text(action.title)
                     .font(.appFootnote.weight(.semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(Color.white)
             .padding(.horizontal, Spacing.xs)

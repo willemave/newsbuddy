@@ -44,6 +44,7 @@ struct BriefingSourceListRow: View {
         .matchedContentZoomSource(id: card.contentId, namespace: contentTransitionNamespace)
         .sensoryFeedback(.impact(weight: .light), trigger: markReadFeedbackTrigger)
         .sensoryFeedback(.success, trigger: isSaved) { wasSaved, saved in !wasSaved && saved }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
     }
 
@@ -88,9 +89,11 @@ struct BriefingSourceListRow: View {
             }
         }
         .background {
-            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-                .fill(isSelected && !isSwipeActive ? Color.surfaceContainer : Color.surfacePrimary.opacity(0.001))
-                .padding(.horizontal, 6)
+            if isSelected && !isSwipeActive {
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                    .fill(Color.surfaceContainer)
+                    .padding(.horizontal, 6)
+            }
         }
         .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.readDim), value: isRead)
     }

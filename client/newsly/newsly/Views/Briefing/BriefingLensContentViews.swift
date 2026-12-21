@@ -472,6 +472,9 @@ struct BriefingLensPageView: View, Equatable {
         }
         .environment(\.listRowDensity, rowDensity)
         .environment(\.rowSwipeCoordinator, rowSwipeCoordinator)
+        .onChange(of: selectedSourceKey) { _, _ in
+            rowSwipeCoordinator.closeAll()
+        }
         .onChange(of: documentGeneration) { _, _ in
             resetPresentationForDocumentReplacement()
         }
