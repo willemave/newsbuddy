@@ -6,8 +6,15 @@ import XCTest
 final class RowSwipeTests: XCTestCase {
     func testTrayWidthsFollowRegularAndCompactButtonSpecs() {
         XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 0, isCompact: false), 0)
-        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 2, isCompact: false), 148)
-        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 2, isCompact: true), 112)
+        // Regular: 12 + 60 + 8 + 60 + 12 = 152 pt; 1 pill: 12 + 60 + 12 = 84 pt.
+        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 2, isCompact: false), 152)
+        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 1, isCompact: false), 84)
+        // Compact 300 pt sidebar: 12 + 44 + 8 + 44 + 12 = 120 pt; 1 circle: 12 + 44 + 12 = 68 pt.
+        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 2, isCompact: true), 120)
+        XCTAssertEqual(RowSwipeGeometry.trayWidth(actionCount: 1, isCompact: true), 68)
+        // Armed full-swipe pill holds the 12 pt inset on both ends.
+        XCTAssertEqual(RowSwipeGeometry.armedPillWidth(revealedWidth: 220, isCompact: false), 196)
+        XCTAssertEqual(RowSwipeGeometry.armedPillWidth(revealedWidth: 180, isCompact: true), 156)
     }
 
     func testDragOffsetBlocksDisabledEdgeAndRubberBandsNonFullSwipeEdge() {
@@ -49,9 +56,9 @@ final class RowSwipeTests: XCTestCase {
 
     func testReleaseResolvesCommitOpenAndClosedAcrossEdges() {
         let rowWidth: CGFloat = 390
-        let tray: CGFloat = 148
+        let tray: CGFloat = 152
         let fullSwipe = RowSwipeGeometry.fullSwipeThreshold(rowWidth: rowWidth, trayWidth: tray)
-        XCTAssertEqual(fullSwipe, 192, accuracy: 0.001)
+        XCTAssertEqual(fullSwipe, 196, accuracy: 0.001)
 
         // Full swipe on trailing commits Read when allowed.
         XCTAssertEqual(

@@ -240,27 +240,33 @@ private struct KnowledgeSwipeHintModifier: ViewModifier {
     }
 }
 
-/// Static copy of the leading swipe actions, mirroring the system's round buttons with captions.
+/// Static copy of the leading swipe actions, mirroring the shared 60×40 pt capsule pills.
 private struct KnowledgeSwipeHintActions: View {
-    private static let actionWidth: CGFloat = 70
-    static let width = actionWidth * CGFloat(KnowledgeSourceAction.leading.count)
+    static let width = RowSwipeGeometry.trayWidth(
+        actionCount: KnowledgeSourceAction.leading.count,
+        isCompact: false
+    )
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: RowSwipeGeometry.buttonGap) {
             ForEach(KnowledgeSourceAction.leading, id: \.self) { action in
                 VStack(spacing: 5) {
                     Image(systemName: action.systemImage)
-                        .font(.appSymbol(size: 15, weight: .semibold))
+                        .font(.appSymbol(size: 17, weight: .medium))
                         .foregroundStyle(.white)
-                        .frame(width: 58, height: 40)
+                        .frame(
+                            width: RowSwipeGeometry.regularPillWidth,
+                            height: RowSwipeGeometry.regularPillHeight
+                        )
                         .background(action.tint, in: Capsule())
                     Text(action.title)
-                        .font(.appCaption2)
+                        .font(.appCaption2.weight(.semibold))
                         .foregroundStyle(Color.onSurfaceSecondary)
                 }
-                .frame(width: Self.actionWidth)
+                .frame(width: RowSwipeGeometry.regularPillWidth)
             }
         }
+        .padding(.horizontal, RowSwipeGeometry.edgeInset)
         .frame(width: Self.width)
     }
 }

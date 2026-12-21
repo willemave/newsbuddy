@@ -41,10 +41,13 @@ enum RowSwipeRelease: Equatable, Sendable {
     case commit(RowSwipeEdgeSide)
 }
 
-/// Pure geometry and threshold rules for standard iOS row swipe buttons.
+/// Pure geometry and threshold rules for standard iOS pill row swipe buttons.
 enum RowSwipeGeometry {
-    static let regularButtonWidth: CGFloat = 74
-    static let compactButtonWidth: CGFloat = 56
+    static let regularPillWidth: CGFloat = 60
+    static let regularPillHeight: CGFloat = 40
+    static let compactPillDiameter: CGFloat = 44
+    static let buttonGap: CGFloat = Spacing.sm
+    static let edgeInset: CGFloat = Spacing.md
     static let openFractionThreshold: CGFloat = 0.42
     static let flickVelocityThreshold: CGFloat = 350
     static let flickMinimumTravel: CGFloat = 24
@@ -52,13 +55,26 @@ enum RowSwipeGeometry {
     static let fullSwipeExtraTravel: CGFloat = 44
     static let rubberBandFactor: CGFloat = 0.25
 
-    static func buttonWidth(isCompact: Bool) -> CGFloat {
-        isCompact ? compactButtonWidth : regularButtonWidth
+    static func pillWidth(isCompact: Bool) -> CGFloat {
+        isCompact ? compactPillDiameter : regularPillWidth
+    }
+
+    static func pillHeight(isCompact: Bool) -> CGFloat {
+        isCompact ? compactPillDiameter : regularPillHeight
     }
 
     static func trayWidth(actionCount: Int, isCompact: Bool) -> CGFloat {
         guard actionCount > 0 else { return 0 }
-        return CGFloat(actionCount) * buttonWidth(isCompact: isCompact)
+        let width = pillWidth(isCompact: isCompact)
+        return edgeInset * 2
+            + CGFloat(actionCount) * width
+            + CGFloat(actionCount - 1) * buttonGap
+    }
+
+    /// Width of the armed primary pill during a full swipe, holding the 12 pt
+    /// edge inset on both ends while stretching toward the sliding row.
+    static func armedPillWidth(revealedWidth: CGFloat, isCompact: Bool) -> CGFloat {
+        max(pillWidth(isCompact: isCompact), revealedWidth - edgeInset * 2)
     }
 
     static func fullSwipeThreshold(rowWidth: CGFloat, trayWidth: CGFloat) -> CGFloat {
@@ -417,9 +433,11 @@ struct SwipeActionRow<Content: View>: View {
     }
 }
 
-/// Square-cornered full-height swipe action tray behind a swiped row.
-/// Leading lays actions outermost-first (left-to-right); trailing mirrors them
-/// so index 0 always hugs the screen or pane edge.
+/// Fixed-size pill swipe action tray sitting flat on the page surface behind a
+/// swiped row (60×40 pt capsules with caption below on regular rows; 44 pt
+/// icon-only circles on 300 pt compact sidebar rows). Leading lays actions
+/// outermost-first (left-to-right); trailing mirrors them so index 0 always hugs
+/// the 12 pt outer edge inset and stretches smoothly on full-swipe arm.
 struct RowSwipeActionTray: View {
     let side: RowSwipeEdgeSide
     let actions: [RowSwipeAction]
@@ -432,36 +450,64 @@ struct RowSwipeActionTray: View {
         side == .leading ? actions : Array(actions.reversed())
     }
 
+    private var naturalTrayWidth: CGFloat {
+        RowSwipeGeometry.trayWidth(actionCount: actions.count, isCompact: isCompact)
+    }
+
+    private var revealProgress: CGFloat {
+        guard naturalTrayWidth > 0 else { return 0 }
+        return min(max(revealedWidth / naturalTrayWidth, 0), 1)
+    }
+
+    private var revealScale: CGFloat {
+        0.72 + 0.28 * revealProgress
+    }
+
+    private var revealOpacity: Double {
+        Double(min(max(revealProgress * 1.8, 0), 1))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             if side == .trailing {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 0) {
+            HStack(alignment: .center, spacing: isFullSwipeArmed ? 0 : RowSwipeGeometry.buttonGap) {
                 ForEach(orderedActions) { action in
                     let isPrimary = action.id == actions.first?.id
-                    let width = buttonWidth(isPrimary: isPrimary)
-                    let isVisible = width > 1
+                    let isVisible = !isFullSwipeArmed || isPrimary
+                    let pillWidth = isFullSwipeArmed
+                        ? (isPrimary
+                            ? RowSwipeGeometry.armedPillWidth(
+                                revealedWidth: revealedWidth,
+                                isCompact: isCompact
+                            )
+                            : 0)
+                        : RowSwipeGeometry.pillWidth(isCompact: isCompact)
+
                     Button {
                         onTrigger(action)
                     } label: {
-                        buttonLabel(for: action)
-                            .frame(width: width)
-                            .frame(maxHeight: .infinity)
-                            .background(action.tint)
-                            .clipped()
-                            .contentShape(Rectangle())
+                        pillButtonContent(for: action, pillWidth: pillWidth)
                     }
                     .buttonStyle(.plain)
-                    .opacity(isVisible ? 1 : 0)
-                    .allowsHitTesting(isVisible)
+                    .frame(width: isVisible ? pillWidth : 0)
+                    .clipped()
+                    .opacity(isVisible ? revealOpacity : 0)
+                    .scaleEffect(isVisible ? revealScale : 0.72)
+                    .allowsHitTesting(isVisible && revealProgress > 0.35)
                     .accessibilityHidden(!isVisible)
                     .accessibilityLabel(action.title)
                     .accessibilityIdentifier(ifPresent: action.accessibilityIdentifier)
                 }
             }
-            .frame(width: max(revealedWidth, 0), alignment: side == .leading ? .leading : .trailing)
+            .padding(.horizontal, RowSwipeGeometry.edgeInset)
+            .frame(
+                width: max(revealedWidth, 0),
+                alignment: side == .leading ? .leading : .trailing
+            )
+            .frame(maxHeight: .infinity, alignment: .center)
             .clipped()
 
             if side == .leading {
@@ -469,34 +515,35 @@ struct RowSwipeActionTray: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func buttonWidth(isPrimary: Bool) -> CGFloat {
-        let clamped = max(revealedWidth, 0)
-        guard !actions.isEmpty else { return 0 }
-        if isFullSwipeArmed {
-            return isPrimary ? clamped : 0
-        }
-        return clamped / CGFloat(actions.count)
+        .background(Color.surfacePrimary)
     }
 
     @ViewBuilder
-    private func buttonLabel(for action: RowSwipeAction) -> some View {
+    private func pillButtonContent(for action: RowSwipeAction, pillWidth: CGFloat) -> some View {
+        let pillHeight = RowSwipeGeometry.pillHeight(isCompact: isCompact)
         if isCompact {
             Image(systemName: action.systemImage)
                 .font(.appSymbol(size: 17, weight: .medium))
                 .foregroundStyle(Color.white)
+                .frame(width: pillWidth, height: pillHeight)
+                .background(action.tint, in: Capsule())
+                .contentShape(Capsule())
         } else {
-            VStack(spacing: Spacing.xs) {
+            VStack(spacing: 5) {
                 Image(systemName: action.systemImage)
                     .font(.appSymbol(size: 17, weight: .medium))
+                    .foregroundStyle(Color.white)
+                    .frame(width: pillWidth, height: pillHeight)
+                    .background(action.tint, in: Capsule())
+
                 Text(action.title)
-                    .font(.appFootnote.weight(.semibold))
+                    .font(.appCaption2.weight(.semibold))
+                    .foregroundStyle(Color.onSurfaceSecondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, Spacing.xs)
+            .frame(width: pillWidth)
+            .contentShape(Rectangle())
         }
     }
 }
