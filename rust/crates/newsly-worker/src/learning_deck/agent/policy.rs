@@ -76,7 +76,7 @@ mod tests {
     fn claude_routing_enables_preserved_thinking_only_through_openrouter() {
         for model in [
             super::super::DEFAULT_MODEL_SPEC,
-            "openrouter: anthropic/claude-sonnet-5.5 ",
+            "openrouter: anthropic/claude-sonnet-5.6 ",
         ] {
             let parameters = learning_deck_model_parameters(&ModelSpec::parse(model).unwrap());
             assert_eq!(

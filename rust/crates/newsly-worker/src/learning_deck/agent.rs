@@ -43,7 +43,7 @@ mod session;
 #[path = "agent/validation.rs"]
 mod validation;
 
-const DEFAULT_MODEL_SPEC: &str = "openrouter:anthropic/claude-sonnet-5.5";
+const DEFAULT_MODEL_SPEC: &str = "openrouter:anthropic/claude-sonnet-5.6";
 const INPUT_SOURCE_TEXT: &str = "input/source.txt";
 const INPUT_SOURCE_SNAPSHOT: &str = "input/source-snapshot.json";
 const INPUT_INTERESTS: &str = "input/interests.txt";
