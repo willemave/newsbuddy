@@ -22,10 +22,10 @@ use super::storage::ImageFileStore;
 
 #[derive(Debug, Clone)]
 pub struct ImageWorkerServices {
-    pool: PgPool,
-    gateway: ImageGenerationGateway,
-    file_store: ImageFileStore,
-    queue: QueueKernel,
+    pub(super) pool: PgPool,
+    pub(super) gateway: ImageGenerationGateway,
+    pub(super) file_store: ImageFileStore,
+    pub(super) queue: QueueKernel,
     briefing_debounce_seconds: i64,
     briefing_batch_minimum: i64,
 }

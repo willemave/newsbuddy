@@ -13214,6 +13214,8 @@
           "url",
           "image_url",
           "thumbnail_url",
+          "favicon_url",
+          "favicon_has_dark_glyph",
           "published_at",
           "content_type",
           "duration_seconds",
@@ -13281,6 +13283,17 @@
               "string",
               "null"
             ]
+          },
+          "favicon_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server-cached, normalized 64x64 publisher favicon URL (`/static/images/favicons/...`)."
+          },
+          "favicon_has_dark_glyph": {
+            "type": "boolean",
+            "description": "True when the cached favicon is a transparent dark-ink glyph needing light backing in dark mode."
           },
           "published_at": {
             "type": [

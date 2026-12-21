@@ -6,7 +6,9 @@ use newsly_providers::ImageGenerationGateway;
 use newsly_queue::{QueueKernel, TaskType};
 use newsly_worker::HandlerRegistry;
 use newsly_worker::config::ImageWorkerProcessConfig;
-use newsly_worker::image_generation::{GenerateImageHandler, ImageFileStore, ImageWorkerServices};
+use newsly_worker::image_generation::{
+    GenerateImageHandler, ImageFileStore, ImageWorkerServices, ResolveSiteFaviconHandler,
+};
 use newsly_worker::process::{
     QueueWorkerRunConfig, initialize_observability, notification_database_url, run_queue_worker,
 };
@@ -39,7 +41,8 @@ pub(crate) async fn main() -> Result<()> {
     ));
 
     let mut handlers = HandlerRegistry::new();
-    handlers.register(GenerateImageHandler::new(services))?;
+    handlers.register(GenerateImageHandler::new(Arc::clone(&services)))?;
+    handlers.register(ResolveSiteFaviconHandler::new(services))?;
     run_queue_worker(
         database,
         queue,
@@ -50,8 +53,8 @@ pub(crate) async fn main() -> Result<()> {
             worker_id: &config.worker_id,
             lease_duration: config.lease_duration,
             max_retries: config.max_retries,
-            task_types: &[TaskType::GenerateImage],
-            task_type_filter: Some(TaskType::GenerateImage),
+            task_types: &[TaskType::GenerateImage, TaskType::ResolveSiteFavicon],
+            task_type_filter: None,
         },
     )
     .await

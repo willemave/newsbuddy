@@ -27,6 +27,16 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-21 — `art/hybrid-favicons-sonnet56` — Hybrid per-host site favicons + Learning Deck Sonnet 5.6
+
+- **Status:** Complete; ready to merge and deploy.
+- **Scope:** `newsly-db` (`site_favicons` migration + repository + shared idempotent `resolve_favicon_host`), `newsly-providers` (`site_favicon` SSRF-safe fetcher + Runware `runware:100@1` 512×512 site emblem path), `newsly-queue` (`TaskType::ResolveSiteFavicon` + contract schema/catalog), `newsly-worker` (`ResolveSiteFaviconHandler` on `image_worker`, `ProcessNewsItem` enqueue, `learning_deck` default rev to `openrouter:anthropic/claude-sonnet-5.6`), `newsly-scheduler` (bounded favicon backfill sweep), `newsly-contracts` + `newsly-api` (`BriefingSourceDto.favicon_url` / `favicon_has_dark_glyph`), `client/newsly/` (`BriefingSourceMark`, `ReaderPalette`, `DesignTokens`, `BriefingModelCopies`, `BriefingStoryRowTests`), `docs/laws/briefing.md`, `docs/laws/processing-and-reliability.md`, `docs/architecture.md`, `docs/initiatives/2026-10-05-model-audit.md`.
+- **Decisions:**
+  - Adopted Opus 5.5 planning and implementation verification refinements: keep `GET /api/briefing/lenses/{lens_key}` strictly read-only, backfill existing hosts via bounded scheduler sweep + `ProcessNewsItem`, deduplicate tasks via `site-favicon:{host}` at priority `-10` on `image_worker` so infographics are never starved, store content-addressed 64×64 PNGs under `IMAGES_BASE_DIR/favicons/` outside `artifact_cleanup`, use a dedicated 512×512 `steps: 4` no-text Runware FLUX schnell request with no Google fallback, preserve existing `ready` favicons on 30-day refreshes without downgrading or re-spending Runware, make `strip_host_prefixes` idempotent, upsert DB before publishing staged file, and add lenient Swift defaults so existing `BriefingSnapshotStore` caches decode cleanly.
+  - Verified `anthropic/claude-sonnet-5.6` live on OpenRouter with `max_tokens: 128000`, `reasoning: {enabled: true, effort: "high"}`, and `cache_control: {type: "ephemeral"}`.
+- **Validation:** `scripts/architecture_guard.sh` (995 files, wire/design-token/contract drift OK), `cargo clippy --workspace --all-targets --locked -- -D warnings`, `SQLX_OFFLINE=true cargo check --workspace --all-targets --locked --offline`, `cargo sqlx prepare --workspace --check`, full Rust workspace tests (including new `site_favicons`, `scheduled_backfill`, `finalizer`, `task_contract_corpus`, and `ownership_manifest` tests), isolated Python islands (`68` extractor + `214` evals, ruff + mypy clean), `869/869` `newslyTests` unit tests, and iOS `Release` device build (`generic/platform=iOS`). No maintained Maestro full-suite runner exists; native XCTest + GitHub quality workflow are the release gate.
+- **Remaining:** Push tested SHA to `origin/main` and verify production deployment.
+
 ### 2026-12-21 — `art/row-swipe-actions` — Standard iOS row-button swipe actions across all row layouts
 
 - **Status:** Complete on branch; ready for review/merge.

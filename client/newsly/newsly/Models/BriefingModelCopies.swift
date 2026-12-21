@@ -76,6 +76,8 @@ extension APIBriefingSource {
             url: url,
             imageUrl: imageUrl,
             thumbnailUrl: thumbnailUrl,
+            faviconUrl: faviconUrl,
+            faviconHasDarkGlyph: faviconHasDarkGlyph,
             publishedAt: publishedAt,
             contentType: contentType,
             durationSeconds: durationSeconds,

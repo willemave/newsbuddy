@@ -108,7 +108,7 @@
     {
       "category": "tasks",
       "path": "tasks/catalog.json",
-      "sha256": "a56d886323b7099ad88f6ef9811424f5f3907b392556118611bc3fe3509ff465"
+      "sha256": "fe69cf8466ca1eb57f34d1075c9fb4cbcd50595de351dd8c8b47b305a62d9109"
     },
     {
       "category": "tasks",
@@ -194,6 +194,11 @@
       "category": "tasks",
       "path": "tasks/queue-transitions.json",
       "sha256": "5cc916ce2f3bc36b682f43783bdfbd2773ac7c80c220fb59626b3c8ae71b944e"
+    },
+    {
+      "category": "tasks",
+      "path": "tasks/resolve_site_favicon.schema.json",
+      "sha256": "e16e24ef8f46d94cf9e436f4998d6047acf9ff1811b246a30681b32adc6c4b24"
     },
     {
       "category": "tasks",

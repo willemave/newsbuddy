@@ -11,6 +11,8 @@ struct BriefingStoryRowModel {
     let newestPublishedAt: Date
     let allSourceKeys: [String]
     let leadMark: String
+    let leadFaviconURL: URL?
+    let leadFaviconHasDarkGlyph: Bool
     let eyebrowText: String
     let compactEyebrowText: String
     let sourceCountLabel: String?
@@ -40,6 +42,8 @@ struct BriefingStoryRowModel {
         self.newestPublishedAt = group.newestPublishedAt
         self.allSourceKeys = uniqueBriefingSourceKeys(combinedKeys)
         self.leadMark = Self.sourceMark(for: lead)
+        self.leadFaviconURL = Self.faviconURL(for: lead)
+        self.leadFaviconHasDarkGlyph = lead.faviconHasDarkGlyph
         self.eyebrowText = Self.formatEyebrow(
             leadSource: lead,
             newestPublishedAt: group.newestPublishedAt
@@ -101,8 +105,13 @@ struct BriefingStoryRowModel {
         }
     }
 
+    /// Server-cached per-host favicon URL resolved against the active API origin.
+    static func faviconURL(for source: APIBriefingSource) -> URL? {
+        ServerImageURL.resolve(source.faviconUrl)
+    }
+
     /// Compact 1–2 character monogram for the publisher (or aggregator fallback),
-    /// rendered locally without external favicon requests.
+    /// shown immediately while no server-cached favicon is ready.
     static func sourceMark(for source: APIBriefingSource) -> String {
         if let publisher = source.publisher?.trimmingCharacters(in: .whitespacesAndNewlines),
            !publisher.isEmpty {
@@ -185,16 +194,24 @@ struct BriefingStoryRowModel {
     }
 }
 
-/// Local typographic outlet mark used on the eyebrow and related coverage lines.
+/// Outlet mark used on the eyebrow and related coverage lines: renders the server-cached
+/// site favicon (or fallback emblem) at muted opacity with instant monogram fallback and
+/// warm dark-mode backing for transparent dark-ink glyphs.
 private struct BriefingSourceMark: View {
     let text: String
+    var faviconURL: URL? = nil
+    var hasDarkGlyph: Bool = false
     var compact: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption2) private var scaleFactor: CGFloat = 1
 
     private var clampedScale: CGFloat { min(max(scaleFactor, 1), 1.35) }
     private var dimension: CGFloat { ((compact ? 15 : 17) * clampedScale).rounded() }
     private var cornerRadius: CGFloat { CornerRadius.badge }
+    private var iconOpacity: Double { compact ? 0.70 : 0.78 }
+    private var iconSaturation: Double { compact ? 0.85 : 0.88 }
+    private var needsDarkRescueBacking: Bool { colorScheme == .dark && hasDarkGlyph }
     private var fontSize: CGFloat {
         let base: CGFloat = text.count > 1
             ? (compact ? 7.5 : 8.5)
@@ -203,21 +220,49 @@ private struct BriefingSourceMark: View {
     }
 
     var body: some View {
+        Group {
+            if let faviconURL {
+                CachedAsyncImage(
+                    url: faviconURL,
+                    targetSize: CGSize(width: dimension, height: dimension)
+                ) { image in
+                    image
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .padding(needsDarkRescueBacking ? 1 : 0)
+                        .opacity(iconOpacity)
+                        .saturation(iconSaturation)
+                        .frame(width: dimension, height: dimension)
+                        .background(
+                            needsDarkRescueBacking
+                                ? Color.faviconDarkRescueSurface
+                                : Color.surfaceSecondary
+                        )
+                } placeholder: {
+                    monogramView
+                }
+            } else {
+                monogramView
+            }
+        }
+        .frame(width: dimension, height: dimension)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Color.outlineVariant, lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
+    }
+
+    private var monogramView: some View {
         Text(text)
             .font(.custom(AppFontFamily.sans, fixedSize: fontSize).weight(.bold))
             .foregroundStyle(Color.onSurfaceSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .frame(width: dimension, height: dimension)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.outlineVariant, lineWidth: 0.5)
-            )
-            .accessibilityHidden(true)
+            .background(Color.surfaceContainer)
     }
 }
 
@@ -321,7 +366,12 @@ struct BriefingStoryRowView: View {
             onOpenSource(leadKey)
         } label: {
             HStack(alignment: .center, spacing: metrics.eyebrowSpacing) {
-                BriefingSourceMark(text: story.leadMark, compact: metrics.usesCompactSourceMark)
+                BriefingSourceMark(
+                    text: story.leadMark,
+                    faviconURL: story.leadFaviconURL,
+                    hasDarkGlyph: story.leadFaviconHasDarkGlyph,
+                    compact: metrics.usesCompactSourceMark
+                )
                 Text(metrics.usesCompactEyebrow ? story.compactEyebrowText : story.eyebrowText)
                     .kicker(color: metrics.eyebrowColor)
                     .lineLimit(1)
@@ -434,6 +484,8 @@ struct BriefingStoryRowView: View {
                         HStack(alignment: .center, spacing: 6) {
                             BriefingSourceMark(
                                 text: BriefingStoryRowModel.sourceMark(for: source),
+                                faviconURL: BriefingStoryRowModel.faviconURL(for: source),
+                                hasDarkGlyph: source.faviconHasDarkGlyph,
                                 compact: true
                             )
                             if let publisher {
@@ -455,6 +507,8 @@ struct BriefingStoryRowView: View {
                     HStack(alignment: .center, spacing: metrics.relatedRowSpacing) {
                         BriefingSourceMark(
                             text: BriefingStoryRowModel.sourceMark(for: source),
+                            faviconURL: BriefingStoryRowModel.faviconURL(for: source),
+                            hasDarkGlyph: source.faviconHasDarkGlyph,
                             compact: true
                         )
                         HStack(alignment: .firstTextBaseline, spacing: 4) {

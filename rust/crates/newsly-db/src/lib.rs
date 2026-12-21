@@ -75,6 +75,7 @@ mod scrape;
 mod scraper_configs;
 mod scraper_stats;
 mod share_actions;
+pub mod site_favicons;
 mod stats;
 mod task_sandboxes;
 mod users;

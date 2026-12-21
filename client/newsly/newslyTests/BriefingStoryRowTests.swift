@@ -280,6 +280,67 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertNotEqual(ReadStateStyle.dimOpacity, ReadStateStyle.thumbnailSaturation)
     }
 
+    func testStoryRowResolvesFaviconPreservesOnMarkReadAndDecodesLegacyPayload() throws {
+        let source = makeNewsSource(
+            id: 42,
+            title: "NYT Story",
+            publisher: "The New York Times",
+            aggregator: "memeorandum",
+            faviconUrl: "/static/images/favicons/abc123-def456.png",
+            faviconHasDarkGlyph: true
+        )
+        let segment = APIBriefingSegment(
+            id: 42,
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            status: "active",
+            kind: .story_group,
+            storyGroup: APIBriefingStoryGroup(
+                leadSourceKey: source.sourceKey,
+                relatedSourceKeys: [],
+                sourceCount: 1,
+                newestPublishedAt: Date(timeIntervalSince1970: 1_800_000_000)
+            ),
+            narrationText: source.title,
+            blocks: [],
+            sourceKeys: [source.sourceKey]
+        )
+
+        let row = try XCTUnwrap(BriefingStoryRowModel(segment: segment, sourcesByKey: [source.sourceKey: source]))
+        XCTAssertEqual(row.leadFaviconURL?.path, "/static/images/favicons/abc123-def456.png")
+        XCTAssertTrue(row.leadFaviconHasDarkGlyph)
+
+        let readCopy = source.markedRead()
+        XCTAssertTrue(readCopy.read)
+        XCTAssertEqual(readCopy.faviconUrl, source.faviconUrl)
+        XCTAssertTrue(readCopy.faviconHasDarkGlyph)
+
+        // Legacy cached snapshot JSON omitting favicon_url and favicon_has_dark_glyph must decode cleanly.
+        let legacyJSON = """
+        {
+          "source_key": "news:99",
+          "kind": "news",
+          "id": 99,
+          "title": "Legacy cached row",
+          "publisher": "Reuters",
+          "aggregator": "techmeme",
+          "summary": null,
+          "key_points": null,
+          "url": "https://reuters.com/story",
+          "image_url": null,
+          "thumbnail_url": null,
+          "published_at": "2026-12-21T12:00:00Z",
+          "content_type": "news",
+          "duration_seconds": null,
+          "reading_minutes": null,
+          "read": false,
+          "discussion": null
+        }
+        """
+        let decoded = try JSONDecoder().decode(APIBriefingSource.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(decoded.faviconUrl)
+        XCTAssertFalse(decoded.faviconHasDarkGlyph)
+    }
+
     private func makeNewsSource(
         id: Int,
         title: String,
@@ -288,7 +349,9 @@ final class BriefingStoryRowTests: XCTestCase {
         summary: String? = nil,
         keyPoints: [String]? = nil,
         read: Bool = false,
-        commentCount: Int? = nil
+        commentCount: Int? = nil,
+        faviconUrl: String? = nil,
+        faviconHasDarkGlyph: Bool = false
     ) -> APIBriefingSource {
         APIBriefingSource(
             sourceKey: "news:\(id)",
@@ -302,6 +365,8 @@ final class BriefingStoryRowTests: XCTestCase {
             url: "https://example.com/\(id)",
             imageUrl: nil,
             thumbnailUrl: nil,
+            faviconUrl: faviconUrl,
+            faviconHasDarkGlyph: faviconHasDarkGlyph,
             publishedAt: Date(timeIntervalSince1970: 1_800_000_000),
             contentType: .news,
             durationSeconds: nil,

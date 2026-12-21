@@ -452,9 +452,28 @@ pub(super) async fn apply_processing(
             .execute(&mut **transaction)
             .await?;
         }
-        let prepare = EnqueueRequest::prepare_news_lens(representative_id);
+        let mut followups = vec![EnqueueRequest::prepare_news_lens(representative_id)];
+        if let Some(host) = newsly_db::news_publisher::resolve_favicon_host(
+            row.article_domain.as_deref(),
+            row.article_url.as_deref(),
+            row.canonical_story_url.as_deref(),
+        ) && newsly_db::site_favicons::host_needs_resolution(transaction, &host, Utc::now())
+            .await?
+        {
+            let publisher = newsly_db::news_publisher::resolve_news_publisher(
+                &row.raw_metadata,
+                row.article_domain.as_deref(),
+                row.source_label.as_deref(),
+                row.article_url.as_deref(),
+                row.canonical_story_url.as_deref(),
+            );
+            followups.push(EnqueueRequest::resolve_site_favicon(
+                &host,
+                publisher.as_deref(),
+            ));
+        }
         queue
-            .enqueue_many_in_transaction(transaction, vec![prepare])
+            .enqueue_many_in_transaction(transaction, followups)
             .await?;
         enqueue_ready_fanout(transaction, queue, plan).await?;
     }

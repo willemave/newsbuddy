@@ -2716,6 +2716,8 @@ struct APIBriefingSource: Codable {
     let url: String?
     let imageUrl: String?
     let thumbnailUrl: String?
+    let faviconUrl: String?
+    let faviconHasDarkGlyph: Bool
     let publishedAt: Date?
     let contentType: APIContentType?
     let durationSeconds: Int?
@@ -2735,6 +2737,8 @@ struct APIBriefingSource: Codable {
         url: String?,
         imageUrl: String?,
         thumbnailUrl: String?,
+        faviconUrl: String? = nil,
+        faviconHasDarkGlyph: Bool = false,
         publishedAt: Date?,
         contentType: APIContentType?,
         durationSeconds: Int?,
@@ -2753,6 +2757,8 @@ struct APIBriefingSource: Codable {
         self.url = url
         self.imageUrl = imageUrl
         self.thumbnailUrl = thumbnailUrl
+        self.faviconUrl = faviconUrl
+        self.faviconHasDarkGlyph = faviconHasDarkGlyph
         self.publishedAt = publishedAt
         self.contentType = contentType
         self.durationSeconds = durationSeconds
@@ -2773,6 +2779,8 @@ struct APIBriefingSource: Codable {
         case url = "url"
         case imageUrl = "image_url"
         case thumbnailUrl = "thumbnail_url"
+        case faviconUrl = "favicon_url"
+        case faviconHasDarkGlyph = "favicon_has_dark_glyph"
         case publishedAt = "published_at"
         case contentType = "content_type"
         case durationSeconds = "duration_seconds"
@@ -2794,6 +2802,8 @@ struct APIBriefingSource: Codable {
         url = try container.decode(String?.self, forKey: .url)
         imageUrl = try container.decode(String?.self, forKey: .imageUrl)
         thumbnailUrl = try container.decode(String?.self, forKey: .thumbnailUrl)
+        faviconUrl = try container.decodeIfPresent(String.self, forKey: .faviconUrl) ?? nil
+        faviconHasDarkGlyph = try container.decodeIfPresent(Bool.self, forKey: .faviconHasDarkGlyph) ?? false
         if let publishedAtRaw = try container.decode(String?.self, forKey: .publishedAt) {
             guard let publishedAtParsed = ServerDate.parse(publishedAtRaw) else {
                 throw DecodingError.dataCorruptedError(forKey: .publishedAt, in: container, debugDescription: "Unparseable date for publishedAt")
@@ -2822,6 +2832,8 @@ struct APIBriefingSource: Codable {
         try container.encode(url, forKey: .url)
         try container.encode(imageUrl, forKey: .imageUrl)
         try container.encode(thumbnailUrl, forKey: .thumbnailUrl)
+        try container.encode(faviconUrl, forKey: .faviconUrl)
+        try container.encode(faviconHasDarkGlyph, forKey: .faviconHasDarkGlyph)
         try container.encode(publishedAt.map(ServerDate.format), forKey: .publishedAt)
         try container.encode(contentType, forKey: .contentType)
         try container.encode(durationSeconds, forKey: .durationSeconds)

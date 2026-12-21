@@ -143,6 +143,8 @@ pub struct NewsBriefingSourceProjection {
     pub processed_at: Option<DateTime<Utc>>,
     pub ingested_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+    pub favicon_url: Option<String>,
+    pub favicon_has_dark_glyph: bool,
     pub discussion: Option<BriefingDiscussionProjection>,
 }
 

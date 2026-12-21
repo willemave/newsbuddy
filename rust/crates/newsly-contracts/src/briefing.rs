@@ -227,6 +227,12 @@ pub struct BriefingSourceDto {
     pub url: Option<String>,
     pub image_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    /// Server-cached, normalized 64x64 publisher favicon URL (`/static/images/favicons/...`).
+    #[serde(default)]
+    pub favicon_url: Option<String>,
+    /// True when the cached favicon is a transparent dark-ink glyph needing light backing in dark mode.
+    #[serde(default)]
+    pub favicon_has_dark_glyph: bool,
     #[schemars(with = "Option<String>")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub published_at: Option<DateTime<Utc>>,

@@ -4,9 +4,11 @@ use super::{
     ContentBriefingSourceProjection, ContentSourceRow, NewsBriefingSourceProjection, NewsSourceRow,
     parse_source_ids,
 };
+use crate::news_publisher::resolve_favicon_host;
 use crate::news_visibility::{SUBSCRIBED_AGGREGATORS_CTE, visible_news_predicate};
+use crate::site_favicons::load_ready_favicons_by_hosts;
 use sqlx::PgPool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) async fn load_sources(
     pool: &PgPool,
@@ -88,8 +90,30 @@ pub(super) async fn load_sources(
         .bind(&news_ids)
         .fetch_all(pool)
         .await?;
+        let favicon_hosts: Vec<String> = rows
+            .iter()
+            .filter_map(|row| {
+                resolve_favicon_host(
+                    row.article_domain.as_deref(),
+                    row.article_url.as_deref(),
+                    row.canonical_story_url.as_deref(),
+                )
+            })
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let ready_favicons = load_ready_favicons_by_hosts(pool, &favicon_hosts).await?;
+
         for row in rows {
             let id = row.id;
+            let favicon = resolve_favicon_host(
+                row.article_domain.as_deref(),
+                row.article_url.as_deref(),
+                row.canonical_story_url.as_deref(),
+            )
+            .and_then(|host| ready_favicons.get(&host));
+            let favicon_url = favicon.map(crate::site_favicons::ReadySiteFavicon::public_url);
+            let favicon_has_dark_glyph = favicon.is_some_and(|item| item.has_dark_glyph);
             let discussion = row
                 .discussion_platform
                 .map(|platform| BriefingDiscussionProjection {
@@ -130,6 +154,8 @@ pub(super) async fn load_sources(
                     processed_at: row.processed_at.map(|value| value.and_utc()),
                     ingested_at: row.ingested_at.and_utc(),
                     created_at: row.created_at.and_utc(),
+                    favicon_url,
+                    favicon_has_dark_glyph,
                     discussion,
                 }),
             );

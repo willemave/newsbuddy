@@ -114,18 +114,39 @@ impl SchedulerRepository {
         request.dedupe_key = Some("scheduled-scrape".to_owned());
         let model = &config.lens_embedding_model;
         let warm = news_lens_embeddings::scheduled_preparations(transaction, model).await?;
+        let pending_favicons: i64 = sqlx::query_scalar(
+            r"
+            SELECT count(*)::bigint
+            FROM processing_tasks
+            WHERE status IN ('pending', 'processing')
+              AND task_type = 'resolve_site_favicon'
+            ",
+        )
+        .fetch_one(&mut **transaction)
+        .await?;
+        let favicon_candidates = if pending_favicons < 50 {
+            newsly_db::site_favicons::scheduled_backfill_hosts(transaction, Utc::now(), 25).await?
+        } else {
+            Vec::new()
+        };
         let mut requests = if backpressure {
             Vec::new()
         } else {
             vec![request]
         };
-        let considered = requests.len() + warm.considered;
+        let considered = requests.len() + warm.considered + favicon_candidates.len();
         requests.extend(warm.missing.into_iter().map(|(id, hash)| {
             EnqueueRequest::prepare_news_lens_for_input(
                 id,
                 model,
                 &hash,
                 news_lens_embeddings::ENCODER_VERSION,
+            )
+        }));
+        requests.extend(favicon_candidates.into_iter().map(|candidate| {
+            EnqueueRequest::resolve_site_favicon(
+                &candidate.host,
+                candidate.publisher_name.as_deref(),
             )
         }));
         self.enqueue_fanout(

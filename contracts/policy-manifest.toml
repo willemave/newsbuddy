@@ -1160,6 +1160,14 @@ database_writer = "rust"
 e2b_namespace = "none"
 
 [[tasks]]
+task_type = "resolve_site_favicon"
+queue = "image"
+payload_schema = "tasks/resolve_site_favicon.schema.json"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[tasks]]
 task_type = "onboarding_discover"
 queue = "onboarding"
 payload_schema = "tasks/onboarding_discover.schema.json"

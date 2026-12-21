@@ -802,6 +802,8 @@ fn present_content_source(
                     .map(|_| format!("/static/images/thumbnails/{}.png", source.id))
             })
             .map(|url| versioned_image_url(url, version.as_deref())),
+        favicon_url: None,
+        favicon_has_dark_glyph: false,
         published_at: newsly_db::content_metadata::source_presentation::content_publication_date(
             &source.url,
             &metadata,
@@ -855,6 +857,8 @@ fn present_news_source(
                 version.as_deref(),
             )
         }),
+        favicon_url: source.favicon_url.clone(),
+        favicon_has_dark_glyph: source.favicon_has_dark_glyph,
         published_at: source
             .published_at
             .or(source.processed_at)

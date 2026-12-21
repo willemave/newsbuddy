@@ -151,6 +151,76 @@ impl ImageFileStore {
             thumbnail_destination: thumbnail_dir.join(format!("{content_id}-{nonce}.png")),
         })
     }
+
+    /// Stages a normalized 64×64 site favicon PNG directly under `favicons/` without registering
+    /// it in `artifact_cleanup` (which only retains paths referenced by `contents.content_metadata`).
+    pub(super) async fn stage_site_favicon(
+        &self,
+        file_name: &str,
+        png_bytes: &[u8],
+    ) -> Result<StagedFavicon, ImageFileStoreError> {
+        if png_bytes.is_empty() {
+            return Err(ImageFileStoreError::EmptyImage);
+        }
+        if png_bytes.len() > self.max_image_bytes {
+            return Err(ImageFileStoreError::ImageTooLarge {
+                actual: png_bytes.len(),
+                limit: self.max_image_bytes,
+            });
+        }
+        let favicons_dir = self.root.join("favicons");
+        fs::create_dir_all(&favicons_dir).await?;
+        let nonce = Uuid::new_v4().simple();
+        let temp_path = favicons_dir.join(format!(".tmp-{nonce}-{file_name}"));
+        let destination = favicons_dir.join(file_name);
+        fs::write(&temp_path, png_bytes).await?;
+        Ok(StagedFavicon {
+            temp_path,
+            destination,
+            asset_path: format!("favicons/{file_name}"),
+        })
+    }
+
+    /// Removes a superseded relative `favicons/...` file best-effort after DB commit.
+    pub(super) async fn remove_favicon_asset(&self, asset_path: &str) {
+        let relative = Path::new(asset_path);
+        if !asset_path.starts_with("favicons/")
+            || relative.is_absolute()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return;
+        }
+        let _ = fs::remove_file(self.root.join(relative)).await;
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct StagedFavicon {
+    temp_path: PathBuf,
+    destination: PathBuf,
+    asset_path: String,
+}
+
+impl StagedFavicon {
+    pub(super) fn asset_path(&self) -> &str {
+        &self.asset_path
+    }
+
+    pub(super) async fn publish(&self) -> Result<(), ImageFileStoreError> {
+        publish_one(&self.temp_path, &self.destination).await
+    }
+
+    pub(super) async fn cleanup(&self) {
+        let _ = fs::remove_file(&self.temp_path).await;
+    }
+}
+
+impl Drop for StagedFavicon {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temp_path);
+    }
 }
 
 #[derive(Debug)]

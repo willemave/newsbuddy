@@ -1,0 +1,33 @@
+{
+  "additionalProperties": true,
+  "properties": {
+    "force": {
+      "default": false,
+      "title": "Force",
+      "type": "boolean"
+    },
+    "host": {
+      "maxLength": 253,
+      "minLength": 1,
+      "title": "Host",
+      "type": "string"
+    },
+    "publisher_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Publisher Name"
+    }
+  },
+  "required": [
+    "host"
+  ],
+  "title": "ResolveSiteFaviconPayload",
+  "type": "object"
+}

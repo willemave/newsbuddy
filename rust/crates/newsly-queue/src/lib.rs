@@ -11,6 +11,7 @@ mod model;
 mod news_lens;
 mod notifications;
 mod ownership;
+mod site_favicon;
 mod submission;
 
 pub use compatibility_json::compatibility_canonical_json;

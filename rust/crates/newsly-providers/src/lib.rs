@@ -35,6 +35,7 @@ mod public_http;
 mod public_web;
 mod rig_engine;
 mod scraping;
+mod site_favicon;
 mod source_resolution;
 mod summarization;
 mod token_cipher;
@@ -112,8 +113,9 @@ pub use feed_validation::{
     ValidatedFeedFormat, ValidatedSharedItem, ValidatedSharedTarget,
 };
 pub use image_generation::{
-    GeneratedImage, GoogleImageAuth, ImageGenerationError, ImageGenerationGateway,
-    ImageGenerationUsage, ImageGenerationUsageObserver, InfographicProvider, InfographicSubject,
+    DEFAULT_SITE_FAVICON_MODEL, GeneratedImage, GoogleImageAuth, ImageGenerationError,
+    ImageGenerationGateway, ImageGenerationUsage, ImageGenerationUsageObserver,
+    InfographicProvider, InfographicSubject,
 };
 pub use media::{
     ApplePodcastResolution, DownloadedMedia, MediaGateway, MediaGatewayConfig, MediaGatewayError,
@@ -148,6 +150,7 @@ pub use scraping::{
     ScrapeGatewayError, ScrapeProviderOutcome, ScrapedContentItem, ScrapedItem, ScrapedNewsItem,
     normalize_feed_head,
 };
+pub use site_favicon::{fetch_direct_favicon_candidates, fetch_google_favicon_fallback};
 pub use summarization::{
     ArtifactAsk, ArtifactKeyPoint, ArtifactQuote, ArtifactType, FeedPreview,
     GeneratedLongformSummary, LongformArtifactBody, LongformArtifactEnvelope, SelectionTrace,

@@ -9,7 +9,9 @@ mod handler;
 mod model;
 mod prompt;
 mod repository;
+mod site_favicon;
 mod storage;
 
 pub use handler::{GenerateImageHandler, ImageWorkerServices};
+pub use site_favicon::ResolveSiteFaviconHandler;
 pub use storage::{ImageFileStore, ImageFileStoreError};

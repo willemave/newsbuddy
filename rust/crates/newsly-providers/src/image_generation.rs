@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::public_http::{PublicHttpError, send_public};
 
 mod runware_request;
+mod site_emblem;
 
 use runware_request::RunwareRequest;
 
@@ -27,6 +28,7 @@ const DEFAULT_GOOGLE_API_URL: &str = "https://generativelanguage.googleapis.com"
 const DEFAULT_GOOGLE_VERTEX_API_URL: &str = "https://aiplatform.googleapis.com";
 const DEFAULT_RUNWARE_MODEL: &str = "bytedance:seedream@5.0-lite";
 const PODCAST_RUNWARE_MODEL: &str = "meta:muse@image";
+pub const DEFAULT_SITE_FAVICON_MODEL: &str = "runware:100@1";
 const DEFAULT_GOOGLE_IMAGE_MODEL: &str = "gemini-3.1-flash-image-preview";
 const RUNWARE_INLINE_ATTEMPTS: usize = 2;
 const RUNWARE_IMAGE_MAX_REDIRECTS: usize = 3;
@@ -92,6 +94,7 @@ struct ImageGenerationGatewayConfig {
     pub runware_api_url: Url,
     pub runware_api_key: Option<SecretString>,
     pub runware_models: Vec<String>,
+    pub site_favicon_model: String,
     pub google_api_url: Url,
     pub google_auth: Option<GoogleImageAuth>,
     pub google_models: Vec<String>,
@@ -110,6 +113,7 @@ impl Debug for ImageGenerationGatewayConfig {
                 &self.runware_api_key.as_ref().map(|_| "[REDACTED]"),
             )
             .field("runware_models", &self.runware_models)
+            .field("site_favicon_model", &self.site_favicon_model)
             .field("google_api_url", &self.google_api_url)
             .field("google_auth", &self.google_auth)
             .field("google_models", &self.google_models)
@@ -140,6 +144,8 @@ impl ImageGenerationGatewayConfig {
                 .unwrap_or_else(|| DEFAULT_RUNWARE_MODEL.to_owned()),
             clean_env("INFOGRAPHIC_GENERATION_FALLBACK_MODEL"),
         )?;
+        let site_favicon_model = clean_env("SITE_FAVICON_IMAGE_MODEL")
+            .unwrap_or_else(|| DEFAULT_SITE_FAVICON_MODEL.to_owned());
         let google_auth = google_auth_from_env()?;
         let google_api_url = Url::parse(
             &clean_env("GOOGLE_IMAGE_API_BASE_URL")
@@ -160,6 +166,7 @@ impl ImageGenerationGatewayConfig {
             runware_api_url,
             runware_api_key,
             runware_models,
+            site_favicon_model,
             google_api_url,
             google_auth,
             google_models,
@@ -320,6 +327,8 @@ impl ImageGenerationGateway {
                         api_key,
                         &request,
                         inline_attempt,
+                        "infographic",
+                        None,
                         Arc::clone(&usage_observer),
                     )
                     .await;
@@ -355,6 +364,8 @@ impl ImageGenerationGateway {
         api_key: &SecretString,
         request: &RunwareRequest<'_>,
         inline_attempt: usize,
+        image_type: &'static str,
+        favicon_host: Option<&str>,
         usage_observer: Arc<dyn ImageGenerationUsageObserver>,
     ) -> Result<GeneratedImage, ImageGenerationError> {
         let response = self
@@ -394,7 +405,8 @@ impl ImageGenerationGateway {
             .or(result.image_url_camel)
             .or(result.image_url_snake);
         let metadata = json!({
-            "image_type": "infographic",
+            "image_type": image_type,
+            "host": favicon_host,
             "provider": "runware",
             "billable_image_count": 1,
             "standard_pricing_endpoint": self.config.runware_api_url.as_str() == "https://api.runware.ai/v1",

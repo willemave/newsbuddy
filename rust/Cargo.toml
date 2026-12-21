@@ -27,7 +27,7 @@ getrandom = "=0.3.4"
 hostname = "=0.4.2"
 jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 jsonschema = { version = "=0.52.1", default-features = false }
-image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "=0.25.10", default-features = false, features = ["ico", "jpeg", "png", "webp"] }
 object_store = { version = "=0.14.2", default-features = false, features = ["aws"] }
 qrcode = { version = "=0.14.1", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false, features = [

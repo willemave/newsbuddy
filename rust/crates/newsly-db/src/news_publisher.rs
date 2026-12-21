@@ -102,6 +102,38 @@ pub fn normalized_publisher_key(
         .map_or_else(|| "unknown".to_owned(), str::to_ascii_lowercase)
 }
 
+/// Normalized host key for per-site favicon caching, shared between News ingestion,
+/// scheduler backfill, worker resolution, and Briefing API reads.
+///
+/// Strips `www.`, `m.`, `mobile.`, and `amp.`, excludes aggregator hosts (so Ask HN /
+/// self-posts keep their aggregator monogram), and rejects IP literals or malformed hosts.
+pub fn resolve_favicon_host(
+    article_domain: Option<&str>,
+    article_url: Option<&str>,
+    canonical_story_url: Option<&str>,
+) -> Option<String> {
+    if let Some(domain) = article_domain
+        .and_then(clean_favicon_host)
+        .filter(|host| !is_aggregator_host(host))
+    {
+        return Some(domain);
+    }
+    for url in [article_url, canonical_story_url].into_iter().flatten() {
+        if let Some(host) = extract_clean_host(url)
+            .and_then(|value| clean_favicon_host(&value))
+            .filter(|host| !is_aggregator_host(host))
+        {
+            return Some(host);
+        }
+    }
+    None
+}
+
+/// Validates and normalizes an explicit host string for favicon lookup or queue payloads.
+pub fn normalize_favicon_host(raw: &str) -> Option<String> {
+    clean_favicon_host(raw).filter(|host| !is_aggregator_host(host))
+}
+
 /// Canonical URL key for deduplicating the same article relayed across aggregators.
 pub fn canonical_article_url_key(
     article_url: Option<&str>,
@@ -159,6 +191,32 @@ fn clean_domain(raw: &str) -> Option<String> {
     (!stripped.is_empty()).then_some(stripped)
 }
 
+fn clean_favicon_host(raw: &str) -> Option<String> {
+    let candidate = clean_domain(raw)?;
+    let trimmed = candidate.trim_end_matches('.');
+    if trimmed.is_empty()
+        || trimmed.len() > 253
+        || !trimmed.contains('.')
+        || trimmed.starts_with('.')
+        || trimmed.contains("..")
+        || trimmed.parse::<std::net::IpAddr>().is_ok()
+    {
+        return None;
+    }
+    if trimmed.split('.').any(|label| {
+        label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    }) {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 fn extract_clean_host(raw_url: &str) -> Option<String> {
     let parsed = url::Url::parse(raw_url.trim()).ok()?;
     let host = parsed.host_str()?;
@@ -167,12 +225,15 @@ fn extract_clean_host(raw_url: &str) -> Option<String> {
 
 fn strip_host_prefixes(host: &str) -> String {
     let mut current = host.to_ascii_lowercase();
-    for prefix in ["www.", "m.", "mobile.", "amp."] {
-        if let Some(rest) = current.strip_prefix(prefix) {
-            current = rest.to_owned();
+    loop {
+        let next = ["www.", "m.", "mobile.", "amp."]
+            .into_iter()
+            .find_map(|prefix| current.strip_prefix(prefix));
+        match next {
+            Some(rest) => current = rest.to_owned(),
+            None => return current,
         }
     }
-    current
 }
 
 fn is_aggregator_host(host: &str) -> bool {
@@ -207,6 +268,44 @@ mod tests {
                 None,
             ),
             Some("nytimes.com".to_owned())
+        );
+    }
+
+    #[test]
+    fn favicon_host_normalizes_prefixes_and_excludes_aggregators_and_ips() {
+        assert_eq!(
+            resolve_favicon_host(
+                Some("www.nytimes.com"),
+                Some("https://www.nytimes.com/2026/12/21/story.html"),
+                None,
+            ),
+            Some("nytimes.com".to_owned())
+        );
+        assert_eq!(
+            resolve_favicon_host(None, Some("https://m.ft.com/content/123"), None),
+            Some("ft.com".to_owned())
+        );
+        assert_eq!(
+            resolve_favicon_host(
+                Some("news.ycombinator.com"),
+                Some("https://news.ycombinator.com/item?id=1"),
+                None,
+            ),
+            None
+        );
+        assert_eq!(normalize_favicon_host("127.0.0.1"), None);
+        assert_eq!(normalize_favicon_host("localhost"), None);
+        assert_eq!(
+            normalize_favicon_host("amp.theguardian.com"),
+            Some("theguardian.com".to_owned())
+        );
+        assert_eq!(
+            normalize_favicon_host("m.www.example.com"),
+            Some("example.com".to_owned())
+        );
+        assert_eq!(
+            normalize_favicon_host("www.amp.theguardian.com"),
+            Some("theguardian.com".to_owned())
         );
         assert_eq!(
             resolve_news_publisher(

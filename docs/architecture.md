@@ -756,7 +756,7 @@ Rolling back to binaries from before this
 migration is unsupported while deck deliveries remain: those producers omit the category
 and those workers lack the new exclusion and named-conflict retry policy.
 
-Learning Deck generation defaults to `openrouter:anthropic/claude-sonnet-5.5`, using the
+Learning Deck generation defaults to `openrouter:anthropic/claude-sonnet-5.6`, using the
 existing OpenRouter credential and fixed privacy routing. Its requests enable high-effort reasoning
 and retain signed thinking for tool-result replay. OpenRouter Claude requests omit the unsupported
 `parallel_tool_calls` parameter. Decks accept tool batches, preflight the whole batch against
@@ -1532,6 +1532,14 @@ When changing the backend, keep these mental models:
     are different facts and must be reported separately.
 
 ## Personal News filtering
+
+## Per-host site favicons
+
+`site_favicons` stores one cached 64×64 normalized PNG per normalized publisher host (reusing `newsly_db::news_publisher::resolve_favicon_host`, which strips `www.`, `m.`, `mobile.`, and `amp.` iteratively and excludes aggregator hosts so self-posts retain their monogram). Resolution runs asynchronously on `newsly-image-worker` via `TaskType::ResolveSiteFavicon` on `TaskQueue::Image` at priority `-10` with dedupe key `site-favicon:{host}`, so favicon work never starves `GenerateImage`.
+
+New representative news items enqueue `ResolveSiteFavicon` in `ProcessNewsItem`, and `newsly-scheduler`'s `enqueue_scrape` sweep backfills up to 25 missing, stale (`>30d`), or expired-backoff (`>24h`) hosts from recent ready news while `<50` favicon tasks are active. `GET /api/briefing/lenses/{lens_key}` remains strictly read-only, batch-loading ready favicons for the page's hosts and attaching `favicon_url` and `favicon_has_dark_glyph` on `BriefingSourceDto`.
+
+Each worker attempt runs SSRF-safe direct site discovery (`<head>` icon tags + `/favicon.ico`, `image` crate with `ico` support) -> server-side Google `s2/favicons` fallback (rejecting non-2xx and `<32px` icons) -> Runware `runware:100@1` (FLUX.1 [schnell] 512×512, `steps: 4`, no-text editorial geometric emblem, recorded in `vendor_usage_records` under `image_generation.site_favicon` with no Google/Gemini fallback). On 30-day refreshes of an existing `ready` host, the worker never downgrades to a generated emblem or re-pays Runware if no newer crisp real icon is available; it extends `fetched_at` on the existing asset instead. Normalized files are stored at `IMAGES_BASE_DIR/favicons/{host_hash}-{content_hash}.png` outside `artifact_cleanup` (which only retains `contents.content_metadata` paths), served directly by `/static/images/{*asset_path}`, with superseded files deleted in `after_commit`.
 
 `news_filter_preferences` stores immutable per-user revisions; the latest revision is canonical. User-row locks serialize Settings CAS saves and one-time onboarding initialization. Original onboarding input is retained independently of the inferred discovery summary. API routes under `/api/briefing/filter` own load/save, bounded preview, and the authorized All News collection. Swift clients use generated contracts and preserve the News source namespace.
 

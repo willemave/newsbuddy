@@ -85,6 +85,7 @@ const fn terminal_task_settlement(task_type: TaskType) -> newsly_db::TerminalTas
         TaskType::RunLlmTask => Settlement::LlmTask,
         TaskType::EnrichNewsItemArticle
         | TaskType::FetchNewsItemDiscussion
+        | TaskType::ResolveSiteFavicon
         | TaskType::SyncIntegration
         | TaskType::BriefingRefresh
         | TaskType::PrepareNewsLens

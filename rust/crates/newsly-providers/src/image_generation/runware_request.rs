@@ -1,11 +1,13 @@
 use serde::Serialize;
 
-use super::{DEFAULT_RUNWARE_MODEL, PODCAST_RUNWARE_MODEL};
+use super::{DEFAULT_RUNWARE_MODEL, DEFAULT_SITE_FAVICON_MODEL, PODCAST_RUNWARE_MODEL};
 
 const SEEDREAM_INFOGRAPHIC_WIDTH: u32 = 2_848;
 const SEEDREAM_INFOGRAPHIC_HEIGHT: u32 = 1_600;
 const DEFAULT_INFOGRAPHIC_WIDTH: u32 = 1_024;
 const DEFAULT_INFOGRAPHIC_HEIGHT: u32 = 576;
+const SITE_EMBLEM_DIMENSION: u32 = 512;
+const FLUX_SCHNELL_STEPS: u8 = 4;
 const INFOGRAPHIC_NEGATIVE_PROMPT: &str = "readable text, words, letters, numbers, captions, labels, headlines, logos, watermarks, screenshots, website UI, app interface, chart axes, poster, document page, printed page, magazine spread, dashboard, phone screen, tablet screen, desktop monitor, laptop, computer, office workstation";
 
 #[derive(Debug, Clone, Copy)]
@@ -70,6 +72,8 @@ pub(super) struct RunwareRequest<'a> {
     pub(super) width: u32,
     pub(super) height: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
+    steps: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     negative_prompt: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     settings: Option<RunwareSettings>,
@@ -89,8 +93,27 @@ impl<'a> RunwareRequest<'a> {
             number_results: 1,
             width: options.width,
             height: options.height,
+            steps: None,
             negative_prompt: options.negative_prompt,
             settings: options.settings,
+        }
+    }
+
+    pub(super) fn new_site_emblem(prompt: &'a str, model: &'a str, task_uuid: &'a str) -> Self {
+        Self {
+            task_type: "imageInference",
+            task_uuid,
+            include_cost: true,
+            output_type: "URL",
+            output_format: "PNG",
+            positive_prompt: prompt,
+            model,
+            number_results: 1,
+            width: SITE_EMBLEM_DIMENSION,
+            height: SITE_EMBLEM_DIMENSION,
+            steps: (model == DEFAULT_SITE_FAVICON_MODEL).then_some(FLUX_SCHNELL_STEPS),
+            negative_prompt: None,
+            settings: None,
         }
     }
 }
@@ -194,5 +217,31 @@ mod tests {
         assert_eq!(options.width, 1_024);
         assert_eq!(options.height, 576);
         assert!(options.negative_prompt.is_some());
+    }
+
+    #[test]
+    fn site_emblem_request_uses_flux_schnell_512_square_without_infographic_negative_prompt() {
+        let task_uuid = "a770f077-f413-47de-9dac-be0b26a35da6";
+        let request = RunwareRequest::new_site_emblem(
+            "Minimalist badge",
+            DEFAULT_SITE_FAVICON_MODEL,
+            task_uuid,
+        );
+        assert_eq!(
+            serde_json::to_value([request]).unwrap(),
+            json!([{
+                "taskType": "imageInference",
+                "taskUUID": task_uuid,
+                "includeCost": true,
+                "outputType": "URL",
+                "outputFormat": "PNG",
+                "positivePrompt": "Minimalist badge",
+                "model": "runware:100@1",
+                "numberResults": 1,
+                "width": 512,
+                "height": 512,
+                "steps": 4
+            }])
+        );
     }
 }

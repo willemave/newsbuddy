@@ -565,6 +565,8 @@ untyped_fields = [
 lenient_fields = [
   "BriefingFirstRunProgress.tiers",
   "BriefingFirstRunTierProgress.source_names",
+  "BriefingSourceDto.favicon_url",
+  "BriefingSourceDto.favicon_has_dark_glyph",
   "ContentDetailResponse.bullet_points",
   "ContentDetailResponse.quotes",
   "ContentDetailResponse.topics",
@@ -645,6 +647,7 @@ equatable_models = [
 "NewsItemDetailResponse.related_coverage" = "[]"
 "NewsItemDetailResponse.related_coverage_total" = "0"
 "BriefingSourceDto.read" = "false"
+"BriefingSourceDto.favicon_has_dark_glyph" = "false"
 "BriefingDigSearchResponse.results" = "[]"
 "XOAuthStartResponse.scopes" = "[]"
 "XConnectionResponse.scopes" = "[]"

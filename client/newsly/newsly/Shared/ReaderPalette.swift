@@ -46,6 +46,8 @@ struct ReaderPaletteColors {
     let swipeActionNeutralPrimary: AdaptivePaletteColor
     let swipeActionNeutralSecondary: AdaptivePaletteColor
     let swipeActionDestructive: AdaptivePaletteColor
+    /// Warm paper micro-backing behind transparent dark-ink favicons in dark mode.
+    let faviconDarkRescueSurface: AdaptivePaletteColor
 }
 
 /// The app's one fixed palette. All color tokens (see DesignTokens) read from here.
@@ -81,7 +83,8 @@ enum ReaderPalette {
         swipeActionAccent: adaptive(light: 0x3f4c60, dark: 0x56688a),
         swipeActionNeutralPrimary: adaptive(light: 0x5a5648, dark: 0x5f5848),
         swipeActionNeutralSecondary: adaptive(light: 0x716c5c, dark: 0x766e5b),
-        swipeActionDestructive: adaptive(light: 0xaf3535, dark: 0xaf3535)
+        swipeActionDestructive: adaptive(light: 0xaf3535, dark: 0xaf3535),
+        faviconDarkRescueSurface: adaptive(light: 0xfffdf6, dark: 0xebe5d5)
     )
 
     /// Trait-aware UIColor for a palette slot. Resolves light/dark at draw time.
