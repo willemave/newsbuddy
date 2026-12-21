@@ -236,8 +236,6 @@ struct BriefingStoryRowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.listRowDensity) private var rowDensity
-    @State private var swipe = BriefingCardSwipe()
-    @State private var swipeAnchorY: CGFloat = 0
     @State private var markReadFeedbackTrigger = 0
 
     private var metrics: ListRowMetrics { .forDensity(rowDensity) }
@@ -247,30 +245,31 @@ struct BriefingStoryRowView: View {
     private var isSaving: Bool { savedSources?.isPending(leadKey) ?? false }
 
     var body: some View {
-        rowBody
-            .opacity(swipe.cardOpacity)
-            .offset(x: swipe.cardOffset)
-            .background { swipeBackdrop }
-            .gesture(
-                BriefingCardSwipeGesture(
-                    onChanged: { translation, start in
-                        swipe.translation = translation
-                        swipeAnchorY = start.y
-                    },
-                    onEnded: endSwipe
-                )
+        SwipeActionRow(
+            rowID: model.segment.id,
+            leading: BriefingRowSwipeActions.leading(
+                segmentID: model.segment.id,
+                sourceKey: leadKey,
+                onSourceAction: onSourceAction
+            ),
+            trailing: BriefingRowSwipeActions.trailing(
+                segmentID: model.segment.id,
+                isRead: isRead,
+                isSaved: isSaved,
+                isSaving: isSaving,
+                onMarkRead: markRead,
+                onSave: onSourceAction == nil ? nil : save
             )
-            .sensoryFeedback(.impact(weight: .light), trigger: markReadFeedbackTrigger)
-            .sensoryFeedback(.success, trigger: isSaved) { wasSaved, saved in !wasSaved && saved }
-            .sensoryFeedback(.selection, trigger: swipe.selection) { _, selection in selection != nil }
-            .sensoryFeedback(.impact(weight: .medium), trigger: swipe.release) { previous, release in
-                previous == nil && release != nil
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
+        ) { isSwipeActive in
+            rowBody(isSwipeActive: isSwipeActive)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: markReadFeedbackTrigger)
+        .sensoryFeedback(.success, trigger: isSaved) { wasSaved, saved in !wasSaved && saved }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
     }
 
-    private var rowBody: some View {
+    private func rowBody(isSwipeActive: Bool) -> some View {
         VStack(alignment: .leading, spacing: metrics.rowSpacing) {
             eyebrowRow
             leadSection
@@ -279,13 +278,17 @@ struct BriefingStoryRowView: View {
                 relatedSection
             }
         }
+        .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, metrics.verticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if isSelected {
+            if isSelected && !isSwipeActive {
                 RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                     .fill(Color.surfaceContainer)
-                    .padding(.horizontal, -metrics.selectionHorizontalOutset)
+                    .padding(
+                        .horizontal,
+                        max(Spacing.appHorizontalMargin - metrics.selectionHorizontalOutset, 0)
+                    )
             }
         }
         .opacity(isRead && !isSelected ? ReadStateStyle.dimOpacity : 1)
@@ -483,35 +486,6 @@ struct BriefingStoryRowView: View {
             publisher.map { "\(source.title), \($0)" } ?? source.title
         )
         .accessibilityValue(source.read ? "Read" : "Unread")
-    }
-
-    @ViewBuilder
-    private var swipeBackdrop: some View {
-        if swipe.phase != .idle {
-            BriefingCardSwipeBackdrop(
-                phase: swipe.phase,
-                progress: swipe.progress,
-                isRead: isRead,
-                anchorY: swipeAnchorY
-            )
-        }
-    }
-
-    private func endSwipe(_ translation: CGSize, cancelled: Bool) {
-        let release = cancelled ? nil : BriefingCardSwipe(translation: translation).release
-        withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.emphasized)) {
-            swipe = BriefingCardSwipe()
-        }
-        switch release {
-        case .markRead:
-            markRead()
-        case .chat:
-            onSourceAction?(leadKey, .chat)
-        case .deck:
-            onSourceAction?(leadKey, .createDeck)
-        case nil:
-            break
-        }
     }
 
     private func markRead() {

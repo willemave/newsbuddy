@@ -205,6 +205,7 @@ struct BriefingLensPageView: View, Equatable {
     @State private var containerHeight: CGFloat = 0
     @State private var hasReportedFirstPassage = false
     @State private var readTracker = BriefingScrollReadTracker()
+    @State private var rowSwipeCoordinator = RowSwipeCoordinator()
 
     private static let topAnchor = "briefing.lens.top"
 
@@ -335,11 +336,13 @@ struct BriefingLensPageView: View, Equatable {
                                            !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
                                            !previousSelected,
                                            !currentSelected {
-                                            HairlineRule()
+                                            HairlineRule(
+                                                leadingInset: Spacing.appHorizontalMargin,
+                                                trailingInset: Spacing.appHorizontalMargin
+                                            )
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
-                                    .padding(.horizontal, Spacing.appHorizontalMargin)
                                     .readingWidth(readingWidth)
                                 }
                             } else {
@@ -416,6 +419,9 @@ struct BriefingLensPageView: View, Equatable {
                         )
                     } action: { oldProbe, probe in
                         updateReadViewport(probe)
+                        if abs(probe.scrolledDistance - oldProbe.scrolledDistance) > 4 {
+                            rowSwipeCoordinator.closeAll()
+                        }
                         if isReadTrackingEnabled {
                             tabBarMinimizer?.record(offset: probe.scrolledDistance, source: lensKey)
                         }
@@ -465,6 +471,7 @@ struct BriefingLensPageView: View, Equatable {
             }
         }
         .environment(\.listRowDensity, rowDensity)
+        .environment(\.rowSwipeCoordinator, rowSwipeCoordinator)
         .onChange(of: documentGeneration) { _, _ in
             resetPresentationForDocumentReplacement()
         }
@@ -492,6 +499,7 @@ struct BriefingLensPageView: View, Equatable {
                     date: separatorDate,
                     showsTime: !renderModel.usesStoryGroups
                 )
+                .padding(.horizontal, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
                 .padding(.top, renderModel.usesStoryGroups ? (segment.id == firstSegmentID ? 4 : 18) : 0)
                 .padding(.bottom, renderModel.usesStoryGroups ? 2 : 0)
             }
@@ -631,6 +639,7 @@ struct BriefingLensPageView: View, Equatable {
 
     private func resetPresentationForDocumentReplacement() {
         hasReportedFirstPassage = false
+        rowSwipeCoordinator.closeAll()
         chromeCollapse.resetCollapse(forLens: lensKey)
         isPinned = false
         onSetHeaderPinned(false)

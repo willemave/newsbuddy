@@ -89,9 +89,9 @@ enum KnowledgeSourceAction: Hashable {
 
     var tint: Color {
         switch self {
-        case .chat: Color.brandPrimary
-        case .deck: Color.onSurfaceSecondary
-        case .listen: Color.onSurfaceTertiary
+        case .chat: Color.swipeActionAccent
+        case .deck: Color.swipeActionNeutralPrimary
+        case .listen: Color.swipeActionNeutralSecondary
         }
     }
 
@@ -144,6 +144,7 @@ extension View {
                 Button(role: .destructive, action: onRemove) {
                     Label("Remove", systemImage: "bookmark.slash")
                 }
+                .tint(Color.swipeActionDestructive)
             }
     }
 

@@ -41,6 +41,11 @@ struct ReaderPaletteColors {
     let outlineVariant: AdaptivePaletteColor
     let borderSubtle: AdaptivePaletteColor
     let borderStrong: AdaptivePaletteColor
+    /// Contrast-verified fills for white-label row swipe action buttons.
+    let swipeActionAccent: AdaptivePaletteColor
+    let swipeActionNeutralPrimary: AdaptivePaletteColor
+    let swipeActionNeutralSecondary: AdaptivePaletteColor
+    let swipeActionDestructive: AdaptivePaletteColor
 }
 
 /// The app's one fixed palette. All color tokens (see DesignTokens) read from here.
@@ -70,7 +75,13 @@ enum ReaderPalette {
         chatUserBubble: adaptive(light: 0xf4ecd8, dark: 0x332b1c),
         outlineVariant: adaptive(light: 0xe8e1cf, dark: 0x352f24),
         borderSubtle: adaptive(light: 0xefe8d6, dark: 0x282219),
-        borderStrong: adaptive(light: 0xb9b096, dark: 0x665c45)
+        borderStrong: adaptive(light: 0xb9b096, dark: 0x665c45),
+        // Swipe action fills darken in dark mode so white labels clear 4.5:1 WCAG contrast
+        // (8.7/5.6 accent, 7.3/7.1 neutral A, 5.3/5.1 neutral B, 6.2 destructive).
+        swipeActionAccent: adaptive(light: 0x3f4c60, dark: 0x56688a),
+        swipeActionNeutralPrimary: adaptive(light: 0x5a5648, dark: 0x5f5848),
+        swipeActionNeutralSecondary: adaptive(light: 0x716c5c, dark: 0x766e5b),
+        swipeActionDestructive: adaptive(light: 0xaf3535, dark: 0xaf3535)
     )
 
     /// Trait-aware UIColor for a palette slot. Resolves light/dark at draw time.

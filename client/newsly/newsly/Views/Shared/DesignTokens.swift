@@ -90,6 +90,20 @@ extension Color {
         Color(ReaderPalette.selectedUIColor(\.borderStrong))
     }
 
+    // Swipe action button fills (contrast-verified under white labels in light and dark).
+    static var swipeActionAccent: Color {
+        Color(ReaderPalette.selectedUIColor(\.swipeActionAccent))
+    }
+    static var swipeActionNeutralPrimary: Color {
+        Color(ReaderPalette.selectedUIColor(\.swipeActionNeutralPrimary))
+    }
+    static var swipeActionNeutralSecondary: Color {
+        Color(ReaderPalette.selectedUIColor(\.swipeActionNeutralSecondary))
+    }
+    static var swipeActionDestructive: Color {
+        Color(ReaderPalette.selectedUIColor(\.swipeActionDestructive))
+    }
+
     // Status colors (reader-palette muted)
     static var statusSuccess: Color { Color.brandPrimary }
     static var statusProcessing: Color { Color.brandPrimary }

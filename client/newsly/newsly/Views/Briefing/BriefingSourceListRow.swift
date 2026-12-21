@@ -16,8 +16,6 @@ struct BriefingSourceListRow: View {
     let onMarkRead: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var swipe = BriefingCardSwipe()
-    @State private var swipeAnchorY: CGFloat = 0
     @State private var markReadFeedbackTrigger = 0
 
     private var isRead: Bool { model.allSourcesRead }
@@ -25,27 +23,31 @@ struct BriefingSourceListRow: View {
     private var isSaving: Bool { savedSources?.isPending(card.sourceKey) ?? false }
 
     var body: some View {
-        rowBody
-            .matchedContentZoomSource(id: card.contentId, namespace: contentTransitionNamespace)
-            .opacity(swipe.cardOpacity)
-            .offset(x: swipe.cardOffset)
-            .background { swipeBackdrop }
-            .gesture(
-                BriefingCardSwipeGesture(
-                    onChanged: { translation, start in
-                        swipe.translation = translation
-                        swipeAnchorY = start.y
-                    },
-                    onEnded: endSwipe
-                )
+        SwipeActionRow(
+            rowID: model.segment.id,
+            leading: BriefingRowSwipeActions.leading(
+                segmentID: model.segment.id,
+                sourceKey: card.sourceKey,
+                onSourceAction: onSourceAction
+            ),
+            trailing: BriefingRowSwipeActions.trailing(
+                segmentID: model.segment.id,
+                isRead: isRead,
+                isSaved: isSaved,
+                isSaving: isSaving,
+                onMarkRead: markRead,
+                onSave: onSourceAction == nil ? nil : save
             )
-            .sensoryFeedback(.impact(weight: .light), trigger: markReadFeedbackTrigger)
-            .sensoryFeedback(.success, trigger: isSaved) { wasSaved, saved in !wasSaved && saved }
-            .sensoryFeedback(.selection, trigger: swipe.selection) { _, selection in selection != nil }
-            .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
+        ) { isSwipeActive in
+            rowBody(isSwipeActive: isSwipeActive)
+        }
+        .matchedContentZoomSource(id: card.contentId, namespace: contentTransitionNamespace)
+        .sensoryFeedback(.impact(weight: .light), trigger: markReadFeedbackTrigger)
+        .sensoryFeedback(.success, trigger: isSaved) { wasSaved, saved in !wasSaved && saved }
+        .accessibilityIdentifier("briefing.segment.\(model.segment.id)")
     }
 
-    private var rowBody: some View {
+    private func rowBody(isSwipeActive: Bool) -> some View {
         HStack(spacing: 0) {
             Button {
                 onOpenSource(card.sourceKey)
@@ -87,7 +89,7 @@ struct BriefingSourceListRow: View {
         }
         .background {
             RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-                .fill(isSelected ? Color.surfaceContainer : Color.surfacePrimary.opacity(0.001))
+                .fill(isSelected && !isSwipeActive ? Color.surfaceContainer : Color.surfacePrimary.opacity(0.001))
                 .padding(.horizontal, 6)
         }
         .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.readDim), value: isRead)
@@ -111,31 +113,6 @@ struct BriefingSourceListRow: View {
             return String(trimmed[...end])
         }
         return trimmed
-    }
-
-    @ViewBuilder
-    private var swipeBackdrop: some View {
-        if swipe.phase != .idle {
-            BriefingCardSwipeBackdrop(
-                phase: swipe.phase,
-                progress: swipe.progress,
-                isRead: isRead,
-                anchorY: swipeAnchorY
-            )
-        }
-    }
-
-    private func endSwipe(_ translation: CGSize, cancelled: Bool) {
-        let release = cancelled ? nil : BriefingCardSwipe(translation: translation).release
-        withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.emphasized)) {
-            swipe = BriefingCardSwipe()
-        }
-        switch release {
-        case .markRead: markRead()
-        case .chat: onSourceAction?(card.sourceKey, .chat)
-        case .deck: onSourceAction?(card.sourceKey, .createDeck)
-        case nil: break
-        }
     }
 
     private func markRead() {

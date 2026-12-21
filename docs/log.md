@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-21 — `art/row-swipe-actions` — Standard iOS row-button swipe actions across all row layouts
+
+- **Status:** Complete on branch; ready for review/merge.
+- **Scope:** `ReaderPalette.swift`, `DesignTokens.swift`, `SwipeActionRow.swift`, `BriefingSourceAction.swift`, `BriefingStoryRowView.swift`, `BriefingSourceListRow.swift`, `BriefingLensContentViews.swift`, `KnowledgeSourceActions.swift`, `KnowledgeTimelineView.swift`, `RecentlyReadView.swift`, `RowSwipeTests.swift`, `docs/laws/briefing.md`.
+- **Decisions:**
+  - Replaced tall-card `BriefingCardSwipe` on all row layouts (`BriefingStoryRowView` and `BriefingSourceListRow`) with standard iOS edge-anchored swipe row buttons (`SwipeActionRow`), leaving full-bleed cards (`BriefingSourceCardView`) untouched.
+  - Applied one unified rule across every row list (with `@design`): trailing changes item state (`Read` accent full-swipe + `Save` neutral A on Briefing; `Unread` accent full-swipe + `Save`/`Unsave` neutral A on `RecentlyReadView`; `Remove`/`Delete` destructive on Knowledge) and leading acts on the item (`Chat` accent full-swipe + `Deck` neutral A, plus `Listen` neutral B on Knowledge).
+  - Added contrast-verified `swipeActionAccent`, `swipeActionNeutralPrimary`, `swipeActionNeutralSecondary`, and `swipeActionDestructive` palette fills in `ReaderPalette` (>= 4.5:1 under white labels in both light and dark mode, fixing dark-mode legibility in Knowledge swipe actions).
+  - Enforced one-way Briefing read/save rules (B11/B18): once read, `Read` drops and trailing full-swipe disables; once saved, `Save` drops so no disabled buttons appear. Compact 300 pt sidebar rows render icons only and hide the selection pill while swiped.
+- **Validation:** `scripts/architecture_guard.sh` (including `check_ios_design_tokens.sh`) passed; full `newslyTests` suite passed on iPhone 17 Simulator (including WCAG contrast and geometry tests in `RowSwipeTests`); light/dark regular and 300 pt sidebar Simulator renders inspected visually.
+- **Remaining:** Ready for merge/push when approved.
+
 ### 2026-12-19 — `art/ios-design-system` — iOS layout & design-token system unification
 
 - **Status:** Complete on branch; ready for review/merge.

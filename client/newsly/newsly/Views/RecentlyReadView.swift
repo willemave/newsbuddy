@@ -44,28 +44,27 @@ struct RecentlyReadView: View {
                             }
                             .buttonStyle(.plain)
                             .appListRow()
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button {
                                     Task {
                                         await viewModel.markAsUnreadAndRemove(content.id)
                                     }
                                 } label: {
-                                    Label("Mark as Unread", systemImage: "circle")
+                                    Label("Unread", systemImage: "circle")
                                 }
-                                .tint(Color.brandPrimary)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                .tint(Color.swipeActionAccent)
+
                                 Button {
                                     Task {
                                         await viewModel.toggleKnowledgeSave(content.id)
                                     }
                                 } label: {
                                     Label(
-                                        content.isSavedToKnowledge ? "Remove from Knowledge" : "Save to Knowledge",
+                                        content.isSavedToKnowledge ? "Unsave" : "Save",
                                         systemImage: content.isSavedToKnowledge ? "books.vertical.fill" : "books.vertical"
                                     )
                                 }
-                                .tint(Color.brandPrimary)
+                                .tint(Color.swipeActionNeutralPrimary)
                             }
                         }
 

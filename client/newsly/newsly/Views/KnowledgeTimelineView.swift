@@ -376,6 +376,7 @@ struct KnowledgeView: View {
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
+                .tint(Color.swipeActionDestructive)
             }
         case .deck(let deck):
             Button {
@@ -410,6 +411,7 @@ struct KnowledgeView: View {
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
+                .tint(Color.swipeActionDestructive)
             }
         case .narration(let episode):
             Button {
