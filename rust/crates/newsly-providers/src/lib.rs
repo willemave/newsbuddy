@@ -113,9 +113,9 @@ pub use feed_validation::{
     ValidatedFeedFormat, ValidatedSharedItem, ValidatedSharedTarget,
 };
 pub use image_generation::{
-    DEFAULT_SITE_FAVICON_MODEL, GeneratedImage, GoogleImageAuth, ImageGenerationError,
-    ImageGenerationGateway, ImageGenerationUsage, ImageGenerationUsageObserver,
-    InfographicProvider, InfographicSubject,
+    DEFAULT_INFOGRAPHIC_IMAGE_MODEL, DEFAULT_SITE_FAVICON_MODEL, GeneratedImage,
+    ImageGenerationError, ImageGenerationGateway, ImageGenerationUsage,
+    ImageGenerationUsageObserver,
 };
 pub use media::{
     ApplePodcastResolution, DownloadedMedia, MediaGateway, MediaGatewayConfig, MediaGatewayError,

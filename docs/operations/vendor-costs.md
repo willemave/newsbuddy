@@ -21,7 +21,8 @@ backfilled from today's prices.
 | [E2B sandbox](https://e2b.dev/pricing) | $0.000014 per vCPU-second + $0.0000045 per GiB-second; canonical 2 vCPU/2 GiB template is $0.000037/s ($0.1332/hour) | Estimate measured sandbox lifetime once after confirmed cleanup; running or missing-stop sessions stay unpriced. E2B's Pro base is $150/month plus usage, if that plan applies. |
 | [Firecrawl](https://www.firecrawl.dev/pricing) | Basic scrape is one credit; USD per credit depends on plan and overage | Record credits and apply only the configured account rate. |
 | [Exa](https://exa.ai/pricing) | Pay-as-you-go search begins at $7 per 1,000 requests for up to 10 results; content and summaries add usage | Record request and returned content units; leave unpriced until all billable dimensions are observed. |
-| [Runware](https://runware.ai/docs/platform/pricing) | Model-dependent | Prefer the provider-reported response cost already captured by the image worker. |
+| [OpenRouter Images](https://openrouter.ai/models?output_modalities=image) | `meta/muse-image-2` ($0.010/image), `recraft/recraft-v4.1-flash-v2` ($0.007/image) | Record the provider-reported `usage.cost` returned by `/api/v1/images/generations`. |
+| [Runware](https://runware.ai/docs/platform/pricing) (retired) | Historical | Retired 2026-12-21; retained only for historical usage rows. |
 
 X API charges depend on the account's current pay-per-use settings; use the
 configured rates and deduplicated resource IDs rather than a public default.

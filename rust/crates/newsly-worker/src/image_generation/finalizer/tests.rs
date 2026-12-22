@@ -2,7 +2,7 @@ use super::*;
 use crate::image_generation::{
     model::PreparedImageAttempt,
     prompt::{build_infographic_prompt, image_input_fingerprint},
-    repository::{load_image_snapshot, record_image_generation_usage},
+    repository::{ImageUsageTarget, load_image_snapshot, record_image_usage},
     storage::ImageFileStore,
 };
 use crate::{
@@ -89,19 +89,19 @@ async fn finalize_case(
         response_cost_usd: None,
         metadata: json!({}),
     };
-    let usage_attempt = PreparedImageAttempt {
+    let usage_target = ImageUsageTarget::Infographic(PreparedImageAttempt {
         task_id,
         content: content.clone(),
         input_fingerprint: fingerprint.clone(),
         force: false,
-    };
+    });
     assert!(
-        record_image_generation_usage(&pool, &usage_attempt, &usage)
+        record_image_usage(&pool, &usage_target, &usage)
             .await
             .unwrap()
     );
     assert!(
-        !record_image_generation_usage(&pool, &usage_attempt, &usage)
+        !record_image_usage(&pool, &usage_target, &usage)
             .await
             .unwrap()
     );
@@ -119,7 +119,7 @@ async fn finalize_case(
         ..usage.clone()
     };
     assert!(
-        record_image_generation_usage(&pool, &usage_attempt, &metered_usage)
+        record_image_usage(&pool, &usage_target, &metered_usage)
             .await
             .unwrap()
     );

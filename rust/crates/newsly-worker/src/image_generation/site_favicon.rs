@@ -1,13 +1,11 @@
 //! Hybrid per-host site favicon resolution handler:
 //! 1. Direct site fetch (`<head>` icon links + `/favicon.ico`)
 //! 2. Server-side Google `s2/favicons` fallback (for Cloudflare/403 sites, rejecting `< 32px`)
-//! 3. Runware FLUX.1 [schnell] 512×512 editorial geometric emblem fallback (no letters)
-//! 4. Graceful degradation to `< 32px` direct icon if Runware is unavailable, else 24h failure backoff
+//! 3. `OpenRouter` Recraft v4.1 Flash v2 (`recraft/recraft-v4.1-flash-v2`) editorial geometric emblem fallback (no letters)
+//! 4. Graceful degradation to `< 32px` direct icon if `OpenRouter` is unavailable, else 24h failure backoff
 
 use std::error::Error;
-use std::future::Future;
 use std::io::Cursor;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
@@ -19,13 +17,12 @@ use newsly_db::site_favicons::{
     touch_ready_favicon, upsert_failed_favicon, upsert_ready_favicon,
 };
 use newsly_providers::{
-    ImageGenerationUsage, ImageGenerationUsageObserver, fetch_direct_favicon_candidates,
-    fetch_google_favicon_fallback,
+    ImageGenerationUsageObserver, fetch_direct_favicon_candidates, fetch_google_favicon_fallback,
 };
 use newsly_queue::{OwnedWorkPlan, TaskResult, TaskType};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Postgres, Transaction};
 
 use crate::{
     HandlerAfterCommitFuture, HandlerExecution, HandlerFinalizerFuture, HandlerFuture, LeaseHealth,
@@ -33,7 +30,7 @@ use crate::{
 };
 
 use super::handler::ImageWorkerServices;
-use super::repository::record_site_favicon_usage;
+use super::repository::{DurableImageUsageObserver, ImageUsageTarget};
 use super::storage::{ImageFileStore, StagedFavicon};
 
 const NORMALIZED_DIMENSION: u32 = 64;
@@ -282,19 +279,27 @@ async fn resolve_hybrid_favicon(
     }
 
     // On a 30-day refresh of an already-ready host, never downgrade a real favicon to a generated
-    // emblem or churn an existing generated emblem with another paid Runware call.
+    // emblem or churn an existing generated emblem with another paid image-model call.
     if preserve_existing_ready {
         return ResolutionOutcome::KeepExistingReady;
     }
 
-    // 3. Cheap image model fallback (Runware FLUX.1 [schnell] 512x512, no letters)
+    if lease.ownership_lost() {
+        return ResolutionOutcome::Failed(
+            "lease lost before OpenRouter site emblem generation".to_owned(),
+        );
+    }
+
+    // 3. Cheap image model fallback (OpenRouter Recraft v4.1 Flash v2, 1:1, no letters)
     let prompt = build_site_emblem_prompt(host, publisher_name);
     let usage_observer: Arc<dyn ImageGenerationUsageObserver> =
-        Arc::new(SiteFaviconUsageObserver {
-            pool: services.pool.clone(),
-            task_id,
-            host: host.to_owned(),
-        });
+        Arc::new(DurableImageUsageObserver::new(
+            services.pool.clone(),
+            ImageUsageTarget::SiteFavicon {
+                task_id,
+                host: host.to_owned(),
+            },
+        ));
     match services
         .gateway
         .generate_site_emblem(&prompt, host, task_id, usage_observer)
@@ -312,7 +317,7 @@ async fn resolve_hybrid_favicon(
             }
         },
         Err(error) => {
-            tracing::warn!(host, task_id, error = %error, "Runware site emblem fallback failed");
+            tracing::warn!(host, task_id, error = %error, "OpenRouter site emblem fallback failed");
         }
     }
 
@@ -480,42 +485,6 @@ fn short_sha256_hex(bytes: &[u8], hex_chars: usize) -> String {
         }
     }
     hex
-}
-
-#[derive(Debug, Clone)]
-struct SiteFaviconUsageObserver {
-    pool: PgPool,
-    task_id: i64,
-    host: String,
-}
-
-impl ImageGenerationUsageObserver for SiteFaviconUsageObserver {
-    fn observe(
-        &self,
-        usage: ImageGenerationUsage,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
-        let pool = self.pool.clone();
-        let task_id = self.task_id;
-        let host = self.host.clone();
-        Box::pin(async move {
-            tokio::spawn(async move {
-                let result = record_site_favicon_usage(&pool, task_id, &host, &usage).await;
-                if let Err(error) = &result {
-                    tracing::error!(
-                        task_id,
-                        host,
-                        provider = usage.provider,
-                        model = usage.model,
-                        error = %error,
-                        "site favicon usage persistence failed"
-                    );
-                }
-                result.map(|_| ()).map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| format!("site favicon usage task failed: {error}"))?
-        })
-    }
 }
 
 #[derive(Debug)]
@@ -707,9 +676,26 @@ mod tests {
         assert!(prompt.contains("Filippo Valsorda"));
     }
 
+    #[test]
+    fn decodes_webp_generated_emblem_to_64px_png() {
+        let img = RgbaImage::from_pixel(128, 128, Rgba([63, 76, 96, 255]));
+        let mut webp = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut webp, ImageFormat::WebP)
+            .expect("lossless WebP encode should succeed");
+        let normalized = decode_and_normalize_favicon(webp.get_ref(), true)
+            .expect("WebP generated emblem should normalize cleanly");
+        assert_eq!(normalized.source_width, 128);
+        assert_eq!(normalized.source_height, 128);
+        assert!(!normalized.has_dark_glyph);
+        let decoded = image::load_from_memory_with_format(&normalized.png_bytes, ImageFormat::Png)
+            .expect("normalized favicon should be valid PNG");
+        assert_eq!(decoded.dimensions(), (64, 64));
+    }
+
     #[sqlx::test(migrations = false)]
     async fn finalizer_publishes_keeps_existing_on_refresh_and_cleans_superseded_file(
-        pool: PgPool,
+        pool: sqlx::PgPool,
     ) {
         newsly_db::run_migrations(&pool).await.unwrap();
         let temp_dir = tempfile::tempdir().unwrap();

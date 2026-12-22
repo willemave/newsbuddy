@@ -27,7 +27,9 @@ verification allowlist; an unrecognized operation remains unpriced.
 | OpenAI GPT-Transcribe | 0.0045/audio minute | [Model sheet](https://developers.openai.com/api/docs/models/gpt-transcribe); measured media duration, standard direct endpoint |
 | ElevenLabs Flash/Turbo and v3 Conversational | 0.04/1,000 characters | [API pricing](https://elevenlabs.io/pricing/api); exact supported model and direct endpoint |
 | ElevenLabs multilingual v2 and v3 | 0.08/1,000 characters | Same API sheet; successful synthesis input characters |
-| Runware Seedream 5.0 Lite | 0.035/image | [Model sheet](https://runware.ai/docs/models/bytedance-seedream-5-0-lite); prefer finite nonnegative response `cost`, otherwise exact single-image standard-endpoint quote |
+| OpenRouter `meta/muse-image-2` (article + podcast images) | $0.010/image (`usage.cost`) | Provider-reported account charge from `/api/v1/images/generations`; Runware and direct Google image providers retired 2026-12-21 |
+| OpenRouter `recraft/recraft-v4.1-flash-v2` (site favicon fallback) | $0.007/image (`usage.cost`) | Provider-reported account charge from `/api/v1/images/generations` |
+| Runware Seedream 5.0 Lite (retired) | 0.035/image | Historical catalog entry retained for past records only |
 | E2B sandbox | 0.000014/vCPU-second + 0.0000045/GiB-second | [Pricing](https://e2b.dev/pricing); measured provider start/confirmed stop and resource configuration |
 | Exa standard Search | 0.007/request up to 10 results; 0.001/additional result; 0.001/AI page summary | [Pricing](https://exa.ai/pricing); catalog reference, response estimate preferred |
 | Exa Contents | 0.001/page/content type | Same sheet; needs complete content-type and page meters |

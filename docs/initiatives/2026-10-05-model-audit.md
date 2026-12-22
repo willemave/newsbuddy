@@ -39,8 +39,8 @@ choose another model.
 | Narration script generation | GPT-6 Luna | `AUDIO_EPISODE_MODEL`; `newsly-worker/src/config.rs` |
 | Narration synthesis | ElevenLabs `eleven_flash_v2_5` | `ELEVENLABS_NARRATION_TTS_MODEL`; worker config |
 | Audio transcription | OpenAI `gpt-transcribe` | Fixed in `openai_transcription.rs` |
-| Images | Runware `bytedance:seedream@5.0-lite` | `INFOGRAPHIC_GENERATION_PROVIDER`, `INFOGRAPHIC_GENERATION_MODEL`, `INFOGRAPHIC_GENERATION_FALLBACK_MODEL`; `image_generation.rs` |
-| Google image option | `gemini-3.1-flash-image-preview` | `IMAGE_GENERATION_MODEL`, `IMAGE_GENERATION_FALLBACK_MODEL`; `image_generation.rs` |
+| Article and podcast images | OpenRouter `meta/muse-image-2` (since 2026-12-21) | `OPENROUTER_IMAGE_MODEL`, `OPENROUTER_IMAGE_FALLBACK_MODEL`; `image_generation.rs` |
+| Site favicon fallback emblems | OpenRouter `recraft/recraft-v4.1-flash-v2` (since 2026-12-21) | `SITE_FAVICON_IMAGE_MODEL`; `image_generation.rs` |
 | News and Briefing embeddings | OpenRouter `qwen/qwen3-embedding-8b` | `NEWS_EMBEDDING_MODEL`, `BRIEFING_CATEGORY_EMBEDDING_MODEL`; domain default and provider/scheduler config |
 | Optional Claude chat | `claude-opus-4-6` | API `chat.rs` model selection |
 | Optional Claude tweet generation | `claude-sonnet-4-5` | `TWEET_SUGGESTION_ANTHROPIC_MODEL`; `content_misc.rs` |

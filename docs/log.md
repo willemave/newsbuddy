@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-21 — `art/openrouter-images` — Retire Runware & move image generation to OpenRouter
+
+- **Status:** Complete; pushed to `main` and deploying.
+- **Scope:** `newsly-db` (`20261222000000_skip_image_generation_token_pricing.sql`), `newsly-providers` (`image_generation.rs`, `image_generation/tests.rs`, `lib.rs`; removed `runware_request.rs` and `site_emblem.rs`), `newsly-worker` (`image_generation/handler.rs`, `repository.rs`, `site_favicon.rs`, `storage.rs`, `finalizer/tests.rs`), `newsly-api` (`public_pages.rs`), `config/module_size_guardrails.json`, `.env.example`, `README.md`, `docs/architecture.md`, `docs/laws/processing-and-reliability.md`, `docs/initiatives/2026-10-05-model-audit.md`, `docs/vendor-cost-accounting.md`, `docs/operations/vendor-costs.md`.
+- **Decisions:**
+  - Retired Runware (`RUNWARE_API_KEY` hit 401 on production) and direct Google AI Studio image billing fallback completely; all image generation now routes through OpenRouter `/api/v1/images/generations` via `OPENROUTER_API_KEY`.
+  - Default models: `meta/muse-image-2` (16:9, `$0.010`/image) for both articles and podcasts (`OPENROUTER_IMAGE_MODEL`), and `recraft/recraft-v4.1-flash-v2` (1:1, `$0.007`/image) for missing/low-res site favicon fallback (`SITE_FAVICON_IMAGE_MODEL`).
+  - Live-verified both models on `/api/v1/images/generations` with `response_format: "b64_json"` and `provider: {"data_collection": "deny"}` (`zdr: true` returns 404 for both models); both return WebP bytes decoded by `image` crate (`webp` feature) into normalized PNGs and report exact `usage.cost` (`provider_reported`) plus `x-generation-id`.
+  - Ignored legacy `INFOGRAPHIC_GENERATION_PROVIDER` / `INFOGRAPHIC_GENERATION_MODEL` / `RUNWARE_*` env vars with a startup warning so production `.env.racknerd` boots cleanly without sending legacy Runware slugs to OpenRouter.
+  - Incorporated independent strict code review findings: added forward migration skipping `image_generation.%` in `price_vendor_token_usage()` so unpriced OpenRouter image rows retain `missing_provider_cost`, ensured post-200 usage-persistence or image-download errors never trigger duplicate inline OpenRouter calls (P10/P27), handled HTTP 200 embedded OpenRouter error envelopes while observing usage before validation, wrapped image URL downloads in a single total deadline, checked `lease.ownership_lost()` before paid emblem generation (P6), unified usage observer/persistence in `newsly-worker`, and removed `image_generation.rs` from `module_size_guardrails.json`.
+- **Validation:** `scripts/architecture_guard.sh` (993 files checked, 19 ratcheted), `actionlint`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (`1,376` passed, `0` failed, `9` ignored), `SQLX_OFFLINE=true cargo check --workspace --all-targets --locked --offline`, `cargo sqlx prepare --workspace --check`, isolated Python islands (`68` extractor + `214` evals passed, ruff/format/mypy/build clean), and native iOS `newslyTests` (`869/869` passed). No maintained Maestro runner exists.
+- **Remaining:** Confirm `Docker Deploy` and verify live production health plus OpenRouter image/favicon generation.
+- **Commits:** Committed on `art/openrouter-images` and pushed to `main`.
+
 ### 2026-12-21 — `art/hybrid-favicons-sonnet56` — Hybrid per-host site favicons + Learning Deck Sonnet 5.6
 
 - **Status:** Complete; ready to merge and deploy.

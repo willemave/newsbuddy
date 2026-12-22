@@ -432,7 +432,7 @@ A few of the engineering decisions that make Newsbuddy interesting:
 
 - **A council of experts.** Ask a hard question and the chat agent can fan it out to several AI personas at once; each runs in its own server-side session and the conversation fills in as each expert finishes. It's fully async — the client polls for completion instead of holding a socket open.
 
-- **Cover art chosen by information theory.** Editorial images come from Gemini + Runware, but the _brief_ is picked by scoring each story's Shannon entropy, information density, surprise keywords, conceptual tension, and abstractness — so a dense, surprising story gets a bolder, more dramatic image than a routine update.
+- **Cover art chosen by information theory.** Editorial images come from OpenRouter (`meta/muse-image-2` for articles and podcasts, `recraft/recraft-v4.1-flash-v2` for missing site favicon emblems), but the _brief_ is picked by scoring each story's Shannon entropy, information density, surprise keywords, conceptual tension, and abstractness — so a dense, surprising story gets a bolder, more dramatic image than a routine update.
 
 - **Self-healing extraction.** Rust routes URL and media work through typed strategies; HTML is delegated over an authenticated, versioned boundary to the isolated Crawl4AI service. Podcasts, YouTube, and tweet videos flow through the native media workers.
 
@@ -453,7 +453,7 @@ See **[docs/architecture.md](docs/architecture.md)** for the full system referen
 | **Backend** | Rust 1.94, Axum, Tokio, Tower, Serde, Utoipa |
 | **Database & queue** | PostgreSQL, SQLx migrations/queries, `SKIP LOCKED`, `LISTEN`/`NOTIFY`, leases |
 | **AI / LLM** | Rig, typed provider HTTP/SDK adapters, OpenAI, Anthropic, Google, OpenRouter, Exa |
-| **Ingestion & media** | Rust workers, isolated Python Crawl4AI extractor, yt-dlp, ffmpeg, Runware |
+| **Ingestion & media** | Rust workers, isolated Python Crawl4AI extractor, yt-dlp, ffmpeg |
 | **CLI** | Rust, Clap, reqwest, shared `newsly-contracts`, `newsbuddy` binary |
 | **iOS** | SwiftUI, Apple Sign In, Share Extension |
 | **Admin / Web** | Axum server rendering, Tailwind CSS v4, `newsly-admin` |

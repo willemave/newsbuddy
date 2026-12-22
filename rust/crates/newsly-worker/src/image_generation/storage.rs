@@ -379,6 +379,28 @@ mod tests {
         assert!(validate_dimensions(1_600, 900).is_ok());
     }
 
+    #[test]
+    fn transforms_webp_infographic_to_png_and_16_9_thumbnail() {
+        let source = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            320,
+            180,
+            image::Rgb([182, 91, 68]),
+        ));
+        let mut webp = Cursor::new(Vec::new());
+        source
+            .write_to(&mut webp, ImageFormat::WebP)
+            .expect("WebP fixture should encode");
+        let transformed =
+            transform_image(webp.get_ref(), 2_000_000).expect("WebP infographic should transform");
+        let normalized =
+            image::load_from_memory_with_format(&transformed.normalized, ImageFormat::Png)
+                .expect("normalized infographic should be PNG");
+        assert_eq!(normalized.dimensions(), (320, 180));
+        let thumb = image::load_from_memory_with_format(&transformed.thumbnail, ImageFormat::Png)
+            .expect("thumbnail should be PNG");
+        assert_eq!(thumb.dimensions(), (200, 113));
+    }
+
     #[sqlx::test]
     async fn stages_normalized_image_and_thumbnail_before_canonical_publish(pool: sqlx::PgPool) {
         newsly_db::run_migrations(&pool).await.unwrap();

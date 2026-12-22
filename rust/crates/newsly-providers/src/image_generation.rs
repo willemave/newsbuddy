@@ -1,4 +1,3 @@
-use std::env;
 use std::fmt::{self, Debug, Formatter};
 use std::future::Future;
 use std::pin::Pin;
@@ -6,117 +5,54 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use futures_util::StreamExt;
-use reqwest::{Response, StatusCode, Url};
+use reqwest::{StatusCode, Url};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
-
-use crate::provider_env::{clean_env, secret_env};
 use uuid::Uuid;
 
-use crate::public_http::{PublicHttpError, send_public};
+use crate::public_http::{PublicHttpError, retryable_http_error, send_public};
+use crate::{BoundedBodyError, read_bounded_response_bytes};
 
-mod runware_request;
-mod site_emblem;
-
-use runware_request::RunwareRequest;
-
-const DEFAULT_RUNWARE_API_URL: &str = "https://api.runware.ai/v1";
-const DEFAULT_GOOGLE_API_URL: &str = "https://generativelanguage.googleapis.com";
-const DEFAULT_GOOGLE_VERTEX_API_URL: &str = "https://aiplatform.googleapis.com";
-const DEFAULT_RUNWARE_MODEL: &str = "bytedance:seedream@5.0-lite";
-const PODCAST_RUNWARE_MODEL: &str = "meta:muse@image";
-pub const DEFAULT_SITE_FAVICON_MODEL: &str = "runware:100@1";
-const DEFAULT_GOOGLE_IMAGE_MODEL: &str = "gemini-3.1-flash-image-preview";
-const RUNWARE_INLINE_ATTEMPTS: usize = 2;
-const RUNWARE_IMAGE_MAX_REDIRECTS: usize = 3;
+const DEFAULT_OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+pub const DEFAULT_INFOGRAPHIC_IMAGE_MODEL: &str = "meta/muse-image-2";
+pub const DEFAULT_SITE_FAVICON_MODEL: &str = "recraft/recraft-v4.1-flash-v2";
+const OPENROUTER_REFERER: &str = "https://news.willemsavenue.com";
+const OPENROUTER_TITLE: &str = "Newsly";
+const OPENROUTER_INLINE_ATTEMPTS: usize = 2;
+const OPENROUTER_IMAGE_MAX_REDIRECTS: usize = 3;
 const DEFAULT_MAX_IMAGE_BYTES: usize = 30_000_000;
 const MAX_PROVIDER_ERROR_CHARS: usize = 1_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InfographicProvider {
-    Runware,
-    Google,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InfographicSubject {
-    General,
-    Podcast,
-}
-
-impl InfographicProvider {
-    fn parse(value: &str) -> Result<Self, ImageGenerationError> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "runware" => Ok(Self::Runware),
-            "google" => Ok(Self::Google),
-            _ => Err(ImageGenerationError::InvalidConfiguration(
-                "INFOGRAPHIC_GENERATION_PROVIDER must be runware or google".to_owned(),
-            )),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub enum GoogleImageAuth {
-    ApiKey(SecretString),
-    Bearer {
-        access_token: SecretString,
-        project: String,
-        location: String,
-    },
-}
-
-impl Debug for GoogleImageAuth {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ApiKey(_) => formatter
-                .debug_tuple("ApiKey")
-                .field(&"[REDACTED]")
-                .finish(),
-            Self::Bearer {
-                project, location, ..
-            } => formatter
-                .debug_struct("Bearer")
-                .field("access_token", &"[REDACTED]")
-                .field("project", project)
-                .field("location", location)
-                .finish(),
-        }
-    }
-}
+const RETIRED_ENV_VARS: [&str; 5] = [
+    "INFOGRAPHIC_GENERATION_PROVIDER",
+    "INFOGRAPHIC_GENERATION_MODEL",
+    "INFOGRAPHIC_GENERATION_FALLBACK_MODEL",
+    "RUNWARE_API_KEY",
+    "RUNWARE_API_URL",
+];
 
 #[derive(Clone)]
 struct ImageGenerationGatewayConfig {
-    pub infographic_provider: InfographicProvider,
-    pub runware_api_url: Url,
-    pub runware_api_key: Option<SecretString>,
-    pub runware_models: Vec<String>,
-    pub site_favicon_model: String,
-    pub google_api_url: Url,
-    pub google_auth: Option<GoogleImageAuth>,
-    pub google_models: Vec<String>,
-    pub request_timeout: Duration,
-    pub max_image_bytes: usize,
+    openrouter_images_endpoint: Url,
+    openrouter_api_key: SecretString,
+    infographic_models: Vec<String>,
+    site_favicon_model: String,
+    request_timeout: Duration,
+    max_image_bytes: usize,
 }
 
 impl Debug for ImageGenerationGatewayConfig {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("ImageGenerationGatewayConfig")
-            .field("infographic_provider", &self.infographic_provider)
-            .field("runware_api_url", &self.runware_api_url)
             .field(
-                "runware_api_key",
-                &self.runware_api_key.as_ref().map(|_| "[REDACTED]"),
+                "openrouter_images_endpoint",
+                &self.openrouter_images_endpoint,
             )
-            .field("runware_models", &self.runware_models)
+            .field("openrouter_api_key", &"[REDACTED]")
+            .field("infographic_models", &self.infographic_models)
             .field("site_favicon_model", &self.site_favicon_model)
-            .field("google_api_url", &self.google_api_url)
-            .field("google_auth", &self.google_auth)
-            .field("google_models", &self.google_models)
             .field("request_timeout", &self.request_timeout)
             .field("max_image_bytes", &self.max_image_bytes)
             .finish()
@@ -124,52 +60,61 @@ impl Debug for ImageGenerationGatewayConfig {
 }
 
 impl ImageGenerationGatewayConfig {
-    /// Loads and validates the image-provider configuration from the process environment.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a URL, provider, model list, credential combination, timeout, or
-    /// response-size bound is invalid.
     fn from_env() -> Result<Self, ImageGenerationError> {
-        let infographic_provider = InfographicProvider::parse(
-            &env::var("INFOGRAPHIC_GENERATION_PROVIDER").unwrap_or_else(|_| "runware".to_owned()),
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ImageGenerationError> {
+        let lookup_clean = |name: &str| {
+            lookup(name)
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        };
+        let present_retired: Vec<&str> = RETIRED_ENV_VARS
+            .into_iter()
+            .filter(|name| lookup_clean(name).is_some())
+            .collect();
+        if !present_retired.is_empty() {
+            tracing::warn!(
+                retired_env_vars = ?present_retired,
+                "ignoring retired Runware/legacy image-generation environment variables; OpenRouter owns all image generation"
+            );
+        }
+        let base_url = lookup_clean("OPENROUTER_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_OPENROUTER_BASE_URL.to_owned());
+        let openrouter_images_endpoint = openrouter_images_endpoint(&base_url)?;
+        let openrouter_api_key = lookup_clean("OPENROUTER_API_KEY")
+            .map(SecretString::from)
+            .ok_or_else(|| {
+                ImageGenerationError::InvalidConfiguration(
+                    "OPENROUTER_API_KEY is required for image generation".to_owned(),
+                )
+            })?;
+        let infographic_models = resolve_models(
+            lookup_clean("OPENROUTER_IMAGE_MODEL")
+                .unwrap_or_else(|| DEFAULT_INFOGRAPHIC_IMAGE_MODEL.to_owned()),
+            lookup_clean("OPENROUTER_IMAGE_FALLBACK_MODEL"),
         )?;
-        let runware_api_url = Url::parse(
-            &env::var("RUNWARE_API_URL").unwrap_or_else(|_| DEFAULT_RUNWARE_API_URL.to_owned()),
+        let site_favicon_model = normalize_openrouter_model(
+            &lookup_clean("SITE_FAVICON_IMAGE_MODEL")
+                .unwrap_or_else(|| DEFAULT_SITE_FAVICON_MODEL.to_owned()),
         )
-        .map_err(|error| ImageGenerationError::InvalidConfiguration(error.to_string()))?;
-        let runware_api_key = secret_env("RUNWARE_API_KEY");
-        let runware_models = resolve_models(
-            clean_env("INFOGRAPHIC_GENERATION_MODEL")
-                .unwrap_or_else(|| DEFAULT_RUNWARE_MODEL.to_owned()),
-            clean_env("INFOGRAPHIC_GENERATION_FALLBACK_MODEL"),
+        .ok_or(ImageGenerationError::NoConfiguredModels)?;
+        let request_timeout = Duration::from_secs(parse_u64_env(
+            "IMAGE_GENERATION_TIMEOUT_SECONDS",
+            lookup_clean("IMAGE_GENERATION_TIMEOUT_SECONDS"),
+            180,
+        )?);
+        let max_image_bytes = parse_usize_env(
+            "IMAGE_GENERATION_MAX_IMAGE_BYTES",
+            lookup_clean("IMAGE_GENERATION_MAX_IMAGE_BYTES"),
+            DEFAULT_MAX_IMAGE_BYTES,
         )?;
-        let site_favicon_model = clean_env("SITE_FAVICON_IMAGE_MODEL")
-            .unwrap_or_else(|| DEFAULT_SITE_FAVICON_MODEL.to_owned());
-        let google_auth = google_auth_from_env()?;
-        let google_api_url = Url::parse(
-            &clean_env("GOOGLE_IMAGE_API_BASE_URL")
-                .unwrap_or_else(|| default_google_api_url(google_auth.as_ref())),
-        )
-        .map_err(|error| ImageGenerationError::InvalidConfiguration(error.to_string()))?;
-        let google_models = resolve_models(
-            clean_env("IMAGE_GENERATION_MODEL")
-                .unwrap_or_else(|| DEFAULT_GOOGLE_IMAGE_MODEL.to_owned()),
-            clean_env("IMAGE_GENERATION_FALLBACK_MODEL"),
-        )?;
-        let request_timeout =
-            Duration::from_secs(env_u64("IMAGE_GENERATION_TIMEOUT_SECONDS", 180)?);
-        let max_image_bytes =
-            env_usize("IMAGE_GENERATION_MAX_IMAGE_BYTES", DEFAULT_MAX_IMAGE_BYTES)?;
         let config = Self {
-            infographic_provider,
-            runware_api_url,
-            runware_api_key,
-            runware_models,
+            openrouter_images_endpoint,
+            openrouter_api_key,
+            infographic_models,
             site_favicon_model,
-            google_api_url,
-            google_auth,
-            google_models,
             request_timeout,
             max_image_bytes,
         };
@@ -188,17 +133,8 @@ impl ImageGenerationGatewayConfig {
                 "image generation byte bound must be between 1024 and 100000000".to_owned(),
             ));
         }
-        if self.infographic_provider == InfographicProvider::Runware
-            && self.runware_api_key.is_none()
-        {
-            return Err(ImageGenerationError::InvalidConfiguration(
-                "RUNWARE_API_KEY is required when Runware owns infographic generation".to_owned(),
-            ));
-        }
-        if self.infographic_provider == InfographicProvider::Google && self.google_auth.is_none() {
-            return Err(ImageGenerationError::InvalidConfiguration(
-                "GOOGLE_API_KEY, GEMINI_API_KEY, or GOOGLE_OAUTH_ACCESS_TOKEN is required when Google owns infographic generation".to_owned(),
-            ));
+        if self.infographic_models.is_empty() || self.site_favicon_model.trim().is_empty() {
+            return Err(ImageGenerationError::NoConfiguredModels);
         }
         Ok(())
     }
@@ -237,13 +173,17 @@ pub struct ImageGenerationGateway {
 }
 
 impl ImageGenerationGateway {
-    /// Builds a provider gateway from process configuration.
+    /// Builds an `OpenRouter` image-generation gateway from process configuration.
     ///
     /// # Errors
     ///
     /// Returns an error when the image-provider configuration or HTTP client is invalid.
     pub fn from_env() -> Result<Self, ImageGenerationError> {
-        let config = ImageGenerationGatewayConfig::from_env()?;
+        Self::from_config(ImageGenerationGatewayConfig::from_env()?)
+    }
+
+    fn from_config(config: ImageGenerationGatewayConfig) -> Result<Self, ImageGenerationError> {
+        config.validate()?;
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(config.request_timeout)
@@ -256,7 +196,8 @@ impl ImageGenerationGateway {
         self.config.max_image_bytes
     }
 
-    /// Generates one infographic, including configured provider and model fallbacks.
+    /// Generates one 16:9 article or podcast infographic via `OpenRouter`
+    /// (`meta/muse-image-2` by default, with optional `OPENROUTER_IMAGE_FALLBACK_MODEL`).
     ///
     /// # Errors
     ///
@@ -267,89 +208,108 @@ impl ImageGenerationGateway {
         prompt: &str,
         content_id: i64,
         task_id: i64,
-        subject: InfographicSubject,
         usage_observer: Arc<dyn ImageGenerationUsageObserver>,
     ) -> Result<GeneratedImage, ImageGenerationError> {
-        if prompt.trim().is_empty() {
+        let models: Vec<&str> = self
+            .config
+            .infographic_models
+            .iter()
+            .map(String::as_str)
+            .collect();
+        self.generate_with_models(
+            &models,
+            ImageJobContext {
+                prompt,
+                aspect_ratio: "16:9",
+                image_type: "infographic",
+                content_id: Some(content_id),
+                favicon_host: None,
+                task_id,
+            },
+            usage_observer,
+        )
+        .await
+    }
+
+    /// Generates one 1:1 square site emblem via `OpenRouter` (`recraft/recraft-v4.1-flash-v2` by
+    /// default, or configured `SITE_FAVICON_IMAGE_MODEL`). Never falls back to infographic models.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the prompt is empty, `OpenRouter` rejects or fails the request, or
+    /// the returned image violates bounds.
+    pub async fn generate_site_emblem(
+        &self,
+        prompt: &str,
+        host: &str,
+        task_id: i64,
+        usage_observer: Arc<dyn ImageGenerationUsageObserver>,
+    ) -> Result<GeneratedImage, ImageGenerationError> {
+        self.generate_with_models(
+            &[self.config.site_favicon_model.as_str()],
+            ImageJobContext {
+                prompt,
+                aspect_ratio: "1:1",
+                image_type: "site_favicon",
+                content_id: None,
+                favicon_host: Some(host),
+                task_id,
+            },
+            usage_observer,
+        )
+        .await
+    }
+
+    async fn generate_with_models(
+        &self,
+        models: &[&str],
+        context: ImageJobContext<'_>,
+        usage_observer: Arc<dyn ImageGenerationUsageObserver>,
+    ) -> Result<GeneratedImage, ImageGenerationError> {
+        if context.prompt.trim().is_empty() {
             return Err(ImageGenerationError::InvalidPrompt);
         }
-        match self.config.infographic_provider {
-            InfographicProvider::Runware => {
+        let mut last_error = None;
+        for &model in models {
+            for inline_attempt in 1..=OPENROUTER_INLINE_ATTEMPTS {
                 match self
-                    .generate_runware(
-                        prompt,
-                        content_id,
-                        task_id,
-                        subject,
+                    .openrouter_attempt(
+                        ImageRequestSpec {
+                            model,
+                            prompt: context.prompt,
+                            aspect_ratio: context.aspect_ratio,
+                            inline_attempt,
+                            image_type: context.image_type,
+                            favicon_host: context.favicon_host,
+                        },
                         Arc::clone(&usage_observer),
                     )
                     .await
                 {
-                    Ok(image) => Ok(image),
-                    Err(error) if error.fallback_allowed() && self.config.google_auth.is_some() => {
-                        tracing::warn!(
-                            content_id,
-                            task_id,
-                            error = %error,
-                            "Runware infographic generation failed; using configured Google fallback"
-                        );
-                        self.generate_google(prompt, content_id, true, usage_observer)
-                            .await
-                    }
-                    Err(error) => Err(error),
-                }
-            }
-            InfographicProvider::Google => {
-                self.generate_google(prompt, content_id, false, usage_observer)
-                    .await
-            }
-        }
-    }
-
-    async fn generate_runware(
-        &self,
-        prompt: &str,
-        content_id: i64,
-        task_id: i64,
-        subject: InfographicSubject,
-        usage_observer: Arc<dyn ImageGenerationUsageObserver>,
-    ) -> Result<GeneratedImage, ImageGenerationError> {
-        let api_key = self.config.runware_api_key.as_ref().ok_or_else(|| {
-            ImageGenerationError::InvalidConfiguration("RUNWARE_API_KEY is missing".to_owned())
-        })?;
-        let mut last_error = None;
-        for model in runware_models_for_subject(subject, &self.config.runware_models) {
-            for inline_attempt in 1..=RUNWARE_INLINE_ATTEMPTS {
-                let task_uuid = Uuid::new_v4().to_string();
-                let request = RunwareRequest::new(prompt, model, &task_uuid);
-                let result = self
-                    .runware_attempt(
-                        api_key,
-                        &request,
-                        inline_attempt,
-                        "infographic",
-                        None,
-                        Arc::clone(&usage_observer),
-                    )
-                    .await;
-                match result {
                     Ok(image) => return Ok(image),
-                    Err(error) if error.runware_concurrency_limited() => return Err(error),
                     Err(error) => {
-                        let retry_inline =
-                            error.retryable() && inline_attempt < RUNWARE_INLINE_ATTEMPTS;
+                        let retry_inline = error.inline_retry_allowed()
+                            && inline_attempt < OPENROUTER_INLINE_ATTEMPTS;
+                        let allow_fallback = error.fallback_model_allowed();
                         tracing::warn!(
-                            content_id,
-                            task_id,
+                            image_type = context.image_type,
+                            content_id = context.content_id,
+                            host = context.favicon_host,
+                            task_id = context.task_id,
                             model,
                             inline_attempt,
                             retryable = error.retryable(),
-                            fallback_allowed = error.fallback_allowed(),
+                            inline_retry = retry_inline,
                             error = %error,
-                            "Runware image attempt failed"
+                            "OpenRouter image attempt failed"
                         );
                         last_error = Some(error);
                         if !retry_inline {
+                            if !allow_fallback {
+                                return Err(
+                                    last_error.unwrap_or(ImageGenerationError::NoConfiguredModels)
+                                );
+                            }
                             break;
                         }
                     }
@@ -359,263 +319,214 @@ impl ImageGenerationGateway {
         Err(last_error.unwrap_or(ImageGenerationError::NoConfiguredModels))
     }
 
-    async fn runware_attempt(
+    async fn openrouter_attempt(
         &self,
-        api_key: &SecretString,
-        request: &RunwareRequest<'_>,
-        inline_attempt: usize,
-        image_type: &'static str,
-        favicon_host: Option<&str>,
-        usage_observer: Arc<dyn ImageGenerationUsageObserver>,
-    ) -> Result<GeneratedImage, ImageGenerationError> {
-        let response = self
-            .client
-            .post(self.config.runware_api_url.clone())
-            .bearer_auth(api_key.expose_secret())
-            .json(&[request])
-            .send()
-            .await
-            .map_err(ImageGenerationError::RunwareRequest)?;
-        let status = response.status();
-        let body = read_bounded(response, 2_000_000).await?;
-        let payload: RunwareEnvelope = match serde_json::from_slice(&body) {
-            Ok(payload) => payload,
-            Err(_) if !status.is_success() => {
-                return Err(ImageGenerationError::RunwareStatus {
-                    status,
-                    message: bounded_text(&body, MAX_PROVIDER_ERROR_CHARS),
-                    code: None,
-                    parameter: None,
-                });
-            }
-            Err(error) => {
-                return Err(ImageGenerationError::RunwarePayload(format!(
-                    "Runware returned invalid JSON: {error}"
-                )));
-            }
-        };
-        if !status.is_success() || !payload.errors.is_empty() {
-            return Err(runware_status_error(status, payload.errors.first()));
-        }
-        let result = payload.data.into_iter().next().ok_or_else(|| {
-            ImageGenerationError::RunwarePayload("Runware did not return inference data".to_owned())
-        })?;
-        let image_url = result
-            .image_url
-            .or(result.image_url_camel)
-            .or(result.image_url_snake);
-        let metadata = json!({
-            "image_type": image_type,
-            "host": favicon_host,
-            "provider": "runware",
-            "billable_image_count": 1,
-            "standard_pricing_endpoint": self.config.runware_api_url.as_str() == "https://api.runware.ai/v1",
-            "response_cost_usd": result.cost,
-            "image_url": image_url,
-            "task_uuid": request.task_uuid,
-            "inline_attempt": inline_attempt,
-            "width": request.width,
-            "height": request.height,
-        });
-        observe_image_usage(
-            usage_observer,
-            ImageGenerationUsage {
-                provider: "runware".to_owned(),
-                model: request.model.to_owned(),
-                request_id: Some(request.task_uuid.to_owned()),
-                input_tokens: None,
-                cache_read_tokens: None,
-                output_tokens: None,
-                total_tokens: None,
-                request_count: 1,
-                response_cost_usd: value_as_f64(result.cost.as_ref()),
-                metadata,
-            },
-        )
-        .await?;
-        let image_url = image_url.ok_or_else(|| {
-            ImageGenerationError::RunwarePayload("Runware did not return an image URL".to_owned())
-        })?;
-        let bytes = self.download_runware_image(&image_url).await?;
-        if bytes.is_empty() {
-            return Err(ImageGenerationError::EmptyImage);
-        }
-        Ok(GeneratedImage { bytes })
-    }
-
-    async fn download_runware_image(&self, raw_url: &str) -> Result<Vec<u8>, ImageGenerationError> {
-        let response = send_public(
-            raw_url,
-            self.config.request_timeout,
-            Duration::from_secs(15),
-            "Newsly/1.0 Image Generation",
-            Some("image/*,application/octet-stream"),
-            RUNWARE_IMAGE_MAX_REDIRECTS,
-            true,
-        )
-        .await
-        .map_err(map_runware_public_http_error)?
-        .response;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(ImageGenerationError::RunwareImageStatus(status));
-        }
-        read_bounded(response, self.config.max_image_bytes).await
-    }
-
-    async fn generate_google(
-        &self,
-        prompt: &str,
-        content_id: i64,
-        fallback_from_runware: bool,
-        usage_observer: Arc<dyn ImageGenerationUsageObserver>,
-    ) -> Result<GeneratedImage, ImageGenerationError> {
-        let auth = self.config.google_auth.as_ref().ok_or_else(|| {
-            ImageGenerationError::InvalidConfiguration(
-                "Google image credentials are missing".to_owned(),
-            )
-        })?;
-        let mut last_error = None;
-        for (index, model) in self.config.google_models.iter().enumerate() {
-            let result = self
-                .google_attempt(
-                    auth,
-                    model,
-                    prompt,
-                    fallback_from_runware,
-                    Arc::clone(&usage_observer),
-                )
-                .await;
-            match result {
-                Ok(image) => return Ok(image),
-                Err(error)
-                    if index + 1 < self.config.google_models.len() && error.model_unavailable() =>
-                {
-                    tracing::warn!(
-                        content_id,
-                        model,
-                        fallback_model = %self.config.google_models[index + 1],
-                        error = %error,
-                        "Google image model unavailable; trying configured fallback"
-                    );
-                    last_error = Some(error);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Err(last_error.unwrap_or(ImageGenerationError::NoConfiguredModels))
-    }
-
-    async fn google_attempt(
-        &self,
-        auth: &GoogleImageAuth,
-        model: &str,
-        prompt: &str,
-        fallback_from_runware: bool,
+        spec: ImageRequestSpec<'_>,
         usage_observer: Arc<dyn ImageGenerationUsageObserver>,
     ) -> Result<GeneratedImage, ImageGenerationError> {
         let local_request_id = Uuid::new_v4().to_string();
-        let endpoint = google_endpoint(&self.config.google_api_url, auth, model)?;
-        let body = GoogleGenerateRequest {
-            contents: [GoogleContent {
-                role: "user",
-                parts: [GoogleTextPart { text: prompt }],
-            }],
-            generation_config: GoogleGenerationConfig {
-                response_modalities: ["IMAGE"],
-                image_config: GoogleImageConfig {
-                    aspect_ratio: "16:9",
-                    image_size: "512",
-                },
-            },
+        let request = OpenRouterImageRequest {
+            model: spec.model,
+            prompt: spec.prompt,
+            aspect_ratio: spec.aspect_ratio,
+            response_format: "b64_json",
+            provider: json!({ "data_collection": "deny" }),
         };
-        let mut request = self.client.post(endpoint).json(&body);
-        request = match auth {
-            GoogleImageAuth::ApiKey(api_key) => {
-                request.header("x-goog-api-key", api_key.expose_secret())
-            }
-            GoogleImageAuth::Bearer { access_token, .. } => {
-                request.bearer_auth(access_token.expose_secret())
-            }
-        };
-        let response = request
+        let response = self
+            .client
+            .post(self.config.openrouter_images_endpoint.clone())
+            .bearer_auth(self.config.openrouter_api_key.expose_secret())
+            .header("HTTP-Referer", OPENROUTER_REFERER)
+            .header("X-Title", OPENROUTER_TITLE)
+            .json(&request)
             .send()
             .await
-            .map_err(ImageGenerationError::GoogleRequest)?;
+            .map_err(ImageGenerationError::OpenRouterRequest)?;
         let status = response.status();
+        let header_generation_id = response_header(response.headers(), "x-generation-id")
+            .or_else(|| response_header(response.headers(), "x-request-id"));
+        let upstream_provider = response_header(response.headers(), "x-provider-name");
         let response_bound = self
             .config
             .max_image_bytes
             .saturating_mul(4)
             .saturating_div(3)
             .saturating_add(2_000_000);
-        let bytes = read_bounded(response, response_bound).await?;
+        let body = read_bounded_response_bytes(response, response_bound)
+            .await
+            .map_err(|error| map_bounded_body_error(error, response_bound))?;
         if !status.is_success() {
-            let detail = bounded_text(&bytes, MAX_PROVIDER_ERROR_CHARS);
-            return Err(ImageGenerationError::GoogleStatus { status, detail });
+            return Err(parse_openrouter_error(status, &body));
         }
-        let payload: GoogleGenerateResponse = serde_json::from_slice(&bytes)?;
-        let usage = payload.usage_metadata.clone().unwrap_or_default();
-        let metadata = json!({
-            "image_type": "infographic",
-            "image_size": "512",
-            "provider": "google",
-            "fallback_from_runware": fallback_from_runware,
-            "model_version": payload.model_version,
-            "reasoning_tokens": usage.thoughts,
-        });
-        observe_image_usage(
-            usage_observer,
-            ImageGenerationUsage {
-                provider: "google".to_owned(),
-                model: model.to_owned(),
-                request_id: payload.response_id.clone().or(Some(local_request_id)),
-                input_tokens: usage.prompt,
-                cache_read_tokens: usage.cached_content,
-                output_tokens: usage.candidates,
-                total_tokens: usage.total,
-                request_count: 1,
-                response_cost_usd: None,
-                metadata,
-            },
-        )
-        .await?;
-        let encoded = payload
-            .candidates
-            .iter()
-            .flat_map(|candidate| &candidate.content.parts)
-            .find_map(|part| {
-                part.inline_data.as_ref().and_then(|data| {
-                    data.mime_type
-                        .starts_with("image/")
-                        .then_some(data.data.as_str())
-                })
-            })
-            .ok_or(ImageGenerationError::NoImageInGoogleResponse)?;
-        let image_bytes = base64::engine::general_purpose::STANDARD.decode(encoded)?;
-        if image_bytes.is_empty() {
+        let payload: OpenRouterImageResponse = serde_json::from_slice(&body).map_err(|error| {
+            ImageGenerationError::OpenRouterPayload(format!(
+                "OpenRouter returned invalid JSON: {error}"
+            ))
+        })?;
+        let item = payload.data.into_iter().next();
+        // Record observed billable usage before validating/decoding the payload (P27).
+        if payload.usage.is_some() || item.is_some() {
+            let usage_payload = payload.usage.unwrap_or_default();
+            let usage_record = build_image_usage(
+                &spec,
+                payload.id,
+                header_generation_id,
+                upstream_provider.as_deref(),
+                local_request_id,
+                item.as_ref().and_then(|entry| entry.media_type.as_deref()),
+                &usage_payload,
+            );
+            observe_image_usage(usage_observer, usage_record).await?;
+        }
+        if let Some(error) = payload.error {
+            return Err(embedded_openrouter_error(error));
+        }
+        let item = item.ok_or_else(|| {
+            ImageGenerationError::OpenRouterPayload(
+                "OpenRouter did not return image data".to_owned(),
+            )
+        })?;
+
+        let bytes = self.extract_image_bytes(item).await?;
+        if bytes.is_empty() {
             return Err(ImageGenerationError::EmptyImage);
         }
-        if image_bytes.len() > self.config.max_image_bytes {
+        if bytes.len() > self.config.max_image_bytes {
             return Err(ImageGenerationError::ResponseTooLarge {
                 limit: self.config.max_image_bytes,
             });
         }
-        Ok(GeneratedImage { bytes: image_bytes })
+        Ok(GeneratedImage { bytes })
+    }
+
+    async fn extract_image_bytes(
+        &self,
+        item: OpenRouterImageData,
+    ) -> Result<Vec<u8>, ImageGenerationError> {
+        if let Some(encoded) = item.b64_json.filter(|value| !value.trim().is_empty()) {
+            return decode_base64_image(&encoded);
+        }
+        if let Some(url) = item.url.filter(|value| !value.trim().is_empty()) {
+            if url.starts_with("data:") {
+                return decode_base64_image(&url);
+            }
+            return self.download_public_image(&url).await;
+        }
+        Err(ImageGenerationError::OpenRouterPayload(
+            "OpenRouter image item contained neither b64_json nor url".to_owned(),
+        ))
+    }
+
+    async fn download_public_image(&self, raw_url: &str) -> Result<Vec<u8>, ImageGenerationError> {
+        let max_bytes = self.config.max_image_bytes;
+        let timeout = self.config.request_timeout;
+        tokio::time::timeout(timeout, async {
+            let response = send_public(
+                raw_url,
+                timeout,
+                Duration::from_secs(15),
+                "Newsly/1.0 Image Generation",
+                Some("image/*,application/octet-stream"),
+                OPENROUTER_IMAGE_MAX_REDIRECTS,
+                true,
+            )
+            .await
+            .map_err(|error| map_public_http_error(error, max_bytes))?
+            .response;
+            let status = response.status();
+            if !status.is_success() {
+                return Err(ImageGenerationError::OpenRouterImageStatus(status));
+            }
+            read_bounded_response_bytes(response, max_bytes)
+                .await
+                .map_err(|error| map_download_body_error(error, max_bytes))
+        })
+        .await
+        .map_err(|_| ImageGenerationError::OpenRouterDownloadTimeout)?
     }
 }
 
-fn runware_models_for_subject(
-    subject: InfographicSubject,
-    configured: &[String],
-) -> impl Iterator<Item = &str> {
-    let podcast_model = (subject == InfographicSubject::Podcast).then_some(PODCAST_RUNWARE_MODEL);
-    podcast_model.into_iter().chain(
-        configured
-            .iter()
-            .map(String::as_str)
-            .filter(move |model| Some(*model) != podcast_model),
-    )
+fn response_header(headers: &reqwest::header::HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn decode_base64_image(raw: &str) -> Result<Vec<u8>, ImageGenerationError> {
+    let trimmed = raw.trim();
+    let payload = if let Some(rest) = trimmed.strip_prefix("data:") {
+        let (_, encoded) = rest.split_once(";base64,").ok_or_else(|| {
+            ImageGenerationError::OpenRouterPayload(
+                "OpenRouter data URL was not base64-encoded".to_owned(),
+            )
+        })?;
+        encoded
+    } else {
+        trimmed
+    };
+    Ok(base64::engine::general_purpose::STANDARD.decode(payload)?)
+}
+
+fn openrouter_images_endpoint(base_url: &str) -> Result<Url, ImageGenerationError> {
+    let mut base = Url::parse(base_url)
+        .map_err(|error| ImageGenerationError::InvalidConfiguration(error.to_string()))?;
+    if !matches!(base.scheme(), "http" | "https") {
+        return Err(ImageGenerationError::InvalidConfiguration(
+            "OPENROUTER_BASE_URL must use http or https".to_owned(),
+        ));
+    }
+    if !base.path().ends_with('/') {
+        base.set_path(&format!("{}/", base.path().trim_end_matches('/')));
+    }
+    base.join("images/generations")
+        .map_err(|error| ImageGenerationError::InvalidConfiguration(error.to_string()))
+}
+
+fn build_image_usage(
+    spec: &ImageRequestSpec<'_>,
+    payload_id: Option<String>,
+    header_generation_id: Option<String>,
+    upstream_provider: Option<&str>,
+    local_request_id: String,
+    media_type: Option<&str>,
+    usage: &OpenRouterImageUsage,
+) -> ImageGenerationUsage {
+    let response_cost_usd = value_as_f64(usage.cost.as_ref());
+    let request_id = payload_id
+        .filter(|value| !value.trim().is_empty())
+        .or(header_generation_id)
+        .or(Some(local_request_id));
+    let metadata = json!({
+        "image_type": spec.image_type,
+        "host": spec.favicon_host,
+        "provider": "openrouter",
+        "upstream_provider": upstream_provider,
+        "aspect_ratio": spec.aspect_ratio,
+        "media_type": media_type,
+        "billable_image_count": 1,
+        "response_cost_usd": usage.cost,
+        "image_tokens": usage.completion_tokens_details.as_ref().and_then(|d| d.image_tokens),
+        "reasoning_tokens": usage.completion_tokens_details.as_ref().and_then(|d| d.reasoning_tokens),
+        "inline_attempt": spec.inline_attempt,
+    });
+    ImageGenerationUsage {
+        provider: "openrouter".to_owned(),
+        model: spec.model.to_owned(),
+        request_id,
+        input_tokens: usage.prompt_tokens,
+        cache_read_tokens: usage
+            .prompt_tokens_details
+            .as_ref()
+            .and_then(|details| details.cached_tokens),
+        output_tokens: usage.completion_tokens,
+        total_tokens: usage.total_tokens,
+        request_count: 1,
+        response_cost_usd,
+        metadata,
+    }
 }
 
 async fn observe_image_usage(
@@ -628,225 +539,176 @@ async fn observe_image_usage(
         .map_err(ImageGenerationError::UsageObservation)
 }
 
-#[derive(Debug, Deserialize)]
-struct RunwareEnvelope {
-    #[serde(default)]
-    data: Vec<RunwareResult>,
-    #[serde(default)]
-    errors: Vec<RunwareErrorPayload>,
+struct ImageJobContext<'a> {
+    prompt: &'a str,
+    aspect_ratio: &'static str,
+    image_type: &'static str,
+    content_id: Option<i64>,
+    favicon_host: Option<&'a str>,
+    task_id: i64,
+}
+
+struct ImageRequestSpec<'a> {
+    model: &'a str,
+    prompt: &'a str,
+    aspect_ratio: &'static str,
+    inline_attempt: usize,
+    image_type: &'static str,
+    favicon_host: Option<&'a str>,
+}
+
+#[derive(Debug, Serialize)]
+struct OpenRouterImageRequest<'a> {
+    model: &'a str,
+    prompt: &'a str,
+    aspect_ratio: &'static str,
+    response_format: &'static str,
+    provider: Value,
 }
 
 #[derive(Debug, Deserialize)]
-struct RunwareResult {
-    #[serde(rename = "imageURL")]
-    image_url: Option<String>,
-    #[serde(rename = "imageUrl")]
-    image_url_camel: Option<String>,
-    #[serde(rename = "image_url")]
-    image_url_snake: Option<String>,
+struct OpenRouterImageResponse {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    data: Vec<OpenRouterImageData>,
+    #[serde(default)]
+    usage: Option<OpenRouterImageUsage>,
+    #[serde(default)]
+    error: Option<OpenRouterErrorDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterImageData {
+    #[serde(default)]
+    b64_json: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    media_type: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OpenRouterImageUsage {
+    #[serde(default)]
+    prompt_tokens: Option<i64>,
+    #[serde(default)]
+    completion_tokens: Option<i64>,
+    #[serde(default)]
+    total_tokens: Option<i64>,
+    #[serde(default)]
     cost: Option<Value>,
+    #[serde(default)]
+    prompt_tokens_details: Option<OpenRouterPromptTokensDetails>,
+    #[serde(default)]
+    completion_tokens_details: Option<OpenRouterCompletionTokensDetails>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OpenRouterPromptTokensDetails {
+    #[serde(default)]
+    cached_tokens: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OpenRouterCompletionTokensDetails {
+    #[serde(default)]
+    reasoning_tokens: Option<i64>,
+    #[serde(default)]
+    image_tokens: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
-struct RunwareErrorPayload {
+struct OpenRouterErrorEnvelope {
+    error: Option<OpenRouterErrorDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterErrorDetail {
     message: Option<String>,
     code: Option<Value>,
-    parameter: Option<String>,
 }
 
-fn runware_status_error(
-    status: StatusCode,
-    payload: Option<&RunwareErrorPayload>,
-) -> ImageGenerationError {
-    let message = payload
-        .and_then(|value| value.message.as_deref())
-        .unwrap_or("Runware request failed")
-        .chars()
-        .take(MAX_PROVIDER_ERROR_CHARS)
-        .collect();
-    let parameter = payload.and_then(|value| value.parameter.clone());
-    let code = payload.and_then(|value| value.code.as_ref()).map(|value| {
-        value
-            .as_str()
-            .map_or_else(|| value.to_string(), str::to_owned)
-    });
-    ImageGenerationError::RunwareStatus {
-        status,
-        message,
-        code,
-        parameter,
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleGenerateRequest<'a> {
-    contents: [GoogleContent<'a>; 1],
-    generation_config: GoogleGenerationConfig<'a>,
-}
-
-#[derive(Debug, Serialize)]
-struct GoogleContent<'a> {
-    role: &'static str,
-    parts: [GoogleTextPart<'a>; 1],
-}
-
-#[derive(Debug, Serialize)]
-struct GoogleTextPart<'a> {
-    text: &'a str,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleGenerationConfig<'a> {
-    response_modalities: [&'static str; 1],
-    image_config: GoogleImageConfig<'a>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleImageConfig<'a> {
-    aspect_ratio: &'static str,
-    image_size: &'a str,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleGenerateResponse {
-    #[serde(default)]
-    candidates: Vec<GoogleCandidate>,
-    usage_metadata: Option<GoogleUsageMetadata>,
-    response_id: Option<String>,
-    model_version: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GoogleCandidate {
-    content: GoogleResponseContent,
-}
-
-#[derive(Debug, Deserialize)]
-struct GoogleResponseContent {
-    #[serde(default)]
-    parts: Vec<GoogleResponsePart>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleResponsePart {
-    inline_data: Option<GoogleInlineData>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GoogleInlineData {
-    mime_type: String,
-    data: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct GoogleUsageMetadata {
-    #[serde(rename = "promptTokenCount")]
-    prompt: Option<i64>,
-    #[serde(rename = "cachedContentTokenCount")]
-    cached_content: Option<i64>,
-    #[serde(rename = "candidatesTokenCount")]
-    candidates: Option<i64>,
-    #[serde(rename = "totalTokenCount")]
-    total: Option<i64>,
-    #[serde(rename = "thoughtsTokenCount")]
-    thoughts: Option<i64>,
-}
-
-fn google_endpoint(
-    base: &Url,
-    auth: &GoogleImageAuth,
-    model: &str,
-) -> Result<Url, ImageGenerationError> {
-    let mut endpoint = base.clone();
+fn parse_openrouter_error(status: StatusCode, body: &[u8]) -> ImageGenerationError {
+    if let Ok(envelope) = serde_json::from_slice::<OpenRouterErrorEnvelope>(body)
+        && let Some(detail) = envelope.error
     {
-        let mut segments = endpoint.path_segments_mut().map_err(|()| {
-            ImageGenerationError::InvalidConfiguration(
-                "Google image API URL cannot be used as a base URL".to_owned(),
-            )
-        })?;
-        segments.pop_if_empty();
-        match auth {
-            GoogleImageAuth::ApiKey(_) => {
-                segments.extend(["v1beta", "models"]);
-                segments.push(&format!("{model}:generateContent"));
-            }
-            GoogleImageAuth::Bearer {
-                project, location, ..
-            } => {
-                segments.extend(["v1", "projects", project, "locations", location]);
-                segments.extend(["publishers", "google", "models"]);
-                segments.push(&format!("{model}:generateContent"));
-            }
-        }
+        return format_openrouter_error(status, detail);
     }
-    Ok(endpoint)
+    ImageGenerationError::OpenRouterStatus {
+        status,
+        message: bounded_text(body, MAX_PROVIDER_ERROR_CHARS),
+    }
 }
 
-fn map_runware_public_http_error(error: PublicHttpError) -> ImageGenerationError {
+fn embedded_openrouter_error(detail: OpenRouterErrorDetail) -> ImageGenerationError {
+    let status = detail
+        .code
+        .as_ref()
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+        })
+        .and_then(|code| u16::try_from(code).ok())
+        .and_then(|code| StatusCode::from_u16(code).ok())
+        .filter(|code| code.is_client_error() || code.is_server_error())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    format_openrouter_error(status, detail)
+}
+
+fn format_openrouter_error(
+    status: StatusCode,
+    detail: OpenRouterErrorDetail,
+) -> ImageGenerationError {
+    let base_message = detail
+        .message
+        .unwrap_or_else(|| "OpenRouter image request failed".to_owned());
+    let formatted = match detail.code {
+        Some(Value::String(code)) if !code.trim().is_empty() => format!("{base_message} ({code})"),
+        _ => base_message,
+    };
+    ImageGenerationError::OpenRouterStatus {
+        status,
+        message: formatted.chars().take(MAX_PROVIDER_ERROR_CHARS).collect(),
+    }
+}
+
+fn map_bounded_body_error(error: BoundedBodyError, limit: usize) -> ImageGenerationError {
     match error {
-        PublicHttpError::Http(error) => ImageGenerationError::RunwareDownload(error),
-        PublicHttpError::Status { status, .. } => ImageGenerationError::RunwareImageStatus(status),
-        PublicHttpError::Deadline => ImageGenerationError::RunwareDownloadTimeout,
-        PublicHttpError::TooLarge => ImageGenerationError::ResponseTooLarge { limit: 0 },
+        BoundedBodyError::Transport(source) => ImageGenerationError::Http(source),
+        BoundedBodyError::TooLarge(_) => ImageGenerationError::ResponseTooLarge { limit },
+    }
+}
+
+fn map_download_body_error(error: BoundedBodyError, limit: usize) -> ImageGenerationError {
+    match error {
+        BoundedBodyError::Transport(source) => ImageGenerationError::OpenRouterDownload(source),
+        BoundedBodyError::TooLarge(_) => ImageGenerationError::ResponseTooLarge { limit },
+    }
+}
+
+fn map_public_http_error(error: PublicHttpError, limit: usize) -> ImageGenerationError {
+    match error {
+        PublicHttpError::Http(error) => ImageGenerationError::OpenRouterDownload(error),
+        PublicHttpError::Status { status, .. } => {
+            ImageGenerationError::OpenRouterImageStatus(status)
+        }
+        PublicHttpError::Deadline => ImageGenerationError::OpenRouterDownloadTimeout,
+        PublicHttpError::TooLarge => ImageGenerationError::ResponseTooLarge { limit },
         PublicHttpError::Url(_) | PublicHttpError::Redirect => {
             ImageGenerationError::UnsafeProviderImageUrl
         }
     }
 }
 
-async fn read_bounded(response: Response, limit: usize) -> Result<Vec<u8>, ImageGenerationError> {
-    if response
-        .content_length()
-        .is_some_and(|length| length > u64::try_from(limit).unwrap_or(u64::MAX))
-    {
-        return Err(ImageGenerationError::ResponseTooLarge { limit });
-    }
-    let mut bytes = Vec::new();
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(ImageGenerationError::ResponseTooLarge { limit });
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
-}
-
-fn google_auth_from_env() -> Result<Option<GoogleImageAuth>, ImageGenerationError> {
-    if let Some(access_token) = secret_env("GOOGLE_OAUTH_ACCESS_TOKEN") {
-        let project = clean_env("GOOGLE_CLOUD_PROJECT").ok_or_else(|| {
-            ImageGenerationError::InvalidConfiguration(
-                "GOOGLE_CLOUD_PROJECT is required with GOOGLE_OAUTH_ACCESS_TOKEN".to_owned(),
-            )
-        })?;
-        let location = clean_env("GOOGLE_CLOUD_LOCATION").unwrap_or_else(|| "global".to_owned());
-        return Ok(Some(GoogleImageAuth::Bearer {
-            access_token,
-            project,
-            location,
-        }));
-    }
-    Ok(secret_env("GOOGLE_API_KEY")
-        .or_else(|| secret_env("GEMINI_API_KEY"))
-        .map(GoogleImageAuth::ApiKey))
-}
-
-fn default_google_api_url(auth: Option<&GoogleImageAuth>) -> String {
-    let Some(GoogleImageAuth::Bearer { location, .. }) = auth else {
-        return DEFAULT_GOOGLE_API_URL.to_owned();
-    };
-    if location == "global" {
-        DEFAULT_GOOGLE_VERTEX_API_URL.to_owned()
-    } else {
-        format!("https://{location}-aiplatform.googleapis.com")
-    }
+fn normalize_openrouter_model(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("openrouter:")
+        .unwrap_or(trimmed)
+        .trim();
+    (!stripped.is_empty()).then(|| stripped.to_owned())
 }
 
 fn resolve_models(
@@ -855,9 +717,10 @@ fn resolve_models(
 ) -> Result<Vec<String>, ImageGenerationError> {
     let mut models = Vec::new();
     for model in [Some(primary), fallback].into_iter().flatten() {
-        let normalized = model.trim();
-        if !normalized.is_empty() && !models.iter().any(|existing| existing == normalized) {
-            models.push(normalized.to_owned());
+        if let Some(normalized) = normalize_openrouter_model(&model)
+            && !models.iter().any(|existing| existing == &normalized)
+        {
+            models.push(normalized);
         }
     }
     if models.is_empty() {
@@ -866,8 +729,12 @@ fn resolve_models(
     Ok(models)
 }
 
-fn env_u64(name: &str, default: u64) -> Result<u64, ImageGenerationError> {
-    clean_env(name).map_or(Ok(default), |value| {
+fn parse_u64_env(
+    name: &str,
+    value: Option<String>,
+    default: u64,
+) -> Result<u64, ImageGenerationError> {
+    value.map_or(Ok(default), |value| {
         value.parse::<u64>().map_err(|_| {
             ImageGenerationError::InvalidConfiguration(format!(
                 "{name} must be an unsigned integer"
@@ -876,8 +743,12 @@ fn env_u64(name: &str, default: u64) -> Result<u64, ImageGenerationError> {
     })
 }
 
-fn env_usize(name: &str, default: usize) -> Result<usize, ImageGenerationError> {
-    clean_env(name).map_or(Ok(default), |value| {
+fn parse_usize_env(
+    name: &str,
+    value: Option<String>,
+    default: usize,
+) -> Result<usize, ImageGenerationError> {
+    value.map_or(Ok(default), |value| {
         value.parse::<usize>().map_err(|_| {
             ImageGenerationError::InvalidConfiguration(format!(
                 "{name} must be an unsigned integer"
@@ -909,37 +780,24 @@ pub enum ImageGenerationError {
     InvalidPrompt,
     #[error("no image-generation models are configured")]
     NoConfiguredModels,
-    #[error("Runware request failed")]
-    RunwareRequest(#[source] reqwest::Error),
-    #[error("Runware image download failed")]
-    RunwareDownload(#[source] reqwest::Error),
-    #[error("Runware image download exceeded its deadline")]
-    RunwareDownloadTimeout,
-    #[error("Runware returned HTTP {status}: {message}")]
-    RunwareStatus {
-        status: StatusCode,
-        message: String,
-        code: Option<String>,
-        parameter: Option<String>,
-    },
-    #[error("Runware returned an invalid payload: {0}")]
-    RunwarePayload(String),
-    #[error("Runware image download returned HTTP {0}")]
-    RunwareImageStatus(StatusCode),
+    #[error("OpenRouter image request failed")]
+    OpenRouterRequest(#[source] reqwest::Error),
+    #[error("OpenRouter image download failed")]
+    OpenRouterDownload(#[source] reqwest::Error),
+    #[error("OpenRouter image download exceeded its deadline")]
+    OpenRouterDownloadTimeout,
+    #[error("OpenRouter returned HTTP {status}: {message}")]
+    OpenRouterStatus { status: StatusCode, message: String },
+    #[error("OpenRouter returned an invalid image payload: {0}")]
+    OpenRouterPayload(String),
+    #[error("OpenRouter image download returned HTTP {0}")]
+    OpenRouterImageStatus(StatusCode),
     #[error("provider image URL must be a valid HTTPS URL")]
     UnsafeProviderImageUrl,
-    #[error("Google image request failed")]
-    GoogleRequest(#[source] reqwest::Error),
-    #[error("Google image generation returned HTTP {status}: {detail}")]
-    GoogleStatus { status: StatusCode, detail: String },
-    #[error("Google response did not contain an image")]
-    NoImageInGoogleResponse,
     #[error("image provider returned an empty image")]
     EmptyImage,
     #[error("image provider response exceeded the {limit}-byte bound")]
     ResponseTooLarge { limit: usize },
-    #[error("image provider returned invalid JSON")]
-    Json(#[from] serde_json::Error),
     #[error("image provider returned invalid base64")]
     Base64(#[from] base64::DecodeError),
     #[error("image usage observation failed: {0}")]
@@ -951,75 +809,52 @@ pub enum ImageGenerationError {
 impl ImageGenerationError {
     pub fn retryable(&self) -> bool {
         match self {
-            Self::RunwareRequest(error)
-            | Self::RunwareDownload(error)
-            | Self::GoogleRequest(error)
-            | Self::Http(error) => error.is_timeout() || error.is_connect() || error.is_request(),
-            Self::RunwareStatus {
-                status,
-                parameter,
-                message,
-                ..
-            } => {
-                self.runware_concurrency_limited()
-                    || status.is_server_error()
-                    || *status == StatusCode::TOO_MANY_REQUESTS
-                    || parameter.as_deref() == Some("taskUUID")
-                    || message.to_ascii_lowercase().contains("taskuuid")
+            Self::OpenRouterRequest(error)
+            | Self::OpenRouterDownload(error)
+            | Self::Http(error) => retryable_http_error(error),
+            Self::OpenRouterStatus { status, .. } | Self::OpenRouterImageStatus(status) => {
+                status.is_server_error()
+                    || matches!(
+                        *status,
+                        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+                    )
             }
-            Self::RunwareImageStatus(status) | Self::GoogleStatus { status, .. } => {
-                status.is_server_error() || *status == StatusCode::TOO_MANY_REQUESTS
-            }
-            Self::RunwareDownloadTimeout | Self::UsageObservation(_) => true,
+            Self::OpenRouterDownloadTimeout | Self::UsageObservation(_) => true,
             Self::ResponseTooLarge { .. }
             | Self::InvalidConfiguration(_)
             | Self::InvalidPrompt
             | Self::NoConfiguredModels
             | Self::UnsafeProviderImageUrl
-            | Self::NoImageInGoogleResponse
             | Self::EmptyImage
-            | Self::Json(_)
             | Self::Base64(_)
-            | Self::RunwarePayload(_) => false,
+            | Self::OpenRouterPayload(_) => false,
         }
     }
 
-    pub fn fallback_allowed(&self) -> bool {
+    /// Only pre-billing request failures may trigger an immediate inline retry of the generation
+    /// call. Post-200 failures (usage persistence or image URL download) must never buy a
+    /// duplicate image in the same attempt (P10/P27).
+    fn inline_retry_allowed(&self) -> bool {
         match self {
-            Self::RunwareRequest(_)
-            | Self::RunwareDownload(_)
-            | Self::RunwareDownloadTimeout
-            | Self::RunwareImageStatus(_)
-            | Self::RunwarePayload(_)
-            | Self::Http(_) => true,
-            Self::RunwareStatus {
-                status, parameter, ..
-            } => {
-                !self.runware_concurrency_limited()
-                    && (status.is_client_error()
-                        || status.is_server_error()
-                        || parameter.as_deref() == Some("taskUUID"))
+            Self::OpenRouterRequest(error) | Self::Http(error) => retryable_http_error(error),
+            Self::OpenRouterStatus { status, .. } => {
+                status.is_server_error()
+                    || matches!(
+                        *status,
+                        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+                    )
             }
             _ => false,
         }
     }
 
-    fn runware_concurrency_limited(&self) -> bool {
-        matches!(
-            self,
-            Self::RunwareStatus { code: Some(code), .. }
-                if code == "concurrentRequestLimitExceeded"
-        )
-    }
-
-    fn model_unavailable(&self) -> bool {
-        matches!(
-            self,
-            Self::GoogleStatus {
-                status: StatusCode::NOT_FOUND,
-                ..
+    fn fallback_model_allowed(&self) -> bool {
+        match self {
+            Self::OpenRouterStatus { status, .. } => {
+                self.inline_retry_allowed() || *status == StatusCode::NOT_FOUND
             }
-        )
+            _ => self.inline_retry_allowed(),
+        }
     }
 }
 

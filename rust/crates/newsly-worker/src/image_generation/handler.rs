@@ -1,10 +1,7 @@
 use std::sync::Arc;
-use std::{future::Future, pin::Pin};
 
 use chrono::Utc;
-use newsly_providers::{
-    ImageGenerationGateway, ImageGenerationUsage, ImageGenerationUsageObserver, InfographicSubject,
-};
+use newsly_providers::{ImageGenerationGateway, ImageGenerationUsageObserver};
 use newsly_queue::{OwnedWorkPlan, QueueKernel, TaskResult, TaskType};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -17,7 +14,7 @@ use super::prompt::{
     build_infographic_prompt, has_generated_image, image_input_fingerprint, podcast_artwork_scene,
     runtime_metadata_view,
 };
-use super::repository::{load_image_snapshot, record_image_generation_usage};
+use super::repository::{DurableImageUsageObserver, ImageUsageTarget, load_image_snapshot};
 use super::storage::ImageFileStore;
 
 #[derive(Debug, Clone)]
@@ -84,26 +81,15 @@ async fn execute_image_generation(
     };
     let content_id = prepared.attempt.content.id;
     let task_id = prepared.attempt.task_id;
-    let subject = if prepared.attempt.content.content_type == "podcast" {
-        InfographicSubject::Podcast
-    } else {
-        InfographicSubject::General
-    };
 
     let usage_observer: Arc<dyn ImageGenerationUsageObserver> =
-        Arc::new(DurableImageUsageObserver {
-            pool: services.pool.clone(),
-            attempt: prepared.attempt.clone(),
-        });
+        Arc::new(DurableImageUsageObserver::new(
+            services.pool.clone(),
+            ImageUsageTarget::Infographic(prepared.attempt.clone()),
+        ));
     let generated = services
         .gateway
-        .generate_infographic(
-            &prepared.prompt,
-            content_id,
-            task_id,
-            subject,
-            usage_observer,
-        )
+        .generate_infographic(&prepared.prompt, content_id, task_id, usage_observer)
         .await;
     let generated = match generated {
         Ok(generated) => generated,
@@ -150,40 +136,6 @@ async fn execute_image_generation(
             services.briefing_batch_minimum,
         ),
     )
-}
-
-#[derive(Debug, Clone)]
-struct DurableImageUsageObserver {
-    pool: PgPool,
-    attempt: PreparedImageAttempt,
-}
-
-impl ImageGenerationUsageObserver for DurableImageUsageObserver {
-    fn observe(
-        &self,
-        usage: ImageGenerationUsage,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
-        let pool = self.pool.clone();
-        let attempt = self.attempt.clone();
-        Box::pin(async move {
-            tokio::spawn(async move {
-                let result = record_image_generation_usage(&pool, &attempt, &usage).await;
-                if let Err(error) = &result {
-                    tracing::error!(
-                        task_id = attempt.task_id,
-                        content_id = attempt.content.id,
-                        provider = usage.provider,
-                        model = usage.model,
-                        error = %error,
-                        "image generation usage persistence failed"
-                    );
-                }
-                result.map(|_| ()).map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| format!("image usage persistence task failed: {error}"))?
-        })
-    }
 }
 
 struct PreparedImageGeneration {
@@ -307,8 +259,10 @@ mod tests {
     use serde_json::json;
     use sqlx::PgPool;
 
-    use super::{DurableImageUsageObserver, PreparedImageAttempt};
-    use crate::image_generation::repository::load_image_snapshot;
+    use super::PreparedImageAttempt;
+    use crate::image_generation::repository::{
+        DurableImageUsageObserver, ImageUsageTarget, load_image_snapshot,
+    };
 
     #[sqlx::test]
     async fn cancelling_observer_wait_does_not_cancel_durable_usage_insert(pool: PgPool) {
@@ -343,17 +297,17 @@ mod tests {
             .unwrap()
             .unwrap();
         snapshot_tx.commit().await.unwrap();
-        let observer = Arc::new(DurableImageUsageObserver {
-            pool: pool.clone(),
-            attempt: PreparedImageAttempt {
+        let observer = Arc::new(DurableImageUsageObserver::new(
+            pool.clone(),
+            ImageUsageTarget::Infographic(PreparedImageAttempt {
                 task_id,
                 content,
                 input_fingerprint: "observer-fixture".to_owned(),
                 force: false,
-            },
-        });
+            }),
+        ));
         let usage = ImageGenerationUsage {
-            provider: "runware".to_owned(),
+            provider: "openrouter".to_owned(),
             model: "fixture".to_owned(),
             request_id: Some("detached-response".to_owned()),
             input_tokens: None,
