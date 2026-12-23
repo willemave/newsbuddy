@@ -1,36 +1,97 @@
-//
-//  KnowledgeTimelineRows.swift
-//  newsly
-//
-
 import SwiftUI
+
+struct KnowledgeEditorialRow<Accessory: View>: View {
+    enum Kind: String {
+        case saved = "Saved"
+        case chat = "Chat"
+        case deck = "Deck"
+        case audio = "Audio"
+
+        var color: Color {
+            switch self {
+            case .saved: .onSurface
+            case .chat: .knowledgeChatAccent
+            case .deck: .knowledgeDeckAccent
+            case .audio: .brandPrimary
+            }
+        }
+    }
+
+    let kind: Kind
+    let activityDate: Date
+    let title: String
+    let summary: String?
+    let context: String?
+    let busyIdentifier: String?
+    var shortcutCount = 0
+    @ViewBuilder let accessory: () -> Accessory
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
+            EditorialColumnLabel(text: EditorialColumnLabel.age(activityDate))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.appHeadline)
+                    .foregroundStyle(Color.onSurface)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .padding(.trailing, CGFloat(shortcutCount) * 44)
+                    .frame(minHeight: shortcutCount > 0 ? 44 : nil, alignment: .leading)
+                if let summary, !summary.isEmpty, summary != title {
+                    Text(summary)
+                        .font(.editorialCompactDeck)
+                        .lineSpacing(3)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                }
+                HStack(spacing: 5) {
+                    Text(kind.rawValue)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(kind.color)
+                        .fixedSize()
+                    if let busyIdentifier {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Processing")
+                            .accessibilityIdentifier(busyIdentifier)
+                    }
+                    if let context, !context.isEmpty {
+                        Text("· \(context)")
+                            .foregroundStyle(Color.onSurfaceSecondary)
+                    }
+                    if kind == .saved {
+                        accessory()
+                    }
+                }
+                .font(.appFootnote)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if kind != .saved { accessory() }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.leading, Spacing.appHorizontalMargin)
+        .padding(.trailing, Spacing.appHorizontalMargin)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+}
 
 struct KnowledgeChatRow: View {
     let session: ChatSessionSummary
     let activityDate: Date
     let preview: String?
 
-    private var isPreparing: Bool {
-        session.isPreparingChat || session.isProcessing
-    }
-
     var body: some View {
-        KnowledgeTimelineRow(
-            icon: "bubble.left.and.bubble.right",
-            imageURL: (session.articleThumbnailUrl ?? session.articleImageUrl)
-                .flatMap(ServerImageURL.resolve),
-            isBusy: isPreparing,
-            busyAccessibilityIdentifier: isPreparing
-                ? "knowledge.chat.\(session.id).preparing"
-                : nil,
+        let busy = session.isPreparingChat || session.isProcessing
+        KnowledgeEditorialRow(
+            kind: .chat,
+            activityDate: activityDate,
             title: session.displayTitle,
-            subtitle: preview,
-            kicker: "CHAT · \(ContentTimestampFormatter.compactRelativeText(from: activityDate).uppercased())"
-        ) {
-            Image(systemName: "chevron.right")
-                .font(.appSymbol(size: 11, weight: .semibold))
-                .foregroundStyle(Color.onSurfaceTertiary)
-        }
+            summary: preview,
+            context: busy ? (session.isPreparingChat ? "Preparing" : "Answering") : nil,
+            busyIdentifier: busy ? "knowledge.chat.\(session.id).preparing" : nil
+        ) { EmptyView() }
         .readingWidth()
     }
 }
@@ -40,15 +101,16 @@ struct KnowledgeDayDelimiter: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HairlineRule()
-            Text(title).kicker(color: .onSurfaceTertiary).fixedSize()
+            Text(title.capitalized)
+                .font(.appBodyCompact.weight(.semibold))
+                .foregroundStyle(Color.onSurface)
+                .accessibilityAddTraits(.isHeader)
             HairlineRule()
         }
+        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, 10)
         .readingWidth()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title.capitalized)
     }
 }
 
@@ -56,33 +118,15 @@ struct KnowledgeDeckTimelineRow: View {
     let deck: LearningDeck
     let activityDate: Date
 
-    // Status only earns kicker space when the deck is not simply ready.
-    private var kicker: String {
-        var parts = ["DECK"]
-        if deck.statusLabel != "Ready" {
-            parts.append(deck.statusLabel.uppercased())
-        }
-        parts.append(ContentTimestampFormatter.compactRelativeText(from: activityDate).uppercased())
-        return parts.joined(separator: " · ")
-    }
-
     var body: some View {
-        KnowledgeTimelineRow(
-            icon: "rectangle.on.rectangle",
-            imageURL: ServerImageURL.resolve(deck.thumbnailURL),
-            imageCacheIdentifier: deck.thumbnailCacheIdentifier,
-            isBusy: deck.hasActiveLatestRun,
-            busyAccessibilityIdentifier: deck.hasActiveLatestRun
-                ? "knowledge.deck.\(deck.id).preparing"
-                : nil,
+        KnowledgeEditorialRow(
+            kind: .deck,
+            activityDate: activityDate,
             title: deck.displayTitle,
-            subtitle: deck.timelineSubtitle,
-            kicker: kicker
-        ) {
-            Image(systemName: "chevron.right")
-                .font(.appSymbol(size: 11, weight: .semibold))
-                .foregroundStyle(Color.onSurfaceTertiary)
-        }
+            summary: deck.timelineSubtitle,
+            context: deck.statusLabel == "Ready" ? nil : deck.statusLabel,
+            busyIdentifier: deck.hasActiveLatestRun ? "knowledge.deck.\(deck.id).preparing" : nil
+        ) { EmptyView() }
         .readingWidth()
     }
 }
@@ -93,39 +137,21 @@ struct KnowledgeNarrationRow: View {
     let subtitle: String
     let isPlaying: Bool
 
-    // Match the other timeline kickers: status only when abnormal, then time.
-    private var kicker: String {
-        var parts = ["AUDIO"]
-        if episode.isFailed {
-            parts.append("FAILED")
-        } else if episode.isGenerating {
-            parts.append("PREPARING")
-        }
-        parts.append(ContentTimestampFormatter.compactRelativeText(from: activityDate).uppercased())
-        return parts.joined(separator: " · ")
-    }
-
     var body: some View {
-        KnowledgeTimelineRow(
-            icon: "waveform",
-            isBusy: episode.isGenerating,
-            busyAccessibilityIdentifier: episode.isGenerating
-                ? "knowledge.narration.\(episode.id).preparing"
-                : nil,
+        KnowledgeEditorialRow(
+            kind: .audio,
+            activityDate: activityDate,
             title: episode.title,
-            subtitle: subtitle,
-            kicker: kicker
+            summary: subtitle,
+            context: episode.isFailed ? "Failed" : (episode.isGenerating ? "Preparing" : nil),
+            busyIdentifier: episode.isGenerating ? "knowledge.narration.\(episode.id).preparing" : nil
         ) {
-            Image(
-                systemName: episode.isFailed
-                    ? "arrow.clockwise"
-                    : (isPlaying ? "pause.fill" : "play.fill")
-            )
-                .font(.appSymbol(size: 11, weight: .semibold))
-                .foregroundStyle(Color.brandPrimary)
-                .frame(width: 30, height: 30)
-                .background(Color.surfaceSecondary)
-                .clipShape(Circle())
+            if !episode.isGenerating {
+                Image(systemName: episode.isFailed ? "arrow.clockwise" : (isPlaying ? "pause.fill" : "play.fill"))
+                    .font(.appSymbol(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary)
+                    .accessibilityLabel(episode.isFailed ? "Retry" : (isPlaying ? "Pause" : "Play"))
+            }
         }
         .readingWidth()
     }
@@ -239,7 +265,7 @@ struct KnowledgeTimelineRowDivider: View {
 
     var body: some View {
         HairlineRule(
-            leadingInset: Spacing.appHorizontalMargin + KnowledgeTimelineArtwork.size + Spacing.md,
+            leadingInset: Spacing.appHorizontalMargin + LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap,
             trailingInset: Spacing.appHorizontalMargin
         )
         .readingWidth(readingWidth)

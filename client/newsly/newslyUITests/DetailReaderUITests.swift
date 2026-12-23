@@ -4,14 +4,17 @@ final class DetailReaderUITests: XCTestCase {
     func testDetailOpensOneReadingSurfaceThatFlipsToWebAndCreatesDecks() {
         let app = launchDetailActionBars()
 
-        let reader = app.buttons["content.action.reader"].firstMatch
-        XCTAssertTrue(reader.waitForExistence(timeout: 5))
-        XCTAssertEqual(reader.label, "Read transcript")
+        let more = app.buttons.matching(identifier: "content.action.more").firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["content.action.open_external"].exists)
-        XCTAssertEqual(app.buttons.matching(identifier: "content.action.reader").count, 3)
+        XCTAssertEqual(app.buttons.matching(identifier: "content.action.reader").count, 2)
         XCTAssertEqual(app.buttons.matching(identifier: "content.action.deck").count, 3)
         attachScreenshot(app, named: "detail-action-bars")
 
+        more.tap()
+        let reader = app.buttons.matching(identifier: "content.action.reader")
+            .matching(NSPredicate(format: "label == %@", "Read transcript")).firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout: 3))
         reader.tap()
         XCTAssertTrue(app.staticTexts["article.reader.title"].waitForExistence(timeout: 5))
         let toggle = app.buttons["article.reader.toggle_mode"]
@@ -42,6 +45,25 @@ final class DetailReaderUITests: XCTestCase {
         XCTAssertTrue(increase.exists)
     }
 
+    func testDownloadMoreIsAvailableOnlyForPodcastAndArticle() {
+        let app = launchDetailActionBars()
+        let menus = app.buttons.matching(identifier: "content.action.more")
+        XCTAssertTrue(menus.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(menus.count, 3)
+        menus.element(boundBy: 2).tap()
+        let share = app.buttons["content.action.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["content.action.download_more"].exists)
+        share.tap()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 3))
+        menus.firstMatch.tap()
+        let download = app.buttons["content.action.download_more"]
+        XCTAssertTrue(download.waitForExistence(timeout: 3))
+        XCTAssertEqual(download.label, "Download more from this series")
+        download.tap()
+        XCTAssertTrue(download.waitForNonExistence(timeout: 3))
+    }
+
     func testDetailDeckButtonOpensDeckCreation() {
         let app = launchDetailActionBars()
 
@@ -53,17 +75,26 @@ final class DetailReaderUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A calmer way to follow the news"].exists)
     }
 
-    func testNewsDeckButtonSitsBesideBuddyAndOpensDeckCreation() {
+    func testConsistentActionOrderAndNewsDeckCreation() {
         let app = launchDetailActionBars()
 
         let deck = app.buttons.matching(identifier: "content.action.deck").element(boundBy: 2)
-        let buddy = app.buttons.matching(identifier: "content.action.knowledge_actions").element(boundBy: 2)
-        let play = app.buttons.matching(identifier: "content.action.podcast_audio").element(boundBy: 2)
         XCTAssertTrue(deck.waitForExistence(timeout: 5))
         XCTAssertEqual(deck.label, "Create Learning Deck")
-        XCTAssertEqual(deck.frame.midY, buddy.frame.midY, accuracy: 1)
-        XCTAssertGreaterThan(deck.frame.minX, play.frame.maxX)
-        XCTAssertGreaterThan(buddy.frame.minX, deck.frame.maxX)
+        for index in 0..<3 {
+            let save = index == 2 ? app.buttons["content.action.convert"] :
+                app.buttons.matching(identifier: "content.action.knowledge").element(boundBy: index)
+            let consume = index == 0 ? app.buttons["content.action.podcast_audio"] :
+                app.buttons.matching(identifier: "content.action.reader").element(boundBy: index - 1)
+            let ask = app.buttons.matching(identifier: "content.action.knowledge_actions").element(boundBy: index)
+            let create = app.buttons.matching(identifier: "content.action.deck").element(boundBy: index)
+            let more = app.buttons.matching(identifier: "content.action.more").element(boundBy: index)
+            let row = [save, consume, ask, create, more].map(\.frame)
+            for (left, right) in zip(row, row.dropFirst()) {
+                XCTAssertEqual(left.midY, right.midY, accuracy: 1)
+                XCTAssertGreaterThan(right.minX, left.maxX)
+            }
+        }
 
         deck.tap()
         let sheet = app.descendants(matching: .any)["learning_deck.create.sheet"]

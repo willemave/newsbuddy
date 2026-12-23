@@ -90,7 +90,7 @@ struct DetailContentSections: View {
                 .padding(.top, DetailContentSectionsDesign.sectionSpacing)
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                ReaderSectionHeader("News Updates")
+                ReaderSectionHeader("News updates")
                 Text("No news metadata available.")
                     .font(.appSubheadline)
                     .foregroundColor(Color.onSurfaceSecondary)
@@ -104,7 +104,7 @@ struct DetailContentSections: View {
     private var expandableBodySection: some View {
         if content.contentType != .news, let bodyText = contentBodyText {
             ExpandableSection(
-                title: content.contentType == .podcast ? "Transcript" : "Full Article",
+                title: content.contentType == .podcast ? "Transcript" : "Full article",
                 icon: content.contentType == .podcast ? "text.alignleft" : "doc.text",
                 isExpanded: $isTranscriptExpanded
             ) {
@@ -126,7 +126,7 @@ struct DetailContentSections: View {
             .padding(.top, DetailContentSectionsDesign.sectionSpacing)
         } else if let fullMarkdown = content.fullMarkdown {
             ExpandableSection(
-                title: content.contentType == .podcast ? "Transcript" : "Full Article",
+                title: content.contentType == .podcast ? "Transcript" : "Full article",
                 icon: "doc.text",
                 isExpanded: $isTranscriptExpanded
             ) {

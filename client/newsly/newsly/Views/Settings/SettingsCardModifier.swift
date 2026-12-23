@@ -13,12 +13,14 @@ enum SettingsCardShape {
 }
 
 extension View {
-    /// Settings sections sit on glass, matching the sheet and the floating
-    /// chrome; the clip keeps row press states inside the rounded edge.
     func settingsCard() -> some View {
         self
+            .background(Color.surfaceSecondary)
             .clipShape(SettingsCardShape.shape)
-            .glassEffect(.regular, in: SettingsCardShape.shape)
+            .overlay {
+                SettingsCardShape.shape.strokeBorder(Color.outlineVariant, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
             .padding(.horizontal, Spacing.appHorizontalMargin)
     }
 }

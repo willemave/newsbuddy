@@ -80,41 +80,29 @@ struct NewsItemDetailView: View {
         let trimmedPublisher = item.publisher?.trimmingCharacters(in: .whitespacesAndNewlines)
         let publisher = (trimmedPublisher?.isEmpty == false ? trimmedPublisher : nil)
             ?? BriefingStoryRowModel.aggregatorDisplayName(for: item.aggregator)
-        let age = item.publishedAt.map {
-            ContentTimestampFormatter.compactRelativeText(from: $0).uppercased()
-        }
-        let meta = [publisher?.uppercased(), age].compactMap { $0 }.joined(separator: " · ")
-
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(item.title)
-                .font(.appSubheadline.weight(.medium))
-                .foregroundStyle(Color.onSurface)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-
-            if !meta.isEmpty {
-                Text(meta)
-                    .kicker(color: .onSurfaceTertiary)
-                    .lineLimit(1)
+        return HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
+            EditorialColumnLabel(text: EditorialColumnLabel.age(item.publishedAt))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.appSubheadline.weight(.medium))
+                    .foregroundStyle(Color.onSurface)
+                    .multilineTextAlignment(.leading)
+                if let publisher {
+                    Text(publisher)
+                        .font(.editorialRelatedPublisher)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder
     private func keyPointsSection() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            ReaderSectionHeader("Key Points")
-
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(keyPoints.enumerated()), id: \.offset) { _, point in
-                    Text(point)
-                        .font(.appBody)
-                        .foregroundColor(Color.readerBodyText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            ReaderSectionHeader("Key points")
+            ForEach(Array(keyPoints.enumerated()), id: \.offset) { index, point in
+                EditorialKeyPointRow(number: index + 1, text: point)
             }
         }
     }

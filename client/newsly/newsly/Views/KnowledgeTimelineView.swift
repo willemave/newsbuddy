@@ -450,7 +450,7 @@ struct KnowledgeView: View {
                             Image(systemName: "newspaper")
                                 .font(.appSymbol(size: 17, weight: .semibold))
                                 .frame(width: 44, height: 44)
-                                .knowledgeHeaderGlass()
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.onSurface)
@@ -469,39 +469,37 @@ struct KnowledgeView: View {
         let layout = axis == .vertical
             ? AnyLayout(VStackLayout(spacing: 10))
             : AnyLayout(HStackLayout(spacing: 10))
-        return GlassEffectContainer(spacing: 6) {
-            layout {
-                Button(action: onSearch) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.appSymbol(size: 17, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .knowledgeHeaderGlass()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Search saved knowledge")
-                .accessibilityIdentifier("knowledge.search")
-
-                Button(action: onOpenSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.appSymbol(size: 17, weight: .semibold))
-                        .overlay(alignment: .topTrailing) {
-                            if xConnectionStore.needsAttention {
-                                Circle()
-                                    .fill(Color.statusDestructive)
-                                    .frame(width: 9, height: 9)
-                                    .overlay(Circle().stroke(Color.surfacePrimary, lineWidth: 2))
-                                    .offset(x: 3, y: -2)
-                                    .accessibilityIdentifier("knowledge.settings.attention")
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .knowledgeHeaderGlass()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-                .accessibilityValue(xConnectionStore.needsAttention ? "Needs attention" : "")
-                .accessibilityIdentifier("knowledge.settings")
+        return layout {
+            Button(action: onSearch) {
+                Image(systemName: "magnifyingglass")
+                    .font(.appSymbol(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search saved knowledge")
+            .accessibilityIdentifier("knowledge.search")
+
+            Button(action: onOpenSettings) {
+                Image(systemName: "gearshape")
+                    .font(.appSymbol(size: 17, weight: .semibold))
+                    .overlay(alignment: .topTrailing) {
+                        if xConnectionStore.needsAttention {
+                            Circle()
+                                .fill(Color.statusDestructive)
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Color.surfacePrimary, lineWidth: 2))
+                                .offset(x: 3, y: -2)
+                                .accessibilityIdentifier("knowledge.settings.attention")
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+            .accessibilityValue(xConnectionStore.needsAttention ? "Needs attention" : "")
+            .accessibilityIdentifier("knowledge.settings")
         }
         .foregroundStyle(Color.onSurface)
     }
@@ -607,19 +605,9 @@ private struct KnowledgeComposerBar: View {
         composerText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// E2E launches hold the first prompt so visual baselines never capture a mid-roll frame.
-    private var rotatesComposerPlaceholder: Bool {
-        isVisible && !isComposerFocused && !E2ETestLaunch.isEnabled
-    }
-
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "text.bubble")
-                .font(.appSymbol(size: 16, weight: .medium))
-                .foregroundStyle(Color.onSurfaceSecondary)
-                .accessibilityHidden(true)
-
-            TextField("", text: $composerText, axis: .vertical)
+            TextField("Ask anything…", text: $composerText, axis: .vertical)
                 .focused($isComposerFocused)
                 .lineLimit(1...4)
                 .submitLabel(.send)
@@ -627,11 +615,6 @@ private struct KnowledgeComposerBar: View {
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .accessibilityLabel("Ask Knowledge")
                 .accessibilityIdentifier("knowledge.chat.input")
-                .overlay(alignment: .leading) {
-                    if composerText.isEmpty {
-                        KnowledgeComposerPlaceholder(isRotating: rotatesComposerPlaceholder)
-                    }
-                }
                 .font(.appBody)
 
             if !trimmedComposerText.isEmpty && !chats.isVoiceRecording {
@@ -665,12 +648,12 @@ private struct KnowledgeComposerBar: View {
                 .accessibilityIdentifier("knowledge.chat.mic")
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .glassEffect(
-            .regular.interactive(),
-            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-        )
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(isComposerFocused ? Color.borderStrong : Color.outlineVariant)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+        }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .readingWidth()
         .onChange(of: isVisible) { _, isVisible in
@@ -694,15 +677,5 @@ private struct KnowledgeComposerBar: View {
                 isComposerFocused = true
             }
         }
-    }
-}
-
-private extension View {
-    /// Masthead actions sit on glass discs, matching Briefing's listen button.
-    /// The explicit shape matters: a plain-style button only hit-tests drawn
-    /// pixels, and the gear's hollow centre used to swallow taps.
-    func knowledgeHeaderGlass() -> some View {
-        glassEffect(.regular.interactive(), in: .circle)
-            .contentShape(Circle())
     }
 }
