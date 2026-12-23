@@ -28,6 +28,46 @@ final class BriefingEditorialGridLayoutTests: XCTestCase {
         XCTAssertEqual(unread, read)
     }
 
+    func testGridItemsForwardsOptionalEditorialInterestScore() {
+        let scored = APIBriefingSource(
+            sourceKey: "content:1", kind: "content", id: 1, title: "Deep piece",
+            publisher: "Publisher", aggregator: nil, summary: nil, keyPoints: nil, url: nil,
+            imageUrl: "https://cdn.example/1.png", thumbnailUrl: nil, publishedAt: nil,
+            contentType: .article, durationSeconds: nil, readingMinutes: 10,
+            read: false, discussion: nil
+        )
+        let unscored = APIBriefingSource(
+            sourceKey: "content:2", kind: "content", id: 2, title: "Legacy piece",
+            publisher: "Publisher", aggregator: nil, summary: nil, keyPoints: nil, url: nil,
+            imageUrl: "https://cdn.example/2.png", thumbnailUrl: nil, publishedAt: nil,
+            contentType: .article, durationSeconds: nil, readingMinutes: 10,
+            read: false, discussion: nil
+        )
+        let segments = [
+            APIBriefingSegment(
+                id: 1, createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+                status: "active", storyGroup: nil, interestScore: 5,
+                narrationText: "Summary", sourceKeys: ["content:1"]
+            ),
+            APIBriefingSegment(
+                id: 2, createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+                status: "active", storyGroup: nil, narrationText: "Summary",
+                sourceKeys: ["content:2"]
+            )
+        ]
+        let items = BriefingLensRenderModel(
+            lens: APIBriefingLensResponse(
+                version: 1,
+                lens: APIBriefingLensSummary(
+                    key: "articles", tier: .longform, title: "Articles", deck: "", position: 0,
+                    segmentCount: 2, unreadSourceCount: 2
+                ),
+                segments: segments, sources: [scored, unscored], nextCursor: nil, hasMore: false
+            )
+        ).gridItems
+        XCTAssertEqual(items.map(\.editorialInterest), [5, nil])
+    }
+
     func testWideItemsRecurEveryThreeToFiveItemsAndNeverTouch() {
         for lens in ["articles", "podcasts", "tech"] {
             let bands = Layout.bands(for: (0..<60).map { item($0) }, lensKey: lens, singleColumn: false)

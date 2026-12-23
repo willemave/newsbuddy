@@ -111,9 +111,6 @@ extension Color {
     static var swipeActionDestructive: Color {
         Color(ReaderPalette.selectedUIColor(\.swipeActionDestructive))
     }
-    static var faviconDarkRescueSurface: Color {
-        Color(ReaderPalette.selectedUIColor(\.faviconDarkRescueSurface))
-    }
 
     // Status colors (reader-palette muted)
     static var statusSuccess: Color { Color.brandPrimary }

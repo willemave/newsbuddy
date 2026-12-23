@@ -13,17 +13,10 @@ struct BriefingAttributedTextBuilder {
     )
 
     static let passageLineSpacing: CGFloat = 4
-
-    /// Base size and ink for passage body text, before Dynamic Type scaling.
-    struct BodyStyle: Equatable {
-        let size: CGFloat
-        let color: UIColor
-
-        static let passage = BodyStyle(size: 17, color: .appReaderBodyText)
-    }
+    static let passageFontSize: CGFloat = 17
 
     /// Body font before Dynamic Type scaling; `BriefingPassageView` scales it.
-    static func passageBodyFont(bold: Bool = false, size: CGFloat = BodyStyle.passage.size) -> UIFont {
+    static func passageBodyFont(bold: Bool = false, size: CGFloat = passageFontSize) -> UIFont {
         UIFont.appSerif(size: size, weight: bold ? .semibold : .regular)
     }
 
@@ -35,11 +28,10 @@ struct BriefingAttributedTextBuilder {
     func build(
         paragraphs: [APIBriefingParagraph],
         discussionChips: [String: BriefingDiscussionChip] = [:],
-        aggregatorMonograms: [String: String] = [:],
-        bodyStyle: BodyStyle = .passage
+        aggregatorMonograms: [String: String] = [:]
     ) -> Result {
         let output = NSMutableAttributedString()
-        let baseFont = Self.passageBodyFont(size: bodyStyle.size)
+        let baseFont = Self.passageBodyFont()
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineSpacing = Self.passageLineSpacing
         paragraphStyle.paragraphSpacing = 10
@@ -52,8 +44,8 @@ struct BriefingAttributedTextBuilder {
             let runs = paragraph.runs
             for (runIndex, run) in runs.enumerated() {
                 var attributes: [NSAttributedString.Key: Any] = [
-                    .font: Self.passageBodyFont(bold: run.bold, size: bodyStyle.size),
-                    .foregroundColor: bodyStyle.color,
+                    .font: Self.passageBodyFont(bold: run.bold),
+                    .foregroundColor: UIColor.appReaderBodyText,
                     .paragraphStyle: paragraphStyle
                 ]
                 if run.kind == .source_link, let sourceKey = run.sourceKey {

@@ -274,8 +274,6 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertEqual(regular.titleFontSize, 16.5)
         XCTAssertEqual(compact.titleFontSize, 15)
         XCTAssertGreaterThan(regular.verticalPadding, compact.verticalPadding)
-        XCTAssertFalse(regular.usesCompactEyebrow)
-        XCTAssertTrue(compact.usesCompactEyebrow)
 
         XCTAssertEqual(ReadStateStyle.dimOpacity, 0.58, accuracy: 0.001)
         XCTAssertEqual(ReadStateStyle.thumbnailSaturation, 0.2, accuracy: 0.001)

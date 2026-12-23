@@ -43,50 +43,29 @@ struct ListRowMetrics: Equatable, Sendable {
     let rowSpacing: CGFloat
     let verticalPadding: CGFloat
     let selectionHorizontalOutset: CGFloat
-    let eyebrowSpacing: CGFloat
-    let usesCompactEyebrow: Bool
-    let usesCompactSourceMark: Bool
     let leadSpacing: CGFloat
     let titleFontSize: CGFloat
     let titleLineSpacing: CGFloat
-    let summaryFontSize: CGFloat
     let summaryLineSpacing: CGFloat
-    let relatedRowSpacing: CGFloat
-    let relatedTitleFontSize: CGFloat
-    let relatedPublisherFontSize: CGFloat
 
     static let regular = ListRowMetrics(
         rowSpacing: 7,
         verticalPadding: 14,
         selectionHorizontalOutset: 10,
-        eyebrowSpacing: 6,
-        usesCompactEyebrow: false,
-        usesCompactSourceMark: false,
         leadSpacing: 6,
         titleFontSize: 16.5,
         titleLineSpacing: 1.5,
-        summaryFontSize: 16,
-        summaryLineSpacing: 3,
-        relatedRowSpacing: 6,
-        relatedTitleFontSize: 13.5,
-        relatedPublisherFontSize: 13
+        summaryLineSpacing: 3
     )
 
     static let compact = ListRowMetrics(
         rowSpacing: 5,
         verticalPadding: 10,
         selectionHorizontalOutset: Spacing.appHorizontalMargin - 6,
-        eyebrowSpacing: 5,
-        usesCompactEyebrow: true,
-        usesCompactSourceMark: true,
         leadSpacing: 4,
         titleFontSize: 15,
         titleLineSpacing: 1.2,
-        summaryFontSize: 13.5,
-        summaryLineSpacing: 2,
-        relatedRowSpacing: 5,
-        relatedTitleFontSize: 12.5,
-        relatedPublisherFontSize: 12
+        summaryLineSpacing: 2
     )
 
     static func forDensity(_ density: ListRowDensity) -> ListRowMetrics {
@@ -98,34 +77,6 @@ struct ListRowMetrics: Equatable, Sendable {
 
     var titleFont: Font {
         .appSans(size: titleFontSize, relativeTo: .headline, weight: .semibold)
-    }
-
-    var summaryFont: Font {
-        .appSerif(
-            size: summaryFontSize,
-            relativeTo: usesCompactEyebrow ? .subheadline : .callout,
-            weight: .regular
-        )
-    }
-
-    var relatedTitleFont: Font {
-        .appSans(
-            size: relatedTitleFontSize,
-            relativeTo: usesCompactEyebrow ? .caption : .footnote,
-            weight: .regular
-        )
-    }
-
-    var relatedPublisherFont: Font {
-        .appSerifItalic(
-            size: relatedPublisherFontSize,
-            relativeTo: usesCompactEyebrow ? .caption : .footnote,
-            weight: .regular
-        )
-    }
-
-    var eyebrowColor: Color {
-        usesCompactEyebrow ? .onSurfaceTertiary : .onSurfaceSecondary
     }
 }
 

@@ -150,7 +150,8 @@ final class BriefingLensRenderModel {
                 hasArtwork: (model.card?.imageURL ?? model.card?.thumbnailURL) != nil,
                 lengthMinutes: model.card?.lengthMinutes,
                 summaryLength: model.segment.narrationText.count,
-                keyPointCount: model.card.flatMap { model.sourcesByKey[$0.sourceKey]?.keyPoints?.count } ?? 0
+                keyPointCount: model.card.flatMap { model.sourcesByKey[$0.sourceKey]?.keyPoints?.count } ?? 0,
+                editorialInterest: model.segment.interestScore
             )
         }
     }

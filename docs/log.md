@@ -27,6 +27,19 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-23 — `art/visual-redesign` — Full visual redesign integration, DeckKit alignment, and editorial interest scoring
+
+- **Status:** Complete on branch; awaiting visual review across iPhone + Duo form factors before release/push.
+- **Scope:** iOS typography/palette foundation (`Schibsted Grotesk` + `Newsreader`, neutral ink-blue palette, ShareExtension fonts), Briefing chrome/News lead-index/varied Contents Grid (`vader/redesign-briefing`), Detail/Knowledge/Settings/TabBar (`daneel/redesign-surfaces`), optional 1–5 backend `interest_score` + contracts + migration (`daneel/redesign-interest-score`), secondary views + `rust/assets/deckkit/`, Maestro flows, and laws (`briefing.md`, `knowledge-and-learning.md`).
+- **Decisions:**
+  - Unified typography: Schibsted Grotesk for headlines, titles, tabs, controls, and tabular time/duration columns; Newsreader for longform reading body, summaries, quotes, and italic publisher attributions; zero tracked uppercase kickers or `sparkles` icons.
+  - Liquid Glass restricted to floating root navigation (`CompactTabBar`); Detail screens use one consistent 4-word + `More` action row (`Save`, `Read`/`Listen`, `Ask`, `Deck`, `More`) beneath the title with zero bottom nav bar.
+  - Articles & Podcasts varied Contents Grid wired end-to-end to optional `segment.interestScore` (`briefing-card-v1` persisted prompt unchanged; card response contract v2; no historical backfill; missing scores treated neutrally so read/unscored cards never shift layout).
+- **Changes:** Integrated Slices 1, 2, and 3 cleanly; wired `editorialInterest: model.segment.interestScore` in `BriefingLensRenderModel.gridItems`; pruned retired `faviconDarkRescueSurface`, `KnowledgeComposerPlaceholder`, `BriefingCardSwipe`, `BriefingSourceCardView`, unused `ListRowMetrics` fields, `BodyStyle`, and `DetailActionBar.overlaid`; aligned `rust/assets/deckkit/` (`kit.css`, `theme.mjs`, `deck.mplstyle`, `mermaid.mjs`) to crisp white/ink/ink-blue.
+- **Validation:** Guardrails (`check_ios_design_tokens.sh`, `check_ios_wire_boundaries.sh`, `check_module_size_guardrails.sh`, `check_public_contracts.sh`), full `newslyTests` unit suite, UI tests, Rust workspace tests/Clippy/SQLx offline checks, and multi-iPhone + Duo visual screenshot pass.
+- **Remaining:** Await Willem's review of form-factor screenshots before pushing/deploying.
+- **Commits:** `1e9eadb0`..HEAD on `art/visual-redesign`.
+
 ### 2026-12-23 — `vader/redesign-briefing` — Visual redesign: Briefing header, News list, and varied grid
 
 - **Status:** Complete on branch; awaiting integration into `art/visual-redesign`.
