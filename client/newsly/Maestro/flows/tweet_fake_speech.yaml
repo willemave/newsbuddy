@@ -21,6 +21,8 @@ appId: "${APP_ID}"
       id: content.detail.screen
     timeout: 15000
 - tapOn:
+    id: content.action.more
+- tapOn:
     id: content.action.share
 - extendedWaitUntil:
     visible:

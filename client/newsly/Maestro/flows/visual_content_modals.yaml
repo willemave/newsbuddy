@@ -35,6 +35,8 @@ appId: "${APP_ID}"
           path: "${BASELINE_DIR}/detail-article.png"
           thresholdPercentage: 94
 - tapOn:
+    id: content.action.more
+- tapOn:
     id: content.action.share
 - extendedWaitUntil:
     visible:
@@ -56,6 +58,8 @@ appId: "${APP_ID}"
 - tapOn:
     id: content.sheet.close
 - waitForAnimationToEnd
+- tapOn:
+    id: content.action.more
 - tapOn:
     id: content.action.download_more
 - extendedWaitUntil:
