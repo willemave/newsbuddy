@@ -98,12 +98,15 @@ struct KnowledgeChatRow: View {
 
 struct KnowledgeDayDelimiter: View {
     let title: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 10) {
             Text(title.capitalized)
                 .font(.appBodyCompact.weight(.semibold))
                 .foregroundStyle(Color.onSurface)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .layoutPriority(1)
                 .accessibilityAddTraits(.isHeader)
             HairlineRule()
         }

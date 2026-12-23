@@ -39,7 +39,7 @@ struct EditorialColumnLabel: View {
             .monospacedDigit()
             .foregroundStyle(Color.onSurfaceTertiary)
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(0.68)
             .frame(width: typeSize.isAccessibilitySize ? scaledWidth : LayoutMetrics.timeColumnWidth, alignment: .leading)
     }
 
