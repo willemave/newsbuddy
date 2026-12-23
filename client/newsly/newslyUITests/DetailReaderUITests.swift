@@ -89,6 +89,7 @@ final class DetailReaderUITests: XCTestCase {
             let ask = app.buttons.matching(identifier: "content.action.knowledge_actions").element(boundBy: index)
             let create = app.buttons.matching(identifier: "content.action.deck").element(boundBy: index)
             let more = app.buttons.matching(identifier: "content.action.more").element(boundBy: index)
+            XCTAssertEqual(more.label, "More")
             let row = [save, consume, ask, create, more].map(\.frame)
             for (left, right) in zip(row, row.dropFirst()) {
                 XCTAssertEqual(left.midY, right.midY, accuracy: 1)

@@ -33,21 +33,18 @@ struct DetailActionBar: View {
         Group {
             if axis == .vertical {
                 VStack(spacing: 6) {
-                    primaryActions
+                    primaryActions(iconGap: 0, showsTitle: false)
                     more
                 }
                 .background(Color.surfacePrimary)
             } else {
+                // Tighten gaps before dropping words; never wrap onto two lines.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        primaryActions
-                        Spacer(minLength: 0)
-                        more
-                    }
-                    FlowLayout(spacing: 8) {
-                        primaryActions
-                        more
-                    }
+                    horizontalRow(itemSpacing: 16, iconGap: 6, showsTitle: true)
+                    horizontalRow(itemSpacing: 10, iconGap: 5, showsTitle: true)
+                    horizontalRow(itemSpacing: 6, iconGap: 4, showsTitle: true)
+                    horizontalRow(itemSpacing: 4, iconGap: 3, showsTitle: true)
+                    horizontalRow(itemSpacing: 8, iconGap: 0, showsTitle: false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -58,13 +55,34 @@ struct DetailActionBar: View {
         .textSelection(.disabled)
     }
 
+    private func horizontalRow(
+        itemSpacing: CGFloat,
+        iconGap: CGFloat,
+        showsTitle: Bool
+    ) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: itemSpacing) {
+                primaryActions(iconGap: iconGap, showsTitle: showsTitle)
+            }
+            Spacer(minLength: itemSpacing)
+            more
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder
-    private var primaryActions: some View {
+    private func primaryActions(iconGap: CGFloat, showsTitle: Bool) -> some View {
         let isNews = content.contentType == .news
         let isSaved = !isNews && content.isSavedToKnowledge
         Button(action: isNews ? onConvertLinkedArticle : onToggleKnowledgeSave) {
-            label(isSaved ? "Saved" : "Save", icon: isSaved ? "bookmark.fill" : "bookmark", loading: isConverting)
-                .foregroundStyle(isSaved ? Color.brandPrimary : Color.onSurface)
+            actionLabel(
+                isSaved ? "Saved" : "Save",
+                icon: isSaved ? "bookmark.fill" : "bookmark",
+                loading: isConverting,
+                iconGap: iconGap,
+                showsTitle: showsTitle
+            )
+            .foregroundStyle(axis == .vertical && isSaved ? Color.brandPrimary : Color.onSurface)
         }
         .disabled(isConverting)
         .accessibilityIdentifier(isNews ? "content.action.convert" : "content.action.knowledge")
@@ -72,18 +90,24 @@ struct DetailActionBar: View {
             (isSaved ? "Remove from Knowledge" : "Save to Knowledge"))
 
         if content.contentType == .podcast {
-            audio
+            audio(iconGap: iconGap, showsTitle: showsTitle)
         } else if hasReader {
             Button(action: onOpenReader) {
-                label("Read", icon: "doc.richtext", loading: isLoadingReaderBody)
+                actionLabel(
+                    "Read",
+                    icon: "doc.richtext",
+                    loading: isLoadingReaderBody,
+                    iconGap: iconGap,
+                    showsTitle: showsTitle
+                )
             }
             .matchedContentZoomSource(id: content.id, namespace: readerTransitionNamespace)
             .accessibilityIdentifier("content.action.reader")
             .accessibilityLabel(canShowReader ? readerAccessibilityLabel : "Open original")
         }
-        ask
+        ask(iconGap: iconGap, showsTitle: showsTitle)
         if isNews || canDownloadMore {
-            deck
+            deck(iconGap: iconGap, showsTitle: showsTitle)
         }
     }
 
@@ -119,10 +143,19 @@ struct DetailActionBar: View {
                     .accessibilityIdentifier("content.action.download_more")
             }
         } label: {
-            label("More", icon: "ellipsis")
+            Image(systemName: "ellipsis")
+                .font(.appSymbol(size: axis == .vertical ? 19 : 18))
+                .foregroundStyle(Color.onSurface)
+                .frame(
+                    minWidth: 44,
+                    minHeight: 44,
+                    alignment: axis == .vertical ? .center : .trailing
+                )
+                .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .accessibilityIdentifier("content.action.more")
+        .accessibilityLabel("More")
         .matchedContentZoomSource(
             id: content.id,
             namespace: content.contentType == .podcast ? readerTransitionNamespace : nil
@@ -133,17 +166,30 @@ struct DetailActionBar: View {
         content.contentType == .podcast ? "Read transcript" : "Read full article"
     }
 
-    private var ask: some View {
+    private func ask(iconGap: CGFloat, showsTitle: Bool) -> some View {
         Button(action: onOpenKnowledgeActions) {
-            label("Ask", icon: "bubble.left.and.bubble.right")
+            actionLabel(
+                "Ask",
+                icon: "bubble.left.and.bubble.right",
+                glyphColor: .knowledgeChatAccent,
+                iconGap: iconGap,
+                showsTitle: showsTitle
+            )
         }
         .accessibilityIdentifier("content.action.knowledge_actions")
         .accessibilityLabel("Knowledge actions")
     }
 
-    private var deck: some View {
+    private func deck(iconGap: CGFloat, showsTitle: Bool) -> some View {
         Button(action: onDeck) {
-            label("Deck", icon: "rectangle.on.rectangle", loading: isLookingUpDeck)
+            actionLabel(
+                "Deck",
+                icon: "rectangle.on.rectangle",
+                glyphColor: .knowledgeDeckAccent,
+                loading: isLookingUpDeck,
+                iconGap: iconGap,
+                showsTitle: showsTitle
+            )
         }
         .disabled(isLookingUpDeck)
         .accessibilityIdentifier("content.action.deck")
@@ -151,7 +197,7 @@ struct DetailActionBar: View {
     }
 
     @ViewBuilder
-    private var audio: some View {
+    private func audio(iconGap: CGFloat, showsTitle: Bool) -> some View {
         if supportsPodcastAudio {
             NarrationPressButton(
                 isDisabled: isPodcastAudioLoading,
@@ -159,26 +205,60 @@ struct DetailActionBar: View {
                 onTap: onPodcastAudio,
                 onSelectPlaybackSpeed: onPodcastAudioSpeed
             ) {
-                label(isPodcastAudioActive ? "Pause" : "Listen",
-                      icon: isPodcastAudioActive ? "pause.fill" : "play.fill",
-                      loading: isPodcastAudioLoading)
-                    .foregroundStyle(isPodcastAudioActive ? Color.brandPrimary : Color.onSurface)
+                actionLabel(
+                    isPodcastAudioActive ? "Pause" : "Listen",
+                    icon: isPodcastAudioActive ? "pause.fill" : "play.fill",
+                    glyphColor: isPodcastAudioActive ? .brandPrimary : .onSurface,
+                    loading: isPodcastAudioLoading,
+                    iconGap: iconGap,
+                    showsTitle: showsTitle
+                )
+                .foregroundStyle(axis == .vertical && isPodcastAudioActive ? Color.brandPrimary : Color.onSurface)
             }
             .accessibilityIdentifier("content.action.podcast_audio")
         }
     }
 
-    private func label(_ title: String, icon: String, loading: Bool = false) -> some View {
+    private func actionLabel(
+        _ title: String,
+        icon: String,
+        glyphColor: Color = .onSurface,
+        loading: Bool = false,
+        iconGap: CGFloat,
+        showsTitle: Bool
+    ) -> some View {
         Group {
-            if loading {
-                ProgressView().controlSize(.small)
-            } else if axis == .vertical {
-                Image(systemName: icon).font(.appSymbol(size: 19))
+            if axis == .vertical {
+                if loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: icon)
+                        .font(.appSymbol(size: 19))
+                }
+            } else if showsTitle {
+                HStack(spacing: iconGap) {
+                    actionGlyph(icon, color: glyphColor, loading: loading)
+                    Text(title)
+                        .foregroundStyle(Color.onSurface)
+                        .fixedSize()
+                }
             } else {
-                Text(title).fixedSize()
+                actionGlyph(icon, color: glyphColor, loading: loading)
             }
         }
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
+    }
+
+    private func actionGlyph(_ icon: String, color: Color, loading: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.appSymbol(size: 18))
+            .foregroundStyle(color)
+            .opacity(loading ? 0 : 1)
+            .overlay {
+                if loading {
+                    ProgressView().controlSize(.small)
+                }
+            }
     }
 }
