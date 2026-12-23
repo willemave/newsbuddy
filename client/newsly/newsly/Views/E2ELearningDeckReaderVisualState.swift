@@ -36,10 +36,10 @@ struct E2ELearningDeckReaderVisualState: View {
 
     private static let html = """
     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>html,body{margin:0;height:100%;overflow:hidden;background:#faf6ea;color:#24221a;font:18px -apple-system}
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#ffffff;color:#14161a;font:18px -apple-system}
     section{box-sizing:border-box;height:100%;padding:125px 24px 120px}h1{font-size:32px;line-height:1.1}p{line-height:1.5}
-    .flow{border-top:1px solid #b9b096;padding:18px 0}.note{font-size:13px}</style></head>
-    <body><section class="present"><p class="note">LEARNING DECK · METHOD</p>
+    .flow{border-top:1px solid #e2e5ea;padding:18px 0}.note{font-size:13px;color:#525864}</style></head>
+    <body><section class="present"><p class="note">Learning deck · Method</p>
     <h1>Finetuning with sampling</h1><p>Make the examples work for this learner.</p>
     <div class="flow">1 · Start with expert traces</div>
     <div class="flow">2 · Sample and transform</div>
