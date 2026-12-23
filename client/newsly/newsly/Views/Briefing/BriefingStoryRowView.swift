@@ -1,14 +1,19 @@
 import SwiftUI
 
-/// Immutable view model for one News story-group row: the compact age in the
-/// leading column, the lead headline, an optional summary for the lead story,
-/// one line of sourcing, and up to two related headlines from distinct publishers.
+/// Immutable view model for one News story-group row: uniform full-width headline,
+/// two-line Newsreader description, optional right thumbnail when present,
+/// subtle metadata footer (favicon, publisher, age/time, cluster & comment counts),
+/// and up to two related headlines from distinct publishers.
 struct BriefingStoryRowModel {
     let leadSource: APIBriefingSource
     let relatedSources: [APIBriefingSource]
     let sourceCount: Int
     let newestPublishedAt: Date
     let allSourceKeys: [String]
+    let leadMark: String
+    let leadFaviconURL: URL?
+    let leadFaviconHasDarkGlyph: Bool
+    let leadThumbnailURL: URL?
     let publisher: String?
     let sourceCountLabel: String?
     let summaryText: String?
@@ -36,6 +41,10 @@ struct BriefingStoryRowModel {
         self.sourceCount = resolvedSourceCount
         self.newestPublishedAt = group.newestPublishedAt
         self.allSourceKeys = uniqueBriefingSourceKeys(combinedKeys)
+        self.leadMark = Self.sourceMark(for: lead)
+        self.leadFaviconURL = Self.faviconURL(for: lead)
+        self.leadFaviconHasDarkGlyph = lead.faviconHasDarkGlyph
+        self.leadThumbnailURL = ServerImageURL.resolve(lead.thumbnailUrl ?? lead.imageUrl)
         self.publisher = Self.attributionName(for: lead)
         self.sourceCountLabel = resolvedSourceCount > 1 ? "\(resolvedSourceCount) sources" : nil
         self.summaryText = Self.resolveSummary(for: lead)
@@ -43,8 +52,56 @@ struct BriefingStoryRowModel {
         self.commentCount = rawComments > 0 ? rawComments : nil
     }
 
-    /// Short age or clock time for the 38 pt leading column: "now", "12m", "8h",
-    /// "2d".."6d", then time of day ("9:40") so it never repeats the day divider.
+    static func faviconURL(for source: APIBriefingSource) -> URL? {
+        ServerImageURL.resolve(source.faviconUrl)
+    }
+
+    /// Compact 1–2 character monogram for the publisher (or aggregator fallback),
+    /// shown when no server-cached favicon is available.
+    static func sourceMark(for source: APIBriefingSource) -> String {
+        if let publisher = source.publisher?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !publisher.isEmpty {
+            let lower = publisher.lowercased()
+            if let known = knownPublisherMark(for: lower) {
+                return known
+            }
+            var normalized = displayPublisher(publisher)
+            if normalized.lowercased().hasPrefix("the ") {
+                normalized = String(normalized.dropFirst(4))
+            }
+            if let scalar = normalized.first(where: { $0.isLetter || $0.isNumber }) {
+                return String(scalar).uppercased()
+            }
+        }
+        if let aggregator = source.aggregator,
+           let monogram = BriefingAggregatorBadge.monogram(for: aggregator) {
+            return monogram
+        }
+        return "N"
+    }
+
+    private static func knownPublisherMark(for lowercasedName: String) -> String? {
+        switch lowercasedName {
+        case let s where s.contains("arxiv"): return "aX"
+        case let s where s.contains("hacker news") || s == "hackernews": return "HN"
+        case let s where s.contains("techmeme"): return "Tm"
+        case let s where s.contains("verge"): return "V"
+        case let s where s.contains("reuters"): return "R"
+        case let s where s.contains("bloomberg"): return "B"
+        case let s where s.contains("financial times") || s == "ft.com": return "FT"
+        case let s where s.contains("new york times") || s.contains("nytimes"): return "NY"
+        case let s where s.contains("wall street journal") || s == "wsj.com": return "W"
+        case let s where s.contains("github"): return "GH"
+        case let s where s.contains("ars technica") || s.contains("arstechnica"): return "Ar"
+        case let s where s.contains("techcrunch"): return "TC"
+        case let s where s.contains("wired"): return "W"
+        case let s where s.contains("hugging face") || s.contains("huggingface"): return "HF"
+        default: return nil
+        }
+    }
+
+    /// Short age or clock time for the row metadata line: "now", "12m", "8h",
+    /// "2d".."6d", then time of day ("11:00") so it never repeats the day divider.
     static func columnAge(
         from date: Date,
         now: Date = AppClock.now,
@@ -192,21 +249,78 @@ struct BriefingStoryRowModel {
     }
 }
 
-/// Clustered News story row for News lenses in Stories layout.
-/// Shares swipe, context menu, read dimming, and open-display selection with Briefing rows.
-struct BriefingStoryRowView: View {
-    enum Prominence {
-        /// The story that opens the lens: large headline, summary, related headlines.
-        case lead
-        /// Every other story: headline and one line of sourcing.
-        case index
+/// Subtle metadata favicon with instant monogram fallback and neutral dark-mode
+/// backing for transparent dark-ink glyphs. Stays quiet beside source text.
+private struct BriefingSourceMark: View {
+    let text: String
+    var faviconURL: URL? = nil
+    var hasDarkGlyph: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .caption2) private var scaleFactor: CGFloat = 1
+
+    private var clampedScale: CGFloat { min(max(scaleFactor, 1), 1.3) }
+    private var dimension: CGFloat { (14 * clampedScale).rounded() }
+    private var needsDarkRescueBacking: Bool { colorScheme == .dark && hasDarkGlyph }
+    private var fontSize: CGFloat {
+        let base: CGFloat = text.count > 1 ? 7.5 : 8.5
+        return (base * clampedScale).rounded(.down)
     }
 
+    var body: some View {
+        Group {
+            if let faviconURL {
+                CachedAsyncImage(
+                    url: faviconURL,
+                    targetSize: CGSize(width: dimension, height: dimension)
+                ) { image in
+                    image
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .padding(needsDarkRescueBacking ? 1 : 0)
+                        .opacity(0.82)
+                        .saturation(0.85)
+                        .frame(width: dimension, height: dimension)
+                        .background(
+                            needsDarkRescueBacking
+                                ? Color.faviconDarkRescueSurface
+                                : Color.surfaceSecondary
+                        )
+                } placeholder: {
+                    monogramView
+                }
+            } else {
+                monogramView
+            }
+        }
+        .frame(width: dimension, height: dimension)
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+                .strokeBorder(Color.outlineVariant.opacity(0.8), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
+    }
+
+    private var monogramView: some View {
+        Text(text)
+            .font(.custom(AppFontFamily.sans, fixedSize: fontSize).weight(.semibold))
+            .foregroundStyle(Color.onSurfaceTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: dimension, height: dimension)
+            .background(Color.surfaceTertiary)
+    }
+}
+
+/// Uniform News story row for News lenses in Stories layout: full-width headline,
+/// two-line Newsreader description, optional right thumbnail when available, and
+/// a quiet metadata footer with subtle favicon, publisher, and time/age.
+struct BriefingStoryRowView: View {
     let model: BriefingSegmentRenderModel
     let story: BriefingStoryRowModel
-    let prominence: Prominence
     let isSelected: Bool
-    var showsTimeLabel: Bool = true
     var savedSources: BriefingSavedSources?
     let onOpenSource: (String) -> Void
     var onSourceAction: ((String, BriefingSourceAction) -> Void)?
@@ -214,6 +328,7 @@ struct BriefingStoryRowView: View {
     let onMarkRead: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.listRowDensity) private var rowDensity
     @State private var markReadFeedbackTrigger = 0
@@ -223,8 +338,6 @@ struct BriefingStoryRowView: View {
     private var leadKey: String { story.leadSource.sourceKey }
     private var isSaved: Bool { savedSources?.isSaved(leadKey) ?? false }
     private var isSaving: Bool { savedSources?.isPending(leadKey) ?? false }
-    /// A 38 pt column cannot hold accessibility type, so the age joins the sourcing line.
-    private var showsAgeColumn: Bool { !dynamicTypeSize.isAccessibilitySize }
     private var age: String { BriefingStoryRowModel.columnAge(from: story.newestPublishedAt) }
 
     var body: some View {
@@ -253,23 +366,16 @@ struct BriefingStoryRowView: View {
     }
 
     private func rowBody(isSwipeActive: Bool) -> some View {
-        VStack(alignment: .leading, spacing: metrics.rowSpacing) {
-            headlineButton
+        VStack(alignment: .leading, spacing: 8) {
+            storyButton
+            sourcingLine
 
-            VStack(alignment: .leading, spacing: metrics.rowSpacing) {
-                sourcingLine
-
-                if prominence == .lead, !story.relatedSources.isEmpty {
-                    relatedSection
-                }
+            if !story.relatedSources.isEmpty {
+                relatedSection
             }
-            .padding(
-                .leading,
-                showsAgeColumn ? LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap : 0
-            )
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.vertical, metrics.verticalPadding)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         // The sourcing line opens the story too; the comment count and related
         // headlines are buttons, so they keep their own taps.
@@ -289,42 +395,36 @@ struct BriefingStoryRowView: View {
         .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.readDim), value: isRead)
     }
 
-    // MARK: Headline
+    // MARK: Headline & Description
 
-    private var headlineButton: some View {
+    private var storyButton: some View {
         Button {
             onOpenSource(leadKey)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-                if showsAgeColumn {
-                    Text(showsTimeLabel ? age : "")
-                        .font(.editorialTimeColumn)
-                        .foregroundStyle(isRead ? Color.onSurfaceTertiary : Color.brandPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(width: LayoutMetrics.timeColumnWidth, alignment: .leading)
-                        .accessibilityHidden(!showsTimeLabel)
-                }
-
-                VStack(alignment: .leading, spacing: prominence == .lead ? 6 : metrics.leadSpacing) {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(story.leadSource.title)
-                        .font(prominence == .lead ? .editorialLeadTitle : metrics.titleFont)
+                        .font(metrics.titleFont)
                         .foregroundStyle(Color.onSurface)
                         .lineSpacing(metrics.titleLineSpacing)
-                        .lineLimit(prominence == .lead ? 3 : nil)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if prominence == .lead, let summaryText = story.summaryText {
+                    if let summaryText = story.summaryText {
                         Text(summaryText)
-                            .font(.editorialSummaryDeck)
+                            .font(.editorialCompactDeck)
                             .foregroundStyle(Color.onSurfaceSecondary)
-                            .lineSpacing(metrics.summaryLineSpacing)
-                            .lineLimit(3)
+                            .lineSpacing(3.5)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .truncationMode(.tail)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let thumbnailURL = story.leadThumbnailURL {
+                    rowThumbnail(thumbnailURL)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -347,25 +447,53 @@ struct BriefingStoryRowView: View {
         }
     }
 
-    // MARK: Sourcing
+    private func rowThumbnail(_ url: URL) -> some View {
+        CachedAsyncImage(
+            url: url,
+            targetSize: CGSize(width: 128, height: 128)
+        ) { image in
+            image
+                .resizable()
+                .scaledToFill()
+                .overlay(Color.black.opacity(colorScheme == .dark ? 0.12 : 0))
+        } placeholder: {
+            Color.surfaceSecondary
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+                .strokeBorder(Color.outlineVariant.opacity(0.5), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Sourcing Footer
 
     private var sourcingLine: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
         return layout {
-            if let publisher = story.publisher {
-                Text(publisher)
+            HStack(alignment: .center, spacing: 6) {
+                BriefingSourceMark(
+                    text: story.leadMark,
+                    faviconURL: story.leadFaviconURL,
+                    hasDarkGlyph: story.leadFaviconHasDarkGlyph
+                )
+                if let publisher = story.publisher {
+                    Text(publisher)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityHidden(true)
+                }
+                Text(story.publisher == nil ? age : "· \(age)")
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityHidden(true) // Read with the headline.
-            }
-            if !showsAgeColumn {
-                Text(age)
+                    .layoutPriority(1)
                     .accessibilityHidden(true)
             }
             if let sourceCountLabel = story.sourceCountLabel {
-                Text(separated(sourceCountLabel, isFirst: story.publisher == nil))
+                Text(separated(sourceCountLabel, isFirst: false))
                     .lineLimit(1)
                     .layoutPriority(1)
                     .accessibilityHidden(true)
@@ -377,7 +505,7 @@ struct BriefingStoryRowView: View {
                     Text(
                         separated(
                             commentCount == 1 ? "1 comment" : "\(commentCount) comments",
-                            isFirst: story.publisher == nil && story.sourceCountLabel == nil
+                            isFirst: false
                         )
                     )
                     .lineLimit(1)
@@ -393,7 +521,7 @@ struct BriefingStoryRowView: View {
             }
         }
         .font(.appFootnote)
-        .foregroundStyle(Color.onSurfaceSecondary)
+        .foregroundStyle(Color.onSurfaceTertiary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -410,7 +538,7 @@ struct BriefingStoryRowView: View {
                 relatedHeadlineRow(related)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

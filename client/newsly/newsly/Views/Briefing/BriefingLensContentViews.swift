@@ -353,26 +353,20 @@ struct BriefingLensPageView: View, Equatable {
                                     let previousSelected = index > 0 && isSelected(renderModel.segments[index - 1])
                                     let currentSelected = isSelected(segmentModel)
                                     let startsDayGroup = renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id)
-                                    let showsTimeLabel = Self.shouldShowStoryTime(
-                                        at: index,
-                                        in: renderModel.segments,
-                                        startsDayGroup: startsDayGroup
-                                    )
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID,
                                            !startsDayGroup,
                                            !previousSelected,
                                            !currentSelected {
                                             HairlineRule(
-                                                leadingInset: Self.headlineInset,
+                                                leadingInset: Spacing.appHorizontalMargin,
                                                 trailingInset: Spacing.appHorizontalMargin
                                             )
                                         }
                                         segmentRow(
                                             segmentModel,
                                             in: renderModel,
-                                            firstSegmentID: firstSegmentID,
-                                            showsStoryTimeLabel: showsTimeLabel
+                                            firstSegmentID: firstSegmentID
                                         )
                                     }
                                     .readingWidth(readingWidth)
@@ -524,17 +518,6 @@ struct BriefingLensPageView: View, Equatable {
         return presentsCardsAsRows ? 0 : 26
     }
 
-    /// Where headlines start: past the page margin and the age column.
-    private static let headlineInset =
-        Spacing.appHorizontalMargin + LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap
-
-    /// The first story leads, except in the compact sidebar. It is chosen by
-    /// position, not read state: a lead that moved on when read would shrink the
-    /// row just scrolled past and pull the page up.
-    private func leadStoryID(_ firstSegmentID: Int?) -> Int? {
-        rowDensity == .regular ? firstSegmentID : nil
-    }
-
     private func editorialGrid(
         _ renderModel: BriefingLensRenderModel,
         firstSegmentID: Int?
@@ -593,25 +576,10 @@ struct BriefingLensPageView: View, Equatable {
             }
     }
 
-    private static func shouldShowStoryTime(
-        at index: Int,
-        in segments: [BriefingSegmentRenderModel],
-        startsDayGroup: Bool
-    ) -> Bool {
-        guard index > 0, !startsDayGroup,
-              let currentDate = segments[index].storyRow?.newestPublishedAt,
-              let previousDate = segments[index - 1].storyRow?.newestPublishedAt else {
-            return true
-        }
-        return BriefingStoryRowModel.columnAge(from: currentDate)
-            != BriefingStoryRowModel.columnAge(from: previousDate)
-    }
-
     private func segmentRow(
         _ segmentModel: BriefingSegmentRenderModel,
         in renderModel: BriefingLensRenderModel,
-        firstSegmentID: Int?,
-        showsStoryTimeLabel: Bool = true
+        firstSegmentID: Int?
     ) -> some View {
         let segment = segmentModel.segment
         return VStack(alignment: .leading, spacing: renderModel.usesStoryGroups ? 0 : 16) {
@@ -621,8 +589,7 @@ struct BriefingLensPageView: View, Equatable {
                     date: separatorDate,
                     showsTime: !renderModel.usesStoryGroups
                 )
-                .padding(.leading, renderModel.usesStoryGroups ? Self.headlineInset : 0)
-                .padding(.trailing, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
+                .padding(.horizontal, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
                 .padding(.top, renderModel.usesStoryGroups ? (segment.id == firstSegmentID ? 4 : 18) : 0)
                 .padding(.bottom, renderModel.usesStoryGroups ? 2 : 0)
             }
@@ -630,8 +597,7 @@ struct BriefingLensPageView: View, Equatable {
             trackedSegment(segmentModel, firstSegmentID: firstSegmentID) {
                 segmentView(
                     segmentModel,
-                    firstSegmentID: firstSegmentID,
-                    showsStoryTimeLabel: showsStoryTimeLabel
+                    firstSegmentID: firstSegmentID
                 )
             }
         }
@@ -648,16 +614,13 @@ struct BriefingLensPageView: View, Equatable {
     @ViewBuilder
     private func segmentView(
         _ segmentModel: BriefingSegmentRenderModel,
-        firstSegmentID: Int?,
-        showsStoryTimeLabel: Bool = true
+        firstSegmentID: Int?
     ) -> some View {
         if let storyRow = segmentModel.storyRow {
             BriefingStoryRowView(
                 model: segmentModel,
                 story: storyRow,
-                prominence: segmentModel.id == leadStoryID(firstSegmentID) ? .lead : .index,
                 isSelected: isSelected(segmentModel),
-                showsTimeLabel: showsStoryTimeLabel,
                 savedSources: savedSources,
                 onOpenSource: onOpenSource,
                 onSourceAction: onSourceAction,

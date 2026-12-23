@@ -23,56 +23,95 @@ struct KnowledgeEditorialRow<Accessory: View>: View {
     let summary: String?
     let context: String?
     let busyIdentifier: String?
+    var thumbnailURL: URL? = nil
+    var thumbnailCacheIdentifier: String? = nil
     var shortcutCount = 0
     @ViewBuilder let accessory: () -> Accessory
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var timeLabel: String {
+        ContentTimestampFormatter.shortTimeOfDay(from: activityDate)
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-            EditorialColumnLabel(text: ContentTimestampFormatter.shortTimeOfDay(from: activityDate))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.appHeadline)
-                    .foregroundStyle(Color.onSurface)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .padding(.trailing, CGFloat(shortcutCount) * 44)
-                    .frame(minHeight: shortcutCount > 0 ? 44 : nil, alignment: .leading)
-                if let summary, !summary.isEmpty, summary != title {
-                    Text(summary)
-                        .font(.editorialCompactDeck)
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.onSurfaceSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.appHeadline)
+                        .foregroundStyle(Color.onSurface)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                }
-                HStack(spacing: 5) {
-                    Text(kind.rawValue)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(kind.color)
-                        .fixedSize()
-                    if let busyIdentifier {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityLabel("Processing")
-                            .accessibilityIdentifier(busyIdentifier)
-                    }
-                    if let context, !context.isEmpty {
-                        Text("· \(context)")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let summary, !summary.isEmpty, summary != title {
+                        Text(summary)
+                            .font(.editorialCompactDeck)
+                            .lineSpacing(3.5)
                             .foregroundStyle(Color.onSurfaceSecondary)
-                    }
-                    if kind == .saved {
-                        accessory()
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .font(.appFootnote)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let thumbnailURL {
+                    CachedAsyncImage(
+                        url: thumbnailURL,
+                        cacheIdentifier: thumbnailCacheIdentifier,
+                        targetSize: CGSize(width: 128, height: 128)
+                    ) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            .overlay(Color.black.opacity(colorScheme == .dark ? 0.12 : 0))
+                    } placeholder: {
+                        Color.surfaceSecondary
+                    }
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+                            .strokeBorder(Color.outlineVariant.opacity(0.5), lineWidth: 0.5)
+                    )
+                    .accessibilityHidden(true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if kind != .saved { accessory() }
+
+            HStack(spacing: 5) {
+                Text(kind.rawValue)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(kind.color)
+                    .fixedSize()
+                if let busyIdentifier {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Processing")
+                        .accessibilityIdentifier(busyIdentifier)
+                }
+                if let context, !context.isEmpty {
+                    Text("· \(context)")
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Text("· \(timeLabel)")
+                    .foregroundStyle(Color.onSurfaceTertiary)
+                    .fixedSize()
+                if kind == .saved {
+                    accessory()
+                }
+                Spacer(minLength: 0)
+                if kind != .saved {
+                    accessory()
+                }
+            }
+            .font(.appFootnote)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .padding(.trailing, CGFloat(shortcutCount) * 44)
         }
         .multilineTextAlignment(.leading)
-        .padding(.leading, Spacing.appHorizontalMargin)
-        .padding(.trailing, Spacing.appHorizontalMargin)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }
@@ -90,7 +129,8 @@ struct KnowledgeChatRow: View {
             title: session.displayTitle,
             summary: preview,
             context: busy ? (session.isPreparingChat ? "Preparing" : "Answering") : nil,
-            busyIdentifier: busy ? "knowledge.chat.\(session.id).preparing" : nil
+            busyIdentifier: busy ? "knowledge.chat.\(session.id).preparing" : nil,
+            thumbnailURL: ServerImageURL.resolve(session.articleThumbnailUrl ?? session.articleImageUrl)
         ) { EmptyView() }
         .readingWidth()
     }
@@ -109,7 +149,6 @@ struct KnowledgeDayDelimiter: View {
                 .accessibilityAddTraits(.isHeader)
             HairlineRule()
         }
-        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, 10)
         .readingWidth()
@@ -127,7 +166,9 @@ struct KnowledgeDeckTimelineRow: View {
             title: deck.displayTitle,
             summary: deck.timelineSubtitle,
             context: deck.statusLabel == "Ready" ? nil : deck.statusLabel,
-            busyIdentifier: deck.hasActiveLatestRun ? "knowledge.deck.\(deck.id).preparing" : nil
+            busyIdentifier: deck.hasActiveLatestRun ? "knowledge.deck.\(deck.id).preparing" : nil,
+            thumbnailURL: ServerImageURL.resolve(deck.thumbnailURL),
+            thumbnailCacheIdentifier: deck.thumbnailCacheIdentifier
         ) { EmptyView() }
         .readingWidth()
     }
@@ -199,17 +240,11 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
     var wrapsLongTitle = false
     @ViewBuilder var accessory: () -> Accessory
 
-    var body: some View {
-        HStack(spacing: 12) {
-            KnowledgeTimelineArtwork(
-                icon: icon,
-                imageURL: imageURL,
-                imageCacheIdentifier: imageCacheIdentifier,
-                isBusy: isBusy,
-                busyAccessibilityIdentifier: busyAccessibilityIdentifier
-            )
+    @Environment(\.colorScheme) private var colorScheme
 
-            VStack(alignment: .leading, spacing: 2) {
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 titleText
 
                 if let subtitle, !subtitle.isEmpty, subtitle != title {
@@ -222,15 +257,27 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
                 }
 
                 Text(kicker)
-                    .kicker(color: .onSurfaceTertiary)
+                    .font(.appCaption)
+                    .foregroundStyle(Color.onSurfaceTertiary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if imageURL != nil || isBusy {
+                KnowledgeTimelineArtwork(
+                    icon: icon,
+                    imageURL: imageURL,
+                    imageCacheIdentifier: imageCacheIdentifier,
+                    isBusy: isBusy,
+                    busyAccessibilityIdentifier: busyAccessibilityIdentifier,
+                    dimInDark: colorScheme == .dark
+                )
+            }
+
             accessory()
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.vertical, 8)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 
@@ -262,13 +309,13 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
     }
 }
 
-/// Hairline between rows of the same day group, aligned with the text column.
+/// Hairline between rows of the same day group, aligned with the text margin.
 struct KnowledgeTimelineRowDivider: View {
     var readingWidth: CGFloat? = LayoutMetrics.readingWidth
 
     var body: some View {
         HairlineRule(
-            leadingInset: Spacing.appHorizontalMargin + LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap,
+            leadingInset: Spacing.appHorizontalMargin,
             trailingInset: Spacing.appHorizontalMargin
         )
         .readingWidth(readingWidth)
@@ -281,8 +328,9 @@ struct KnowledgeTimelineArtwork: View {
     var imageCacheIdentifier: String? = nil
     var isBusy = false
     var busyAccessibilityIdentifier: String?
+    var dimInDark = false
 
-    static let size: CGFloat = 40
+    static let size: CGFloat = 64
     private var size: CGFloat { Self.size }
 
     var body: some View {
@@ -298,9 +346,12 @@ struct KnowledgeTimelineArtwork: View {
                 CachedAsyncImage(
                     url: imageURL,
                     cacheIdentifier: imageCacheIdentifier,
-                    targetSize: CGSize(width: size, height: size)
+                    targetSize: CGSize(width: size * 2, height: size * 2)
                 ) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .overlay(Color.black.opacity(dimInDark ? 0.12 : 0))
                 } placeholder: {
                     fallbackArtwork
                 }
@@ -310,9 +361,9 @@ struct KnowledgeTimelineArtwork: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
                 .stroke(Color.outlineVariant.opacity(0.45), lineWidth: 0.5)
         }
     }

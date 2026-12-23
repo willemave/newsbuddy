@@ -181,7 +181,7 @@ struct KnowledgeSourceShortcutButton: View {
             Image(systemName: action.systemImage)
                 .font(.appSymbol(size: 13, weight: .medium))
                 .foregroundStyle(Color.onSurfaceSecondary)
-                .frame(width: 36, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

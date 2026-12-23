@@ -192,7 +192,7 @@ struct KnowledgeSavedContentButton: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .bottomTrailing) {
             Button {
                 guard content.savedLibraryItemState == .ready else {
                     showsPreparationStatus = true
@@ -215,15 +215,15 @@ struct KnowledgeSavedContentButton: View {
             )
 
             if let onShortcut, !shortcuts.isEmpty {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     ForEach(shortcuts, id: \.self) { action in
                         KnowledgeSourceShortcutButton(action: action, contentID: content.id) {
                             onShortcut(action)
                         }
                     }
                 }
-                .padding(.top, 12)
-                .padding(.trailing, Spacing.appHorizontalMargin)
+                .padding(.bottom, 1)
+                .padding(.trailing, max(Spacing.appHorizontalMargin - 14, 0))
             }
         }
         .readingWidth()
@@ -268,6 +268,7 @@ struct KnowledgeSavedRow: View {
             summary: content.savedLibraryItemState == .ready ? content.summaryDisplayText : nil,
             context: context,
             busyIdentifier: entry.isBusy ? "knowledge.saved.\(content.id).preparing" : nil,
+            thumbnailURL: ServerImageURL.resolve(content.thumbnailUrl ?? content.imageUrl),
             shortcutCount: shortcuts.count
         ) {
             derivativeMarkers

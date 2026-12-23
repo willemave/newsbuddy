@@ -98,6 +98,10 @@ extension Color {
         Color(ReaderPalette.selectedUIColor(\.borderStrong))
     }
 
+    static var faviconDarkRescueSurface: Color {
+        Color(ReaderPalette.selectedUIColor(\.faviconDarkRescueSurface))
+    }
+
     // Swipe action button fills (contrast-verified under white labels in light and dark).
     static var swipeActionAccent: Color {
         Color(ReaderPalette.selectedUIColor(\.swipeActionAccent))
@@ -249,7 +253,6 @@ extension Font {
     static let appHeadline = Font.appSans(size: 16.5, relativeTo: .headline, weight: .semibold)
 
     // Dedicated editorial surface roles (avoids inline size literals outside token files).
-    static let editorialLeadTitle = Font.appSans(size: 19.5, relativeTo: .title3, weight: .bold)
     static let editorialStoryTitle = Font.appSans(size: 16.5, relativeTo: .headline, weight: .semibold)
     static let editorialGridWideTitle = Font.appSans(size: 19, relativeTo: .title3, weight: .bold)
     static let editorialGridTileTitle = Font.appSans(size: 15, relativeTo: .subheadline, weight: .semibold)
