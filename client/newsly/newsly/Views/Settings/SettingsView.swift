@@ -78,8 +78,10 @@ struct SettingsView: View {
         .toolbar {
             if showsDismissButton {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    // The system close role draws the glass xmark button.
-                    Button(role: .close, action: dismiss.callAsFunction)
+                    Button("Done", action: dismiss.callAsFunction)
+                        .font(.appControl.weight(.semibold))
+                        .foregroundStyle(Color.brandPrimary)
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Close Settings")
                         .accessibilityIdentifier("settings.close")
                 }

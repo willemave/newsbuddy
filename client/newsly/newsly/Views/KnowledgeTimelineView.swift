@@ -630,21 +630,36 @@ private struct KnowledgeComposerBar: View {
                 .accessibilityLabel("Send question")
                 .accessibilityIdentifier("knowledge.chat.send")
             } else {
-                TapToTalkMicButton(
-                    isEnabled: chats.isVoiceRecording ||
-                        (!chats.isCreatingSession && !chats.isVoiceActionInFlight && !chats.isVoiceTranscribing),
-                    isRecording: chats.isVoiceRecording,
-                    isTranscribing: chats.isVoiceTranscribing,
-                    isBusy: !chats.isVoiceRecording &&
-                        (chats.isCreatingSession || chats.isVoiceActionInFlight || chats.isVoiceTranscribing),
-                    size: 36,
-                    action: {
-                        Task {
-                            await chats.toggleVoiceRecording()
+                let isEnabled = chats.isVoiceRecording ||
+                    (!chats.isCreatingSession && !chats.isVoiceActionInFlight && !chats.isVoiceTranscribing)
+                let isBusy = !chats.isVoiceRecording &&
+                    (chats.isCreatingSession || chats.isVoiceActionInFlight || chats.isVoiceTranscribing)
+                Button {
+                    Task {
+                        await chats.toggleVoiceRecording()
+                    }
+                } label: {
+                    Group {
+                        if isBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(Color.brandPrimary)
+                        } else if chats.isVoiceRecording {
+                            Image(systemName: "stop.fill")
+                                .font(.appSymbol(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.statusDestructive)
+                        } else {
+                            Image(systemName: "mic")
+                                .font(.appSymbol(size: 19, weight: .medium))
+                                .foregroundStyle(isEnabled ? Color.brandPrimary : Color.onSurfaceTertiary)
                         }
                     }
-                )
-                .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isEnabled)
+                .accessibilityLabel(chats.isVoiceRecording ? "Stop recording" : "Voice input")
                 .accessibilityIdentifier("knowledge.chat.mic")
             }
         }

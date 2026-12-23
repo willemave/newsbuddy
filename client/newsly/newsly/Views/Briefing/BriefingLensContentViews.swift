@@ -352,13 +352,9 @@ struct BriefingLensPageView: View, Equatable {
                                 ForEach(Array(renderModel.segments.enumerated()), id: \.element.id) { index, segmentModel in
                                     let previousSelected = index > 0 && isSelected(renderModel.segments[index - 1])
                                     let currentSelected = isSelected(segmentModel)
-                                    // The lead closes with its own, heavier rule.
-                                    let followsLead = index > 0
-                                        && renderModel.segments[index - 1].id == leadStoryID(firstSegmentID)
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID,
                                            !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
-                                           !followsLead,
                                            !previousSelected,
                                            !currentSelected {
                                             HairlineRule(
@@ -367,13 +363,6 @@ struct BriefingLensPageView: View, Equatable {
                                             )
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
-                                        if segmentModel.id == leadStoryID(firstSegmentID) {
-                                            Rectangle()
-                                                .fill(Color.borderStrong)
-                                                .frame(height: 1)
-                                                .padding(.horizontal, Spacing.appHorizontalMargin)
-                                                .accessibilityHidden(true)
-                                        }
                                     }
                                     .readingWidth(readingWidth)
                                 }
@@ -747,7 +736,7 @@ struct BriefingTimelineStamp: Equatable {
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> BriefingTimelineStamp {
         BriefingTimelineStamp(
-            day: TimelineDayLabel.text(for: date, now: now, calendar: calendar),
+            day: TimelineDayLabel.text(for: date, now: now, calendar: calendar, locale: locale),
             time: timeLabel(for: date, locale: locale, timeZone: timeZone)
         )
     }

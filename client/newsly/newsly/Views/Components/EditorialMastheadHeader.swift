@@ -15,15 +15,8 @@ struct EditorialMastheadHeader: View {
     var showsDate = true
     var trailingAccessory: AnyView? = nil
 
-    private static let mastheadFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE d MMMM"
-        formatter.timeZone = TimeZone.current
-        return formatter
-    }()
-
     private var dateLabel: String {
-        Self.mastheadFormatter.string(from: date)
+        ContentTimestampFormatter.mastheadDate(from: date)
     }
 
     private var titleText: some View {

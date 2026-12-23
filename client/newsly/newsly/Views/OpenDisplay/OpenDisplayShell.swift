@@ -408,7 +408,7 @@ struct OpenDisplayShell: View {
             ),
             action: lensKey.map { key in
                 OpenDisplayInterstitial.Action(
-                    title: isPodcasts ? "Play the \(lensTitle) briefing" : "Listen to \(lensTitle)",
+                    title: isPodcasts ? "Play the \(lensTitle.lowercased()) briefing" : "Listen to \(lensTitle.lowercased())",
                     systemImage: isPodcasts ? "play.fill" : "headphones"
                 ) {
                     Task { await briefing.narrationController.togglePlayback(for: key) }

@@ -649,7 +649,8 @@ struct BriefingView: View {
                     BriefingCategoryStrip(
                         viewModel: viewModel,
                         onSelectLens: { key in viewModel.selectLens(key: key) },
-                        onRequestMarkAllRead: presentMarkAllReadPrompt
+                        onRequestMarkAllRead: presentMarkAllReadPrompt,
+                        trailingScrollInset: columnLayout.rowDensity == .regular ? 96 : 0
                     )
                     .safeAreaPadding(.leading, readingInset)
                 }

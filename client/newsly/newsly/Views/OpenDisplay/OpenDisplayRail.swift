@@ -171,13 +171,9 @@ struct RailIconTile: View {
             .overlay(alignment: .topTrailing) {
                 if item.badge > 0 {
                     Text(item.badge > 99 ? "99+" : "\(item.badge)")
-                        .font(.appMicro)
-                        .foregroundStyle(Color.surfacePrimary)
-                        .padding(.horizontal, 3.5)
-                        .frame(minWidth: 14, minHeight: 14)
-                        .background(Capsule().fill(Color.appChromeAccent))
-                        .overlay(Capsule().strokeBorder(backing, lineWidth: 1.5))
-                        .offset(x: 5, y: -4)
+                        .font(.appMicro.monospacedDigit())
+                        .foregroundStyle(Color.onSurfaceTertiary)
+                        .offset(x: 4, y: -3)
                         .accessibilityHidden(true)
                 }
             }

@@ -224,10 +224,12 @@ struct KnowledgeTimelineDayGroup: Identifiable {
             .sorted { $0.day > $1.day }
     }
 
-    static func title(for day: Date, calendar: Calendar) -> String {
-        if calendar.isDateInToday(day) { return "TODAY" }
-        if calendar.isDateInYesterday(day) { return "YESTERDAY" }
-        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased()
+    static func title(
+        for day: Date,
+        now: Date = AppClock.now,
+        calendar: Calendar = .current
+    ) -> String {
+        TimelineDayLabel.text(for: day, now: now, calendar: calendar)
     }
 }
 
@@ -242,7 +244,7 @@ enum KnowledgeChatPreview {
             return plainText(lastMessage)
         }
         if let articleSummary = nonEmptyTrimmed(session.articleSummary) {
-            return "About: \(plainText(articleSummary))"
+            return plainText(articleSummary)
         }
         return session.displaySubtitle.map(plainText)
     }

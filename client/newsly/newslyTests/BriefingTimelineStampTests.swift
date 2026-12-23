@@ -20,16 +20,24 @@ final class BriefingTimelineStampTests: XCTestCase {
         XCTAssertEqual(stamp, BriefingTimelineStamp(day: "Today", time: "5:30\u{202F}PM"))
     }
 
-    func testOlderStampUsesStandardDayLabelAndExactTime() {
-        let stamp = BriefingTimelineStamp.make(
+    func testOlderStampUsesLocalizedDayLabelAndExactTime() {
+        let usStamp = BriefingTimelineStamp.make(
             for: date("2026-06-04T18:45:00Z"),
             now: date("2026-06-06T20:00:00Z"),
             calendar: calendar,
             locale: Locale(identifier: "en_US"),
             timeZone: TimeZone(secondsFromGMT: 0)!
         )
+        XCTAssertEqual(usStamp, BriefingTimelineStamp(day: "Thursday, Jun 4", time: "6:45\u{202F}PM"))
 
-        XCTAssertEqual(stamp, BriefingTimelineStamp(day: "Thursday 4 Jun", time: "6:45\u{202F}PM"))
+        let gbStamp = BriefingTimelineStamp.make(
+            for: date("2026-06-04T18:45:00Z"),
+            now: date("2026-06-06T20:00:00Z"),
+            calendar: calendar,
+            locale: Locale(identifier: "en_GB"),
+            timeZone: TimeZone(secondsFromGMT: 0)!
+        )
+        XCTAssertEqual(gbStamp, BriefingTimelineStamp(day: "Thursday 4 Jun", time: "18:45"))
     }
 
     func testSeparatorPolicyOmitsSegmentsLessThanFourHoursFromAnchor() {

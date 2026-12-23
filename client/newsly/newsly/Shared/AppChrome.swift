@@ -64,14 +64,14 @@ enum AppChrome {
         navigationAppearance.titleTextAttributes = [
             .foregroundColor: UIColor.appOnSurface,
             .font: UIFontMetrics(forTextStyle: .headline).scaledFont(
-                for: UIFont.appSerif(size: 17, weight: .semibold),
+                for: UIFont.appSans(size: 17, weight: .semibold),
                 compatibleWith: traitCollection
             )
         ]
         navigationAppearance.largeTitleTextAttributes = [
             .foregroundColor: UIColor.appOnSurface,
             .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(
-                for: UIFont.appSerif(size: 34, weight: .semibold),
+                for: UIFont.appSans(size: 34, weight: .bold),
                 compatibleWith: traitCollection
             )
         ]
@@ -197,15 +197,15 @@ struct CompactTabBar: View {
     @State private var expandedItemHeight: CGFloat?
 
     var body: some View {
-        GlassEffectContainer(spacing: 6) {
+        GlassEffectContainer(spacing: 4) {
             tabItems
-                .padding(5)
+                .padding(4)
                 .glassEffect(.floatingChrome.interactive(), in: .capsule)
         }
-        .frame(maxWidth: 240)
+        .frame(maxWidth: 220)
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
         .animation(
             AppMotion.respectingReduceMotion(reduceMotion, AppMotion.emphasized),
@@ -234,9 +234,9 @@ struct CompactTabBar: View {
         return Button {
             onSelect(item.tab)
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 Image(systemName: item.icon)
-                    .font(.appSymbol(size: 17, weight: .semibold))
+                    .font(.appSymbol(size: 15, weight: .semibold))
                 if !isMinimized {
                     Text(item.label)
                         .font(.appCaption2.weight(.semibold))
@@ -246,8 +246,8 @@ struct CompactTabBar: View {
                 }
             }
             .padding(.horizontal, isMinimized ? 12 : 16)
-            .padding(.vertical, 6)
-            .frame(minWidth: isMinimized ? 48 : 72, minHeight: 44)
+            .padding(.vertical, 3)
+            .frame(minWidth: isMinimized ? 44 : 68, minHeight: 38)
             .frame(height: isMinimized ? expandedItemHeight : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _, height in
                 guard !isMinimized, height > 0 else { return }

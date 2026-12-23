@@ -16,7 +16,7 @@ struct SettingsReadStatusSection: View {
             Button(action: onMarkAll) {
                 SettingsRow(
                     icon: "checkmark.circle",
-                    title: "Mark All As Read"
+                    title: "Mark all as read"
                 ) {
                     if isProcessing {
                         ProgressView()

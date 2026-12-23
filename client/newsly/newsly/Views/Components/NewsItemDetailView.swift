@@ -23,6 +23,13 @@ struct NewsItemDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            if let summaryText = content.resolvedNewsSummaryText, !summaryText.isEmpty {
+                Text(summaryText)
+                    .font(.editorialReadingBody)
+                    .lineSpacing(6)
+                    .foregroundStyle(Color.readerBodyText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !keyPoints.isEmpty {
                 keyPointsSection()
             }

@@ -30,7 +30,7 @@ struct SettingsLibrarySection: View {
 
                 libraryLink(
                     icon: "clock",
-                    title: "Recently Read",
+                    title: "Recently read",
                     accessibilityIdentifier: "settings.recently_read"
                 ) {
                     RecentlyReadView(
@@ -50,7 +50,7 @@ struct SettingsLibrarySection: View {
                             if submissionsViewModel.unseenCount > 0 {
                                 CountBadge(
                                     count: submissionsViewModel.unseenCount,
-                                    color: .brandPrimary
+                                    color: .onSurfaceTertiary
                                 )
                             }
                             NavigationChevron()
@@ -72,12 +72,12 @@ struct SettingsLibrarySection: View {
                         )
                     }
                 } label: {
-                    SettingsRow(icon: "clock.arrow.circlepath", title: "Feed Status") {
+                    SettingsRow(icon: "clock.arrow.circlepath", title: "Feed status") {
                         HStack(spacing: 8) {
                             if badgeStatsStore.processingCount > 0 {
                                 CountBadge(
                                     count: badgeStatsStore.processingCount,
-                                    color: .brandPrimary
+                                    color: .onSurfaceTertiary
                                 )
                             }
                             NavigationChevron()
@@ -96,7 +96,7 @@ struct SettingsLibrarySection: View {
     }
 
     private var divider: some View {
-        RowDivider(leadingInset: Spacing.rowHorizontal)
+        RowDivider(leadingInset: Spacing.appHorizontalMargin)
     }
 
     private func libraryLink<Destination: View>(

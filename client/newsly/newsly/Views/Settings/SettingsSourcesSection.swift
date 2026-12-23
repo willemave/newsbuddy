@@ -25,12 +25,12 @@ struct SettingsSourcesSection: View {
                 } label: {
                     SettingsRow(
                         icon: "list.bullet.rectangle",
-                        title: "Feed Sources"
+                        title: "Feed sources"
                     )
                 }
                 .buttonStyle(.plain)
 
-                RowDivider(leadingInset: Spacing.rowHorizontal)
+                RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
                 NavigationLink {
                     LazyView {
@@ -44,7 +44,7 @@ struct SettingsSourcesSection: View {
                 } label: {
                     SettingsRow(
                         icon: "waveform",
-                        title: "Podcast Sources"
+                        title: "Podcast sources"
                     )
                 }
                 .buttonStyle(.plain)

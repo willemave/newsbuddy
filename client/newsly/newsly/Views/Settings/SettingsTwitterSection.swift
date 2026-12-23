@@ -82,9 +82,15 @@ struct XConnectionAttentionBanner: View {
             }
             .padding(.horizontal, Spacing.rowHorizontal)
             .padding(.vertical, Spacing.rowVertical)
-            .background(Color.statusDestructive.opacity(0.08), in: SettingsCardShape.shape)
-            .overlay(SettingsCardShape.shape.strokeBorder(Color.statusDestructive.opacity(0.35), lineWidth: 1))
-            .contentShape(SettingsCardShape.shape)
+            .background(
+                Color.statusDestructive.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                    .strokeBorder(Color.statusDestructive.opacity(0.35), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.appHorizontalMargin)
@@ -95,10 +101,10 @@ struct XConnectionAttentionBanner: View {
 
     private var message: String {
         let action = "Reconnect X to bring in new bookmarks."
-        guard let lastSyncedAt = connection.lastSyncedAt else {
+        guard let lastSyncedAt = connection.lastSyncedAt,
+              let lastSynced = ContentTimestampFormatter.detailMetaText(from: lastSyncedAt) else {
             return action
         }
-        let lastSynced = ContentTimestampFormatter.detailMetaText(from: lastSyncedAt)
         return "Last synced \(lastSynced). \(action)"
     }
 }

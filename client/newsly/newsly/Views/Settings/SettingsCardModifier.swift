@@ -7,20 +7,19 @@
 
 import SwiftUI
 
-enum SettingsCardShape {
-    static let cornerRadius: CGFloat = CornerRadius.card
-    static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-}
-
 extension View {
+    /// Plain editorial group on the primary surface, framed by subtle hairlines.
     func settingsCard() -> some View {
-        self
-            .background(Color.surfaceSecondary)
-            .clipShape(SettingsCardShape.shape)
-            .overlay {
-                SettingsCardShape.shape.strokeBorder(Color.outlineVariant, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, Spacing.appHorizontalMargin)
+        VStack(spacing: 0) {
+            HairlineRule(
+                leadingInset: Spacing.appHorizontalMargin,
+                trailingInset: Spacing.appHorizontalMargin
+            )
+            self
+            HairlineRule(
+                leadingInset: Spacing.appHorizontalMargin,
+                trailingInset: Spacing.appHorizontalMargin
+            )
+        }
     }
 }

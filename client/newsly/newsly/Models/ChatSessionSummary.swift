@@ -156,10 +156,10 @@ struct ChatSessionSummary: Identifiable, Hashable {
             return source
         }
         if sessionType == "knowledge_chat", let articleTitle = articleTitle {
-            return "About: \(articleTitle)"
+            return articleTitle
         }
         if sessionType == "article_brain", let articleTitle = articleTitle {
-            return "About: \(articleTitle)"
+            return articleTitle
         }
         return nil
     }

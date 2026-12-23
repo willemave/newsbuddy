@@ -163,7 +163,7 @@ struct BriefingEditorialTile: View {
                 Text(visibleDeck)
                     .font(.editorialCompactDeck)
                     .foregroundStyle(Color.onSurfaceSecondary)
-                    .lineSpacing(2)
+                    .lineSpacing(4.5)
                     .lineLimit(deckLineLimit)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
@@ -213,8 +213,7 @@ struct BriefingEditorialTile: View {
 
     private var titleLineLimit: Int {
         switch style {
-        case .wide, .major, .compactRow: 4
-        case .half, .minor: 3
+        case .wide, .major, .compactRow, .half, .minor: 4
         }
     }
 

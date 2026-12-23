@@ -98,23 +98,18 @@ struct BriefingSourceListRow: View {
         .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.readDim), value: isRead)
     }
 
-    /// Publisher (the work's attribution), length, and publication date;
-    /// the kind fills in for a missing publisher or date.
+    /// Compact publisher and length ("Latent Space · 44m") so open-display
+    /// sidebar metadata stays legible without truncating dates.
     private var kicker: String {
-        [card.publisher ?? card.kind.label, card.length, card.publicationDate]
+        [card.publisher ?? card.kind.label, card.compactLength]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
 
-    /// The composed summary's first sentence, so the row still carries the
-    /// briefing's voice while the pane beside it holds the full detail.
+    /// Full trimmed summary text; the row caps it at two Newsreader lines.
     static func summaryLine(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let end = trimmed.firstIndex(where: { ".!?".contains($0) }) {
-            return String(trimmed[...end])
-        }
-        return trimmed
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func markRead() {

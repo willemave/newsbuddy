@@ -32,6 +32,13 @@ final class ContentTimestampFormatterTests: XCTestCase {
         XCTAssertNotEqual(rendered, rawTimestamp)
     }
 
+    func testDetailMetaTextHidesOutOfRangeDates() {
+        let now = makeDate("2026-12-23T12:00:00Z")
+        XCTAssertNil(ContentTimestampFormatter.detailMetaText(from: "9487-01-09T00:00:00Z", now: now))
+        XCTAssertNil(ContentTimestampFormatter.detailMetaText(from: "1800-01-01T00:00:00Z", now: now))
+        XCTAssertNotNil(ContentTimestampFormatter.detailMetaText(from: "2026-11-17T00:00:00Z", now: now))
+    }
+
     private func makeDate(_ rawValue: String) -> Date {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]

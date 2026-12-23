@@ -21,8 +21,8 @@ struct NewsFilterView: View {
                     .padding(.top, 12)
 
                 VStack(spacing: 0) {
-                    SettingsRow(icon: "line.3.horizontal.decrease.circle", title: "Filter News in Briefing") {
-                        Toggle("Filter News in Briefing", isOn: $model.enabled)
+                    SettingsRow(icon: "line.3.horizontal.decrease.circle", title: "Filter news in briefing") {
+                        Toggle("Filter news in briefing", isOn: $model.enabled)
                             .labelsHidden()
                             .accessibilityIdentifier("news_filter.enabled")
                     }
@@ -47,16 +47,16 @@ struct NewsFilterView: View {
                     NavigationLink {
                         NewsFilterNewsView(service: service, filtered: false)
                     } label: {
-                        SettingsRow(icon: "newspaper", title: "All News")
+                        SettingsRow(icon: "newspaper", title: "All news")
                     }
                     .buttonStyle(.plain)
 
-                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                    RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
                     NavigationLink {
                         NewsFilterNewsView(service: service, filtered: true)
                     } label: {
-                        SettingsRow(icon: "eye.slash", title: "Filtered Out")
+                        SettingsRow(icon: "eye.slash", title: "Filtered out")
                     }
                     .buttonStyle(.plain)
                 }
@@ -216,19 +216,19 @@ struct SettingsNewsFilterSection: View {
             NavigationLink {
                 NewsFilterView(service: factory.newsFilterService)
             } label: {
-                SettingsRow(icon: "line.3.horizontal.decrease.circle", title: "News Filter") {
+                SettingsRow(icon: "line.3.horizontal.decrease.circle", title: "News filter") {
                     NavigationChevron()
                 }
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings.news_filter")
 
-            RowDivider(leadingInset: Spacing.rowHorizontal)
+            RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
             NavigationLink {
                 NewsFilterNewsView(service: factory.newsFilterService, filtered: false)
             } label: {
-                SettingsRow(icon: "newspaper", title: "All News") {
+                SettingsRow(icon: "newspaper", title: "All news") {
                     NavigationChevron()
                 }
             }

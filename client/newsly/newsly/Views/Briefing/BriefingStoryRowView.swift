@@ -43,24 +43,23 @@ struct BriefingStoryRowModel {
         self.commentCount = rawComments > 0 ? rawComments : nil
     }
 
-    /// Age for the 38 pt leading column: "now", "12m", "8h", then the weekday
-    /// ("Thu") within a week, and the date ("17 Dec") beyond it.
+    /// Short age or clock time for the 38 pt leading column: "now", "12m", "8h",
+    /// "2d".."6d", then time of day ("9:40") so it never repeats the day divider.
     static func columnAge(
         from date: Date,
         now: Date = AppClock.now,
         calendar: Calendar = .current
     ) -> String {
         let interval = now.timeIntervalSince(date)
+        guard interval >= 0 else {
+            return ContentTimestampFormatter.shortTimeOfDay(from: date, calendar: calendar)
+        }
         if interval < 60 { return "now" }
         if interval < 3_600 { return "\(Int(interval / 60))m" }
         if interval < 86_400 { return "\(Int(interval / 3_600))h" }
-
-        let formatter = DateFormatter()
-        formatter.locale = .autoupdatingCurrent
-        formatter.timeZone = calendar.timeZone
-        // Six days, not seven: at seven the weekday would name today.
-        formatter.dateFormat = interval < 6 * 86_400 ? "EEE" : "d MMM"
-        return formatter.string(from: date)
+        let days = Int(interval / 86_400)
+        if days < 7 { return "\(days)d" }
+        return ContentTimestampFormatter.shortTimeOfDay(from: date, calendar: calendar)
     }
 
     /// Publisher name when available; otherwise the aggregator display name
@@ -68,10 +67,56 @@ struct BriefingStoryRowModel {
     static func attributionName(for source: APIBriefingSource) -> String? {
         if let publisher = source.publisher?.trimmingCharacters(in: .whitespacesAndNewlines),
            !publisher.isEmpty {
-            return publisher
+            return displayPublisher(publisher)
         }
         return aggregatorDisplayName(for: source.aggregator)
     }
+
+    /// Cleans raw domains ("arxiv.org" -> "arXiv") and machine dashes (" -- " -> " — ")
+    /// into calm editorial publisher names across lists and detail headers.
+    static func displayPublisher(_ raw: String) -> String {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: " -- ", with: " — ")
+        let normalizedHost = cleaned
+            .lowercased()
+            .replacingOccurrences(of: #"^https?://"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let known = knownPublisherNames[normalizedHost] {
+            return known
+        }
+        if cleaned.contains("."), !cleaned.contains(" ") {
+            return normalizedHost
+        }
+        return cleaned
+    }
+
+    private static let knownPublisherNames: [String: String] = [
+        "arxiv.org": "arXiv",
+        "news.artnet.com": "Artnet News",
+        "artnet.com": "Artnet",
+        "github.com": "GitHub",
+        "youtube.com": "YouTube",
+        "youtu.be": "YouTube",
+        "nytimes.com": "The New York Times",
+        "wsj.com": "The Wall Street Journal",
+        "ft.com": "Financial Times",
+        "techcrunch.com": "TechCrunch",
+        "theverge.com": "The Verge",
+        "wired.com": "WIRED",
+        "reuters.com": "Reuters",
+        "bloomberg.com": "Bloomberg",
+        "arstechnica.com": "Ars Technica",
+        "theinformation.com": "The Information",
+        "semianalysis.com": "SemiAnalysis",
+        "nature.com": "Nature",
+        "science.org": "Science",
+        "openai.com": "OpenAI",
+        "anthropic.com": "Anthropic",
+        "deepmind.google": "Google DeepMind",
+        "huggingface.co": "Hugging Face",
+    ]
 
     static func aggregatorDisplayName(for raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -264,6 +309,7 @@ struct BriefingStoryRowView: View {
                         .font(prominence == .lead ? .editorialLeadTitle : metrics.titleFont)
                         .foregroundStyle(Color.onSurface)
                         .lineSpacing(metrics.titleLineSpacing)
+                        .lineLimit(prominence == .lead ? 3 : nil)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if prominence == .lead, let summaryText = story.summaryText {
@@ -308,8 +354,6 @@ struct BriefingStoryRowView: View {
         return layout {
             if let publisher = story.publisher {
                 Text(publisher)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.onSurface)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityHidden(true) // Read with the headline.

@@ -102,7 +102,7 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertNil(row.summaryText)
     }
 
-    func testColumnAgeStaysShortThenNamesTheDay() {
+    func testColumnAgeUsesShortAgeOrClockTimeAndNeverRepeatsDate() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let now = ISO8601DateFormatter().date(from: "2026-12-18T12:00:00Z")! // a Friday
@@ -116,11 +116,16 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertEqual(age(20), "now")
         XCTAssertEqual(age(12 * 60), "12m")
         XCTAssertEqual(age(8 * 3_600), "8h")
-        XCTAssertEqual(age(day), "Thu")
-        XCTAssertEqual(age(5 * day), "Sun")
-        // Seven days back is also a Friday, so a weekday would read as today.
-        XCTAssertFalse(age(7 * day).contains("Fri"))
-        XCTAssertTrue(age(7 * day).contains("11"))
+        XCTAssertEqual(age(day), "1d")
+        XCTAssertEqual(age(5 * day), "5d")
+        // Seven days back falls back to clock time so it never repeats the day divider.
+        XCTAssertEqual(age(7 * day), "12:00")
+    }
+
+    func testDisplayPublisherNormalizesDomainsAndDoubleHyphens() {
+        XCTAssertEqual(BriefingStoryRowModel.displayPublisher("arxiv.org"), "arXiv")
+        XCTAssertEqual(BriefingStoryRowModel.displayPublisher("news.artnet.com"), "Artnet News")
+        XCTAssertEqual(BriefingStoryRowModel.displayPublisher("How I AI -- Lenny"), "How I AI — Lenny")
     }
 
     func testSummaryThatCompletesATruncatedHeadlineIsNotRepeated() {

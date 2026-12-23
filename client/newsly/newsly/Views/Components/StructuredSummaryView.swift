@@ -12,7 +12,6 @@ import UIKit
 private enum SummaryDesign {
     static let sectionSpacing: CGFloat = 20
     static let itemSpacing: CGFloat = 12
-    static let quoteBarWidth: CGFloat = 3
 }
 
 struct StructuredSummaryView: View {
@@ -33,7 +32,7 @@ struct StructuredSummaryView: View {
             // Quotes Section (first, expanded by default)
             if !summary.quotes.isEmpty {
                 modernSection(
-                    title: "Notable Quotes",
+                    title: "Notable quotes",
                     isExpanded: $isQuotesExpanded
                 ) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -47,7 +46,7 @@ struct StructuredSummaryView: View {
             // Key Points Section (expanded by default)
             if !summary.bulletPoints.isEmpty {
                 modernSection(
-                    title: "Key Points",
+                    title: "Key points",
                     isExpanded: $isKeyPointsExpanded
                 ) {
                     VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
@@ -67,7 +66,7 @@ struct StructuredSummaryView: View {
             // Questions Section
             if !(summary.questions ?? []).isEmpty {
                 modernSection(
-                    title: "Questions to Explore",
+                    title: "Questions to explore",
                     isExpanded: $isQuestionsExpanded
                 ) {
                     VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
@@ -81,7 +80,7 @@ struct StructuredSummaryView: View {
             // Counter Arguments Section
             if !(summary.counterArguments ?? []).isEmpty {
                 modernSection(
-                    title: "Counter Arguments",
+                    title: "Counter arguments",
                     isExpanded: $isCounterArgsExpanded
                 ) {
                     VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
@@ -154,31 +153,18 @@ struct StructuredSummaryView: View {
     private func modernQuoteCard(quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appBodyItalic)
+                .font(.editorialReadingBodyItalic)
+                .lineSpacing(5)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let context = quote.context {
                 Text("— \(context)")
                     .font(.appFootnote)
-                    .fontWeight(.medium)
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, 14)
         .padding(.vertical, 2)
-        .overlay(
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.onSurfaceTertiary.opacity(0.8), Color.onSurfaceTertiary.opacity(0.4)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: SummaryDesign.quoteBarWidth),
-            alignment: .leading
-        )
     }
 
     // MARK: - Modern Question Row

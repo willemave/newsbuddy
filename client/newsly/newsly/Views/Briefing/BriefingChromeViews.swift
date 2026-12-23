@@ -103,6 +103,7 @@ struct BriefingCategoryStrip: View {
     let viewModel: BriefingViewModel
     let onSelectLens: (String) -> Void
     let onRequestMarkAllRead: (APIBriefingLensSummary) -> Void
+    var trailingScrollInset: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -126,7 +127,8 @@ struct BriefingCategoryStrip: View {
                         .id(lens.key)
                     }
                 }
-                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.leading, Spacing.appHorizontalMargin)
+                .padding(.trailing, Spacing.appHorizontalMargin + trailingScrollInset)
             }
             .onAppear {
                 guard let selectedKey = viewModel.selectedLensKey else { return }
@@ -139,7 +141,7 @@ struct BriefingCategoryStrip: View {
                 }
             }
         }
-        .briefingTabStripStyle()
+        .briefingTabStripStyle(trailingClearance: trailingScrollInset)
         .accessibilityIdentifier("briefing.categories")
     }
 }
@@ -154,8 +156,9 @@ private extension View {
 
     /// Scrolled tabs fade at the edges; the rule beneath them does not. The
     /// leading fade is narrower than the row margin, so it only touches tabs
-    /// scrolled past it.
-    func briefingTabStripStyle() -> some View {
+    /// scrolled past it. On Open Duo, `trailingClearance` fades categories
+    /// before the floating clock so every category can scroll clear of it.
+    func briefingTabStripStyle(trailingClearance: CGFloat = 0) -> some View {
         mask {
             HStack(spacing: 0) {
                 LinearGradient(
@@ -171,6 +174,9 @@ private extension View {
                     endPoint: .trailing
                 )
                 .frame(width: 24)
+                if trailingClearance > 0 {
+                    Color.clear.frame(width: trailingClearance)
+                }
             }
         }
         .background(alignment: .bottom) { HairlineRule() }
@@ -250,7 +256,7 @@ private struct BriefingStripTab: View {
                 if unreadCount > 0 {
                     Text("\(unreadCount)")
                         .font(.editorialTimeColumn)
-                        .foregroundStyle(Color.brandPrimary)
+                        .foregroundStyle(Color.onSurfaceTertiary)
                         .contentTransition(.numericText(value: Double(unreadCount)))
                 }
             }

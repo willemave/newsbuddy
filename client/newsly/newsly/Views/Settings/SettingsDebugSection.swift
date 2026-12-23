@@ -16,7 +16,7 @@ struct SettingsDebugSection: View {
                 SettingsRow(
                     icon: "ladybug",
                     iconColor: .statusDestructive,
-                    title: "Debug Menu"
+                    title: "Debug menu"
                 ) {
                     EmptyView()
                 }

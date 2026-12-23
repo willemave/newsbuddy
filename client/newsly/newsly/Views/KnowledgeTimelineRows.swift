@@ -29,7 +29,7 @@ struct KnowledgeEditorialRow<Accessory: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-            EditorialColumnLabel(text: EditorialColumnLabel.age(activityDate))
+            EditorialColumnLabel(text: ContentTimestampFormatter.shortTimeOfDay(from: activityDate))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.appHeadline)
@@ -102,9 +102,8 @@ struct KnowledgeDayDelimiter: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(title.capitalized)
-                .font(.appBodyCompact.weight(.semibold))
-                .foregroundStyle(Color.onSurface)
+            Text(title)
+                .kicker(color: .sectionDelimiter)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .layoutPriority(1)
                 .accessibilityAddTraits(.isHeader)
@@ -215,9 +214,10 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
 
                 if let subtitle, !subtitle.isEmpty, subtitle != title {
                     Text(subtitle)
-                        .font(.appCaption)
+                        .font(.editorialCompactDeck)
+                        .lineSpacing(3)
                         .foregroundStyle(Color.onSurfaceSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.tail)
                 }
 

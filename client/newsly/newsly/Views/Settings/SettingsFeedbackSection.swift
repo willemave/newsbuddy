@@ -14,7 +14,7 @@ struct SettingsFeedbackSection: View {
             Button(action: onGiveFeedback) {
                 SettingsRow(
                     icon: "bubble.left.and.bubble.right",
-                    title: "Give Feedback"
+                    title: "Give feedback"
                 ) {
                     NavigationChevron()
                 }

@@ -220,7 +220,7 @@ struct TwitterSettingsView: View {
     }
 
     private var lastSyncedLabel: String {
-        xConnection?.lastSyncedAt.map {
+        xConnection?.lastSyncedAt.flatMap {
             ContentTimestampFormatter.detailMetaText(from: $0)
         } ?? "Not yet"
     }

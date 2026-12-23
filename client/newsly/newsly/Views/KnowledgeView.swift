@@ -255,7 +255,7 @@ struct KnowledgeSavedRow: View {
         switch content.savedLibraryItemState {
         case .processing: detail = hasStalled ? "Preparation stalled" : "Preparing"
         case .unavailable: detail = "Unavailable"
-        case .ready: detail = content.knowledgeSourceLabels.first
+        case .ready: detail = content.knowledgeSourceLabels.first.map(BriefingStoryRowModel.displayPublisher)
         }
         return [entry.statusText, detail].compactMap { $0 }.joined(separator: " · ")
     }

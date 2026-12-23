@@ -21,7 +21,7 @@ struct SettingsDisplaySection: View {
                         selection: readingExperience,
                         onSelect: onSelectReadingExperience
                     )
-                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                    RowDivider(leadingInset: Spacing.appHorizontalMargin)
                 }
                 textSizeRow
             }
@@ -35,9 +35,7 @@ struct SettingsDisplaySection: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                SettingsIcon(systemName: "newspaper")
-
-                Text("News Layout")
+                Text("News layout")
                     .font(.appControl)
                     .foregroundStyle(Color.onSurface)
 
@@ -50,7 +48,7 @@ struct SettingsDisplaySection: View {
             }
 
             Picker(
-                "News Layout",
+                "News layout",
                 selection: Binding(
                     get: { selection },
                     set: { newValue in
@@ -66,15 +64,14 @@ struct SettingsDisplaySection: View {
             .disabled(isUpdatingReadingExperience)
             .accessibilityIdentifier("settings.display.news_layout")
         }
-        .padding(.horizontal, Spacing.rowHorizontal)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, Spacing.rowVertical)
     }
 
     private var textSizeRow: some View {
         VStack(spacing: 0) {
             textSizeSlider(
-                icon: "textformat.size",
-                title: "App Text Size",
+                title: "App text size",
                 valueLabel: AppTextSize(index: settings.appTextSizeIndex).label,
                 value: Binding(
                     get: { Double(settings.appTextSizeIndex) },
@@ -83,11 +80,10 @@ struct SettingsDisplaySection: View {
                 range: 0...3
             )
 
-            RowDivider(leadingInset: Spacing.rowHorizontal)
+            RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
             textSizeSlider(
-                icon: "book",
-                title: "Content Text Size",
+                title: "Content text size",
                 valueLabel: ContentTextSize(index: settings.contentTextSizeIndex).label,
                 value: Binding(
                     get: { Double(settings.contentTextSizeIndex) },
@@ -102,7 +98,6 @@ struct SettingsDisplaySection: View {
     /// a control that reads as "drag me end to end" should not be visually clipped
     /// by an icon gutter it has no relationship to.
     private func textSizeSlider(
-        icon: String,
         title: String,
         valueLabel: String,
         value: Binding<Double>,
@@ -110,8 +105,6 @@ struct SettingsDisplaySection: View {
     ) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                SettingsIcon(systemName: icon)
-
                 Text(title)
                     .font(.appControl)
                     .foregroundStyle(Color.onSurface)
@@ -143,7 +136,7 @@ struct SettingsDisplaySection: View {
             .frame(minHeight: 44)
             .sensoryFeedback(.selection, trigger: Int(value.wrappedValue.rounded()))
         }
-        .padding(.horizontal, Spacing.rowHorizontal)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.vertical, Spacing.rowVertical)
     }
 

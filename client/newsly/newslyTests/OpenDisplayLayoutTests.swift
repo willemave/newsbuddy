@@ -229,10 +229,10 @@ final class OpenDisplayLayoutTests: XCTestCase {
 
     // MARK: Rows and interstitials
 
-    func testRowSummaryLineIsTheFirstSentence() {
+    func testRowSummaryLinePreservesFullSummaryForTwoLineClamping() {
         XCTAssertEqual(
             BriefingSourceListRow.summaryLine("Cornelis is moving beyond networking. Spellman says more."),
-            "Cornelis is moving beyond networking."
+            "Cornelis is moving beyond networking. Spellman says more."
         )
         XCTAssertEqual(BriefingSourceListRow.summaryLine("  no ending  "), "no ending")
         XCTAssertNil(BriefingSourceListRow.summaryLine("   "))

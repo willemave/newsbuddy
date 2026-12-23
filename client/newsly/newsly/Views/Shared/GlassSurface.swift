@@ -6,11 +6,9 @@
 import SwiftUI
 
 extension Glass {
-    /// Glass for chrome that floats over reading text (root bar, Briefing pills
-    /// and player). Clear glass let body text read straight through labels;
-    /// a surface tint frosts the body while keeping the refraction and rim.
+    /// Translucent Liquid Glass for floating navigation chrome (the root tab capsule).
     static var floatingChrome: Glass {
-        .regular.tint(Color.surfacePrimary.opacity(0.55))
+        .regular
     }
 }
 

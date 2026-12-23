@@ -23,7 +23,7 @@ struct SettingsAccountSection: View {
                 VStack(spacing: 0) {
                     AccountCard(user: user)
 
-                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                    RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
                     Button(action: onLinkCLI) {
                         SettingsRow(
@@ -40,26 +40,26 @@ struct SettingsAccountSection: View {
                     .buttonStyle(.plain)
                     .disabled(isApprovingCLILink)
 
-                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                    RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
                     Button(action: onSignOut) {
                         SettingsRow(
                             icon: "rectangle.portrait.and.arrow.right",
                             iconColor: .statusDestructive,
-                            title: "Sign Out"
+                            title: "Sign out"
                         ) {
                             EmptyView()
                         }
                     }
                     .buttonStyle(.plain)
 
-                    RowDivider(leadingInset: Spacing.rowHorizontal)
+                    RowDivider(leadingInset: Spacing.appHorizontalMargin)
 
                     Button(action: onDeleteAccount) {
                         SettingsRow(
                             icon: "person.crop.circle.badge.minus",
                             iconColor: .statusDestructive,
-                            title: "Delete Account",
+                            title: "Delete account",
                             subtitle: "Permanently remove your account and data"
                         ) {
                             if isDeletingAccount { ProgressView() } else { EmptyView() }
@@ -78,29 +78,19 @@ private struct AccountCard: View {
     let user: User
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(user.email.prefix(1).uppercased())
-                .font(.appBodyCompact.weight(.semibold))
-                .foregroundStyle(Color.surfacePrimary)
-                .frame(width: Spacing.iconSize, height: Spacing.iconSize)
-                .background(Color.brandPrimary, in: Circle())
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(user.fullName ?? user.email)
+                .font(.appControl.weight(.medium))
+                .foregroundStyle(Color.onSurface)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(user.fullName ?? user.email)
-                    .font(.appControl.weight(.medium))
-                    .foregroundStyle(Color.onSurface)
-
-                if user.fullName != nil {
-                    Text(user.email)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                }
+            if user.fullName != nil {
+                Text(user.email)
+                    .font(.appSubheadline)
+                    .foregroundStyle(Color.onSurfaceSecondary)
             }
-
-            Spacer()
         }
-        .padding(.vertical, Spacing.rowVertical)
-        .padding(.horizontal, Spacing.rowHorizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 13)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
     }
 }

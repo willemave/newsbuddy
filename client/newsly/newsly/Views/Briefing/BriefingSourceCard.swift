@@ -95,16 +95,13 @@ struct BriefingSourceCard: Equatable {
         let name = [" | ", " — ", " – "].reduce(raw) { name, separator in
             name.components(separatedBy: separator).first ?? name
         }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        let cleaned = BriefingStoryRowModel.displayPublisher(name)
+        return cleaned.isEmpty ? nil : cleaned
     }
 
-    /// "Oct 16" within the current year, "Oct 16, 2023" otherwise.
+    /// Locale-aware short date ("16 Oct" or "Oct 16"), plus year when not in `now`'s year.
     static func shortDate(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        guard calendar.isDate(date, equalTo: now, toGranularity: .year) else {
-            return date.formatted(.dateTime.month(.abbreviated).day().year())
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        ContentTimestampFormatter.compactDate(from: date, now: now, calendar: calendar)
     }
 
     static func wholeMinutes(seconds: Int) -> Int? {

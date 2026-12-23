@@ -39,7 +39,7 @@ struct SettingsRow<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     init(
-        icon: String,
+        icon: String = "",
         iconColor: Color = .onSurfaceSecondary,
         title: String,
         subtitle: String? = nil,
@@ -54,14 +54,16 @@ struct SettingsRow<Accessory: View>: View {
         self.accessory = accessory
     }
 
+    private var titleColor: Color {
+        iconColor == .statusDestructive ? .statusDestructive : .onSurface
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            SettingsIcon(systemName: icon, color: iconColor)
-
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.appControl)
-                    .foregroundStyle(Color.onSurface)
+                    .foregroundStyle(titleColor)
 
                 if let subtitle {
                     Text(subtitle)
@@ -75,7 +77,10 @@ struct SettingsRow<Accessory: View>: View {
 
             accessory()
         }
-        .appRow(.compact)
+        .padding(.horizontal, Spacing.appHorizontalMargin)
+        .padding(.vertical, 13)
+        .frame(minHeight: 46)
+        .contentShape(Rectangle())
     }
 }
 

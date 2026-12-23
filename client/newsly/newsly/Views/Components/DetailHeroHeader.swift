@@ -18,7 +18,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
             }
 
             Text(content.displayTitle)
-                .font(.appTitle)
+                .font(.appTitle2)
                 .foregroundStyle(Color.onSurface)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -72,8 +72,10 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
     }
 
     private var metadata: some View {
-        let source = content.source?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let timestamp = ContentTimestampFormatter.detailMetaText(from: content.primaryTimestamp) ?? "Recent"
+        let source = content.source
+            .map(BriefingStoryRowModel.displayPublisher)
+            .flatMap { $0.isEmpty ? nil : $0 }
+        let timestamp = ContentTimestampFormatter.detailMetaText(from: content.primaryTimestamp)
         let parts = [source, timestamp].compactMap { $0 }.filter { !$0.isEmpty }
         return Text(parts.joined(separator: " · "))
             .font(.appFootnote)
