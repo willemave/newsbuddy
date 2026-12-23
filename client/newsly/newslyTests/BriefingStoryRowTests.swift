@@ -2,9 +2,8 @@ import XCTest
 @testable import newsly
 
 final class BriefingStoryRowTests: XCTestCase {
-    func testStoryRowFormatsEyebrowSummaryRelatedLinesAndCounts() throws {
-        let now = Date(timeIntervalSince1970: 1_800_007_200)
-        let published = now.addingTimeInterval(-2 * 3_600)
+    func testStoryRowCarriesPublisherSummaryRelatedLinesAndCounts() throws {
+        let published = Date(timeIntervalSince1970: 1_800_000_000)
         let lead = makeNewsSource(
             id: 10,
             title: "Compact AI hardware turns homelab boards into test beds",
@@ -60,32 +59,17 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertEqual(row.leadSource.sourceKey, "news:10")
         XCTAssertEqual(row.relatedSources.map(\.sourceKey), ["news:11", "news:12"])
         XCTAssertEqual(row.sourceCount, 4)
-        XCTAssertEqual(row.sourceCountLabel, "4 SOURCES")
+        XCTAssertEqual(row.sourceCountLabel, "4 sources")
         XCTAssertEqual(row.commentCount, 38)
-        XCTAssertEqual(row.leadMark, "J")
+        XCTAssertEqual(row.publisher, "Jeff Geerling")
         XCTAssertEqual(
             row.summaryText,
             "Hands-on benchmarks show sub-$300 boards running quantized models locally."
         )
-
-        let eyebrow = BriefingStoryRowModel.formatEyebrow(
-            leadSource: lead,
-            newestPublishedAt: published,
-            now: now
-        )
-        XCTAssertEqual(eyebrow, "JEFF GEERLING · 2H AGO")
-        let compactEyebrow = BriefingStoryRowModel.formatEyebrow(
-            leadSource: lead,
-            newestPublishedAt: published,
-            now: now,
-            compactAge: true
-        )
-        XCTAssertEqual(compactEyebrow, "JEFF GEERLING · 2H")
     }
 
     func testStoryRowFallsBackToAggregatorAndOmitsSingletonSourceCount() throws {
-        let now = Date(timeIntervalSince1970: 1_800_007_200)
-        let published = now.addingTimeInterval(-3_600)
+        let published = Date(timeIntervalSince1970: 1_800_000_000)
         let lead = makeNewsSource(
             id: 20,
             title: "Show HN: Minimal news reader",
@@ -113,32 +97,50 @@ final class BriefingStoryRowTests: XCTestCase {
         )
         let row = try XCTUnwrap(renderModel.storyRow)
 
-        XCTAssertEqual(row.leadMark, "HN")
+        XCTAssertEqual(row.publisher, "Hacker News")
         XCTAssertNil(row.sourceCountLabel)
         XCTAssertNil(row.summaryText)
-
-        let eyebrow = BriefingStoryRowModel.formatEyebrow(
-            leadSource: lead,
-            newestPublishedAt: published,
-            now: now
-        )
-        XCTAssertEqual(eyebrow, "HACKER NEWS · 1H AGO")
     }
 
-    func testSourceMarkStripsLeadingArticlesAndRecognizesAggregators() {
-        let theVerge = makeNewsSource(id: 1, title: "T", publisher: "The Verge", aggregator: nil)
-        let kobeissi = makeNewsSource(id: 2, title: "T", publisher: "The Kobeissi Letter", aggregator: nil)
-        let wwwSite = makeNewsSource(id: 3, title: "T", publisher: "www.nybooks.com", aggregator: nil)
-        let techmeme = makeNewsSource(id: 4, title: "T", publisher: "Techmeme", aggregator: "techmeme")
-        let reddit = makeNewsSource(id: 5, title: "T", publisher: nil, aggregator: "reddit")
-        let empty = makeNewsSource(id: 6, title: "T", publisher: "   ", aggregator: nil)
+    func testColumnAgeStaysShortThenNamesTheDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-18T12:00:00Z")! // a Friday
+        func age(_ seconds: TimeInterval) -> String {
+            BriefingStoryRowModel.columnAge(
+                from: now.addingTimeInterval(-seconds), now: now, calendar: calendar
+            )
+        }
+        let day: TimeInterval = 86_400
 
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: theVerge), "V")
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: kobeissi), "K")
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: wwwSite), "N")
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: techmeme), "Tm")
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: reddit), "r/")
-        XCTAssertEqual(BriefingStoryRowModel.sourceMark(for: empty), "N")
+        XCTAssertEqual(age(20), "now")
+        XCTAssertEqual(age(12 * 60), "12m")
+        XCTAssertEqual(age(8 * 3_600), "8h")
+        XCTAssertEqual(age(day), "Thu")
+        XCTAssertEqual(age(5 * day), "Sun")
+        // Seven days back is also a Friday, so a weekday would read as today.
+        XCTAssertFalse(age(7 * day).contains("Fri"))
+        XCTAssertTrue(age(7 * day).contains("11"))
+    }
+
+    func testSummaryThatCompletesATruncatedHeadlineIsNotRepeated() {
+        let truncated = makeNewsSource(
+            id: 1,
+            title: "The council voted to close the bridge for six…",
+            publisher: "Example",
+            aggregator: nil,
+            summary: "The council voted to close the bridge for six months while engineers inspect it."
+        )
+        let complete = makeNewsSource(
+            id: 2,
+            title: "The council voted to close the bridge",
+            publisher: "Example",
+            aggregator: nil,
+            summary: "The council voted to close the bridge after inspectors found cracks."
+        )
+
+        XCTAssertNil(BriefingStoryRowModel.resolveSummary(for: truncated))
+        XCTAssertNotNil(BriefingStoryRowModel.resolveSummary(for: complete))
     }
 
     func testSummaryResolutionPrefersSummaryFallsBackToKeyPointsAndSkipsDuplicateTitle() {
@@ -269,8 +271,8 @@ final class BriefingStoryRowTests: XCTestCase {
 
         let regular = ListRowMetrics.forDensity(.regular)
         let compact = ListRowMetrics.forDensity(.compact)
-        XCTAssertEqual(regular.titleFontSize, 18)
-        XCTAssertEqual(compact.titleFontSize, 16)
+        XCTAssertEqual(regular.titleFontSize, 16.5)
+        XCTAssertEqual(compact.titleFontSize, 15)
         XCTAssertGreaterThan(regular.verticalPadding, compact.verticalPadding)
         XCTAssertFalse(regular.usesCompactEyebrow)
         XCTAssertTrue(compact.usesCompactEyebrow)
@@ -280,7 +282,7 @@ final class BriefingStoryRowTests: XCTestCase {
         XCTAssertNotEqual(ReadStateStyle.dimOpacity, ReadStateStyle.thumbnailSaturation)
     }
 
-    func testStoryRowResolvesFaviconPreservesOnMarkReadAndDecodesLegacyPayload() throws {
+    func testSourceKeepsFaviconWhenMarkedReadAndDecodesLegacyPayload() throws {
         let source = makeNewsSource(
             id: 42,
             title: "NYT Story",
@@ -289,26 +291,6 @@ final class BriefingStoryRowTests: XCTestCase {
             faviconUrl: "/static/images/favicons/abc123-def456.png",
             faviconHasDarkGlyph: true
         )
-        let segment = APIBriefingSegment(
-            id: 42,
-            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
-            status: "active",
-            kind: .story_group,
-            storyGroup: APIBriefingStoryGroup(
-                leadSourceKey: source.sourceKey,
-                relatedSourceKeys: [],
-                sourceCount: 1,
-                newestPublishedAt: Date(timeIntervalSince1970: 1_800_000_000)
-            ),
-            narrationText: source.title,
-            blocks: [],
-            sourceKeys: [source.sourceKey]
-        )
-
-        let row = try XCTUnwrap(BriefingStoryRowModel(segment: segment, sourcesByKey: [source.sourceKey: source]))
-        XCTAssertEqual(row.leadFaviconURL?.path, "/static/images/favicons/abc123-def456.png")
-        XCTAssertTrue(row.leadFaviconHasDarkGlyph)
-
         let readCopy = source.markedRead()
         XCTAssertTrue(readCopy.read)
         XCTAssertEqual(readCopy.faviconUrl, source.faviconUrl)

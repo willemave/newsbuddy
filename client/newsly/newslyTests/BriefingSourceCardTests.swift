@@ -21,6 +21,7 @@ final class BriefingSourceCardTests: XCTestCase {
         XCTAssertEqual(card.title, "Runway’s WorldPrompt")
         XCTAssertEqual(card.publisher, "Latent Space")
         XCTAssertEqual(card.length, "12 min read")
+        XCTAssertEqual(card.compactLength, "12m")
         XCTAssertEqual(card.imageURL?.absoluteString, "https://cdn.example/hero.png")
         XCTAssertEqual(card.thumbnailURL?.absoluteString, "https://cdn.example/thumb.png")
         XCTAssertEqual(card.briefedAt, Date(timeIntervalSince1970: 1_800_000_000))
@@ -39,9 +40,10 @@ final class BriefingSourceCardTests: XCTestCase {
         XCTAssertEqual(card.kind, .podcast)
         XCTAssertNil(card.publisher)
         XCTAssertEqual(card.length, "1 hr 6 min")
+        XCTAssertEqual(card.compactLength, "1h 6m")
     }
 
-    func testUnknownOrZeroLengthHidesChip() throws {
+    func testUnknownOrZeroLengthIsOmitted() throws {
         let unknown = makeSource(key: "content:3", contentType: .article)
         let zero = makeSource(key: "content:4", contentType: .article, readingMinutes: 0)
         let silentPodcast = makeSource(key: "content:5", contentType: .podcast, durationSeconds: 0)
@@ -51,7 +53,7 @@ final class BriefingSourceCardTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(makeCard(sourceKeys: ["content:5"], sources: [silentPodcast])).length)
     }
 
-    func testFooterShowsPublicationDateNeverBriefingDate() throws {
+    func testPublicationDateNeverFallsBackToBriefingDate() throws {
         let publishedAt = Date(timeIntervalSince1970: 1_680_000_000)
         let dated = makeSource(key: "content:1", contentType: .article, publishedAt: publishedAt)
         let undated = makeSource(key: "content:2", contentType: .podcast)
@@ -59,11 +61,8 @@ final class BriefingSourceCardTests: XCTestCase {
         let datedCard = try XCTUnwrap(makeCard(sourceKeys: ["content:1"], sources: [dated]))
         let undatedCard = try XCTUnwrap(makeCard(sourceKeys: ["content:2"], sources: [undated]))
 
-        let publicationDate = try XCTUnwrap(datedCard.publicationDate)
-        XCTAssertTrue(publicationDate.contains("2023"))
-        XCTAssertEqual(datedCard.footerLine, publicationDate)
+        XCTAssertTrue(try XCTUnwrap(datedCard.publicationDate).contains("2023"))
         XCTAssertNil(undatedCard.publicationDate)
-        XCTAssertEqual(undatedCard.footerLine, "Podcast")
     }
 
     func testAccessibilityLabelCarriesEveryVisibleDetailAndBriefedTime() throws {
@@ -95,7 +94,7 @@ final class BriefingSourceCardTests: XCTestCase {
         XCTAssertNil(makeCard(sourceKeys: ["content:8"], sources: [untitled]))
     }
 
-    func testRenderModelExposesCardAndOnlyPassageBlocks() throws {
+    func testCardsSkipBuildingProseTheGridNeverShows() throws {
         let source = makeSource(key: "content:1", contentType: .article, readingMinutes: 4)
         let segment = APIBriefingSegment(
             id: 9,
@@ -110,27 +109,8 @@ final class BriefingSourceCardTests: XCTestCase {
         let model = BriefingSegmentRenderModel(segment: segment, sourcesByKey: ["content:1": source])
 
         XCTAssertEqual(model.card?.sourceKey, "content:1")
-        XCTAssertEqual(model.passageBlockIndices, [0, 1])
-        XCTAssertEqual(model.passageContentByBlockIndex[1]?.plainText, "Second idea.")
+        XCTAssertTrue(model.passageContentByBlockIndex.isEmpty)
         XCTAssertFalse(model.allSourcesRead)
-    }
-
-    func testCardSummariesUseSmallerTypeThanNewsProse() throws {
-        let card = makeSource(key: "content:1", contentType: .article)
-        let news = makeSource(key: "news:2", kind: "news", contentType: .news)
-        func font(for source: APIBriefingSource) throws -> UIFont {
-            let segment = APIBriefingSegment(
-                id: 1, createdAt: Date(), status: "active", storyGroup: nil, narrationText: "",
-                blocks: [passage("Summary text.")], sourceKeys: [source.sourceKey]
-            )
-            let model = BriefingSegmentRenderModel(segment: segment, sourcesByKey: [source.sourceKey: source])
-            let text = try XCTUnwrap(model.passageContentByBlockIndex[0]?.attributedText)
-            return try XCTUnwrap(text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
-        }
-
-        XCTAssertEqual(try font(for: card).pointSize, BriefingSourceCard.summaryStyle.size)
-        XCTAssertEqual(try font(for: news).pointSize, BriefingAttributedTextBuilder.BodyStyle.passage.size)
-        XCTAssertLessThan(BriefingSourceCard.summaryStyle.size, BriefingAttributedTextBuilder.BodyStyle.passage.size)
     }
 
     func testPublisherDropsFeedTagline() {

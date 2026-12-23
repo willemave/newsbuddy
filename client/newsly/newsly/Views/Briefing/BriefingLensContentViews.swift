@@ -3,7 +3,7 @@ import SwiftUI
 final class BriefingSegmentRenderModel: Identifiable {
     let segment: APIBriefingSegment
     let sourcesByKey: [String: APIBriefingSource]
-    /// Present for one-source article and podcast segments, which render as cards.
+    /// Present for one-source article and podcast segments, which render as tiles or rows.
     let card: BriefingSourceCard?
     /// Present for News story-group segments, which render as clustered story rows.
     let storyRow: BriefingStoryRowModel?
@@ -33,7 +33,7 @@ final class BriefingSegmentRenderModel: Identifiable {
             ? BriefingSourceCard(segment: segment, sourcesByKey: segmentSourcesByKey)
             : nil
         self.card = card
-        self.passageBlockIndices = storyRow == nil
+        self.passageBlockIndices = storyRow == nil && card == nil
             ? segment.blocks.indices.filter { segment.blocks[$0].type == .passage }
             : []
         let discussionChipsByBlockIndex = Self.discussionChipsByBlockIndex(
@@ -52,8 +52,7 @@ final class BriefingSegmentRenderModel: Identifiable {
                     textBuilder.build(
                         paragraphs: segment.blocks[index].paragraphs ?? [],
                         discussionChips: discussionChipsByBlockIndex[index] ?? [:],
-                        aggregatorMonograms: aggregatorMonograms,
-                        bodyStyle: card == nil ? .passage : BriefingSourceCard.summaryStyle
+                        aggregatorMonograms: aggregatorMonograms
                     )
                 )
             }
@@ -93,7 +92,7 @@ final class BriefingLensRenderModel {
     let hasMore: Bool
     let segments: [BriefingSegmentRenderModel]
     let timelineSeparatorSegmentIDs: Set<Int>
-    /// Articles and Podcasts present each work as a card; News uses story rows or prose.
+    /// Articles and Podcasts present each work as a tile or row; News uses story rows or prose.
     let usesCards: Bool
     /// True when this News lens renders clustered story rows rather than composed prose.
     let usesStoryGroups: Bool
@@ -140,10 +139,33 @@ final class BriefingLensRenderModel {
             separatorIndices.map { lens.segments[$0].id }
         )
     }
+
+    /// What the contents grid needs to know about each segment, in feed order.
+    /// Read state is deliberately absent, so reading never rearranges the page.
+    var gridItems: [BriefingEditorialGridLayout.Item] {
+        segments.map { model in
+            BriefingEditorialGridLayout.Item(
+                sourceKey: model.card?.sourceKey ?? "segment:\(model.id)",
+                kind: model.card?.kind ?? .article,
+                hasArtwork: (model.card?.imageURL ?? model.card?.thumbnailURL) != nil,
+                lengthMinutes: model.card?.lengthMinutes,
+                summaryLength: model.segment.narrationText.count,
+                keyPointCount: model.card.flatMap { model.sourcesByKey[$0.sourceKey]?.keyPoints?.count } ?? 0
+            )
+        }
+    }
+}
+
+/// Named by its segments, not positions, so tiles keep their state when the feed
+/// gains items above them.
+private struct BriefingGridRow: Identifiable {
+    let id: [Int]
+    let band: BriefingEditorialGridLayout.Band
 }
 
 struct BriefingLensPageView: View, Equatable {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let lensKey: String
     let lensTitle: String
@@ -313,10 +335,6 @@ struct BriefingLensPageView: View, Equatable {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: segmentSpacing(for: renderModel)) {
-                            Color.clear
-                                .frame(height: 0)
-                                .id(Self.topAnchor)
-
                             if presentsCardsAsRows && renderModel.usesCards {
                                 // Lens order, like the cards: no date dividers (B5).
                                 ForEach(renderModel.segments) { segmentModel in
@@ -327,21 +345,34 @@ struct BriefingLensPageView: View, Equatable {
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
                                     }
                                 }
+                            } else if renderModel.usesCards {
+                                editorialGrid(renderModel, firstSegmentID: firstSegmentID)
                             } else if renderModel.usesStoryGroups {
                                 ForEach(Array(renderModel.segments.enumerated()), id: \.element.id) { index, segmentModel in
                                     let previousSelected = index > 0 && isSelected(renderModel.segments[index - 1])
                                     let currentSelected = isSelected(segmentModel)
+                                    // The lead closes with its own, heavier rule.
+                                    let followsLead = index > 0
+                                        && renderModel.segments[index - 1].id == leadStoryID(firstSegmentID)
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID,
                                            !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
+                                           !followsLead,
                                            !previousSelected,
                                            !currentSelected {
                                             HairlineRule(
-                                                leadingInset: Spacing.appHorizontalMargin,
+                                                leadingInset: Self.headlineInset,
                                                 trailingInset: Spacing.appHorizontalMargin
                                             )
                                         }
                                         segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
+                                        if segmentModel.id == leadStoryID(firstSegmentID) {
+                                            Rectangle()
+                                                .fill(Color.borderStrong)
+                                                .frame(height: 1)
+                                                .padding(.horizontal, Spacing.appHorizontalMargin)
+                                                .accessibilityHidden(true)
+                                        }
                                     }
                                     .readingWidth(readingWidth)
                                 }
@@ -376,9 +407,12 @@ struct BriefingLensPageView: View, Equatable {
                                     .padding(.bottom, 8)
                             }
                         }
-                        .padding(.top, 4)
+                        .padding(.top, 4 + segmentSpacing(for: renderModel))
                         .frame(minHeight: minContentHeight, alignment: .top)
                         .coordinateSpace(name: contentIdentity)
+                        // On the whole content, not a marker inside it: scrolling to a
+                        // marker stopped one row gap short of the top.
+                        .id(Self.topAnchor)
                     }
                     .scrollsToTopOnRequest(
                         scrollToTopRequest,
@@ -486,7 +520,76 @@ struct BriefingLensPageView: View, Equatable {
     private func segmentSpacing(for renderModel: BriefingLensRenderModel) -> CGFloat {
         if renderModel.usesStoryGroups { return 0 }
         guard renderModel.usesCards else { return 24 }
-        return presentsCardsAsRows ? 0 : 20
+        return presentsCardsAsRows ? 0 : 26
+    }
+
+    /// Where headlines start: past the page margin and the age column.
+    private static let headlineInset =
+        Spacing.appHorizontalMargin + LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap
+
+    /// The first story leads, except in the compact sidebar. It is chosen by
+    /// position, not read state: a lead that moved on when read would shrink the
+    /// row just scrolled past and pull the page up.
+    private func leadStoryID(_ firstSegmentID: Int?) -> Int? {
+        rowDensity == .regular ? firstSegmentID : nil
+    }
+
+    private func editorialGrid(
+        _ renderModel: BriefingLensRenderModel,
+        firstSegmentID: Int?
+    ) -> some View {
+        let segments = renderModel.segments
+        let bands = BriefingEditorialGridLayout.bands(
+            for: renderModel.gridItems,
+            lensKey: lensKey,
+            singleColumn: dynamicTypeSize.isAccessibilitySize
+        )
+        let rows = bands.map { band in
+            BriefingGridRow(id: band.indices.map { segments[$0].id }, band: band)
+        }
+        return ForEach(rows) { row in
+            BriefingEditorialBandView(band: row.band) { index, style in
+                trackedSegment(segments[index], firstSegmentID: firstSegmentID) {
+                    if let card = segments[index].card {
+                        BriefingEditorialTile(
+                            model: segments[index],
+                            card: card,
+                            style: style,
+                            savedSources: savedSources,
+                            contentTransitionNamespace: contentTransitionNamespace,
+                            onOpenSource: onOpenSource,
+                            onSourceAction: onSourceAction,
+                            onMarkRead: { onMarkSegmentSeen(segments[index].segment) }
+                        )
+                    } else {
+                        segmentView(segments[index], firstSegmentID: firstSegmentID)
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.appHorizontalMargin)
+            .readingWidth(readingWidth)
+        }
+    }
+
+    /// Scroll anchor, first-passage report, and the frame that read tracking measures.
+    private func trackedSegment(
+        _ segmentModel: BriefingSegmentRenderModel,
+        firstSegmentID: Int?,
+        @ViewBuilder content: () -> some View
+    ) -> some View {
+        content()
+            .onAppear {
+                guard segmentModel.id == firstSegmentID,
+                      !hasReportedFirstPassage else { return }
+                hasReportedFirstPassage = true
+                onFirstPassageVisible()
+            }
+            .id(segmentModel.id)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(contentIdentity))
+            } action: { _, frame in
+                recordSegmentFrame(frame, segmentID: segmentModel.id)
+            }
     }
 
     private func segmentRow(
@@ -502,24 +605,15 @@ struct BriefingLensPageView: View, Equatable {
                     date: separatorDate,
                     showsTime: !renderModel.usesStoryGroups
                 )
-                .padding(.horizontal, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
+                .padding(.leading, renderModel.usesStoryGroups ? Self.headlineInset : 0)
+                .padding(.trailing, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
                 .padding(.top, renderModel.usesStoryGroups ? (segment.id == firstSegmentID ? 4 : 18) : 0)
                 .padding(.bottom, renderModel.usesStoryGroups ? 2 : 0)
             }
 
-            segmentView(segmentModel)
-                .onAppear {
-                    guard segment.id == firstSegmentID,
-                          !hasReportedFirstPassage else { return }
-                    hasReportedFirstPassage = true
-                    onFirstPassageVisible()
-                }
-                .id(segment.id)
-                .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .named(contentIdentity))
-                } action: { _, frame in
-                    recordSegmentFrame(frame, segmentID: segment.id)
-                }
+            trackedSegment(segmentModel, firstSegmentID: firstSegmentID) {
+                segmentView(segmentModel, firstSegmentID: firstSegmentID)
+            }
         }
     }
 
@@ -532,11 +626,15 @@ struct BriefingLensPageView: View, Equatable {
     }
 
     @ViewBuilder
-    private func segmentView(_ segmentModel: BriefingSegmentRenderModel) -> some View {
+    private func segmentView(
+        _ segmentModel: BriefingSegmentRenderModel,
+        firstSegmentID: Int?
+    ) -> some View {
         if let storyRow = segmentModel.storyRow {
             BriefingStoryRowView(
                 model: segmentModel,
                 story: storyRow,
+                prominence: segmentModel.id == leadStoryID(firstSegmentID) ? .lead : .index,
                 isSelected: isSelected(segmentModel),
                 savedSources: savedSources,
                 onOpenSource: onOpenSource,
@@ -544,7 +642,7 @@ struct BriefingLensPageView: View, Equatable {
                 onOpenDiscussion: onOpenDiscussion,
                 onMarkRead: { onMarkSegmentSeen(segmentModel.segment) }
             )
-        } else if let card = segmentModel.card, presentsCardsAsRows {
+        } else if let card = segmentModel.card {
             BriefingSourceListRow(
                 model: segmentModel,
                 card: card,
@@ -555,26 +653,6 @@ struct BriefingLensPageView: View, Equatable {
                 onSourceAction: onSourceAction,
                 onMarkRead: { onMarkSegmentSeen(segmentModel.segment) }
             )
-        } else if let card = segmentModel.card {
-            BriefingSourceCardView(
-                model: segmentModel,
-                card: card,
-                savedSources: savedSources,
-                contentTransitionNamespace: contentTransitionNamespace,
-                onOpenSource: onOpenSource,
-                onSourceAction: onSourceAction,
-                onOpenDiscussion: { openDiscussion(forSourceKey: $0, in: segmentModel) },
-                onDig: onDig,
-                onMarkRead: { onMarkSegmentSeen(segmentModel.segment) }
-            )
-            .overlay {
-                // The card open beside News on the open display.
-                if isSelected(segmentModel) {
-                    RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-                        .strokeBorder(Color.appChromeAccent, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
-            }
         } else {
             BriefingSegmentView(
                 model: segmentModel,
@@ -584,11 +662,6 @@ struct BriefingLensPageView: View, Equatable {
                 onDig: onDig
             )
         }
-    }
-
-    private func openDiscussion(forSourceKey sourceKey: String, in segmentModel: BriefingSegmentRenderModel) {
-        guard let source = segmentModel.sourcesByKey[sourceKey] else { return }
-        onOpenDiscussion(source)
     }
 
     @ViewBuilder
@@ -720,7 +793,7 @@ enum BriefingTimelineSeparatorPolicy {
         return result
     }
 
-    /// Story-list lenses always open with a day header (TODAY, YESTERDAY, or MMM d)
+    /// Story-list lenses always open with a day header (Today, Yesterday, or the date)
     /// and add a new delimiter whenever the calendar day changes.
     static func dayHeaderIndices(
         for dates: [Date],

@@ -2,7 +2,7 @@
 //  EditorialMastheadHeader.swift
 //  newsly
 //
-//  Tab-level masthead: small uppercase date subhead above the page title.
+//  Tab-level masthead: page title with the date beneath it.
 //
 
 import SwiftUI
@@ -17,13 +17,13 @@ struct EditorialMastheadHeader: View {
 
     private static let mastheadFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, MMM d"
+        formatter.dateFormat = "EEEE d MMMM"
         formatter.timeZone = TimeZone.current
         return formatter
     }()
 
     private var dateLabel: String {
-        Self.mastheadFormatter.string(from: date).uppercased()
+        Self.mastheadFormatter.string(from: date)
     }
 
     private var titleText: some View {
@@ -35,12 +35,7 @@ struct EditorialMastheadHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if showsDate {
-                Text(dateLabel)
-                    .kicker()
-            }
-
+        VStack(alignment: .leading, spacing: 2) {
             // Title and accessory share a row when they fit. In the open
             // display's 300 pt sidebar, or at large text sizes, the accessory
             // moves below the title so the title never breaks mid-word.
@@ -57,6 +52,12 @@ struct EditorialMastheadHeader: View {
                 }
             }
 
+            if showsDate {
+                Text(dateLabel)
+                    .font(.appFootnote)
+                    .foregroundStyle(Color.onSurfaceSecondary)
+            }
+
             if let subtitle {
                 Text(subtitle)
                     .font(.appHeadline)
@@ -67,7 +68,7 @@ struct EditorialMastheadHeader: View {
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.top, 16)
-        .padding(.bottom, 24)
+        .padding(.bottom, 14)
         .readingWidth()
     }
 }

@@ -17,7 +17,7 @@ final class BriefingTimelineStampTests: XCTestCase {
             timeZone: TimeZone(secondsFromGMT: 0)!
         )
 
-        XCTAssertEqual(stamp, BriefingTimelineStamp(day: "TODAY", time: "5:30\u{202F}PM"))
+        XCTAssertEqual(stamp, BriefingTimelineStamp(day: "Today", time: "5:30\u{202F}PM"))
     }
 
     func testOlderStampUsesStandardDayLabelAndExactTime() {
@@ -29,7 +29,7 @@ final class BriefingTimelineStampTests: XCTestCase {
             timeZone: TimeZone(secondsFromGMT: 0)!
         )
 
-        XCTAssertEqual(stamp, BriefingTimelineStamp(day: "JUN 4", time: "6:45\u{202F}PM"))
+        XCTAssertEqual(stamp, BriefingTimelineStamp(day: "Thursday 4 Jun", time: "6:45\u{202F}PM"))
     }
 
     func testSeparatorPolicyOmitsSegmentsLessThanFourHoursFromAnchor() {

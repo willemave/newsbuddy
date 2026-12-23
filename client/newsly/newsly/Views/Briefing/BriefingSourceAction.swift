@@ -52,7 +52,7 @@ extension View {
 }
 
 /// Shared leading and trailing swipe action trays for Briefing row layouts
-/// (`BriefingStoryRowView` and `BriefingSourceListRow`). Cards keep `BriefingCardSwipe`.
+/// (`BriefingStoryRowView` and `BriefingSourceListRow`).
 enum BriefingRowSwipeActions {
     /// Leading (swipe right): Chat (accent, full-swipe) + Deck (neutral A).
     static func leading(
