@@ -14,7 +14,7 @@ struct BriefingEmptyStateView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("CURRENT EDITION")
+                    Text("Current edition")
                         .kicker()
                         .padding(.bottom, 12)
 
