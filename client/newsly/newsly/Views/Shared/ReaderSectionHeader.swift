@@ -1,17 +1,3 @@
-//
-//  ReaderSectionHeader.swift
-//  newsly
-//
-//  Option A editorial section header used across the reader summary surfaces
-//  (Fast Read / Long Read): a short accent overline rule above a serif
-//  title, with no leading icon. The accent lives only in the rule; the title
-//  text stays monochrome per the single-accent doctrine.
-//
-//  An optional trailing accessory hosts inline controls (a disclosure chevron,
-//  the comments action buttons). Provide your own Spacer inside the accessory
-//  closure to push it to the trailing edge.
-//
-
 import SwiftUI
 
 struct ReaderSectionHeader<Accessory: View>: View {
@@ -24,21 +10,13 @@ struct ReaderSectionHeader<Accessory: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Capsule(style: .continuous)
-                .fill(Color.brandPrimary)
-                .frame(width: 26, height: 2.5)
-                .accessibilityHidden(true)
-
-            HStack(alignment: .center, spacing: 12) {
-                Text(title)
-                    .font(.appTitle3)
-                    .foregroundColor(Color.onSurface)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-
-                accessory()
-            }
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.appBodyCompact.weight(.semibold))
+                .foregroundStyle(Color.onSurface)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            accessory()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -50,9 +28,51 @@ extension ReaderSectionHeader where Accessory == EmptyView {
     }
 }
 
+struct EditorialColumnLabel: View {
+    let text: String
+    @ScaledMetric(relativeTo: .caption) private var scaledWidth = LayoutMetrics.timeColumnWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Text(text)
+            .font(.editorialTimeColumn)
+            .monospacedDigit()
+            .foregroundStyle(Color.onSurfaceTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: typeSize.isAccessibilitySize ? scaledWidth : LayoutMetrics.timeColumnWidth, alignment: .leading)
+    }
+
+    static func age(_ date: Date?, now: Date = AppClock.now) -> String {
+        guard let date, date != .distantPast else { return "" }
+        let days = Int(now.timeIntervalSince(date) / 86_400)
+        if days >= 365 { return "\(days / 365)y" }
+        if days >= 7 { return "\(days / 7)w" }
+        let value = ContentTimestampFormatter.compactRelativeText(from: date, now: now)
+        return value.hasSuffix(" ago") ? String(value.dropLast(4)) : value
+    }
+}
+
+struct EditorialKeyPointRow: View {
+    let number: Int
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
+            EditorialColumnLabel(text: String(number))
+            Text(text)
+                .font(.editorialReadingBody)
+                .lineSpacing(6)
+                .foregroundStyle(Color.readerBodyText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 #Preview {
     VStack(alignment: .leading, spacing: 24) {
-        ReaderSectionHeader("Key Points")
+        ReaderSectionHeader("Key points")
 
         ReaderSectionHeader("Comments") {
             Spacer(minLength: 10)

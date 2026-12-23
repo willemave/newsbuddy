@@ -192,7 +192,7 @@ struct KnowledgeSavedContentButton: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        ZStack(alignment: .topTrailing) {
             Button {
                 guard content.savedLibraryItemState == .ready else {
                     showsPreparationStatus = true
@@ -222,7 +222,8 @@ struct KnowledgeSavedContentButton: View {
                         }
                     }
                 }
-                .padding(.trailing, Spacing.appHorizontalMargin - 4)
+                .padding(.top, 12)
+                .padding(.trailing, Spacing.appHorizontalMargin)
             }
         }
         .readingWidth()
@@ -249,76 +250,33 @@ struct KnowledgeSavedRow: View {
         content.hasStalledKnowledgePreparation
     }
 
-    private var artworkURL: URL? {
-        (content.thumbnailUrl ?? content.imageUrl).flatMap(ServerImageURL.resolve)
-    }
-
-    private var subtitle: String? {
-        content.savedLibraryItemState == .ready ? content.summaryDisplayText : nil
-    }
-
-    private var kickerText: String {
-        let detail: String
-        if hasStalled {
-            detail = "PREPARATION STALLED"
-        } else {
-            switch content.savedLibraryItemState {
-            case .processing: detail = "PREPARING"
-            case .unavailable: detail = "UNAVAILABLE"
-            case .ready: detail = content.knowledgeSourceLabels.first?.uppercased() ?? "SAVED"
-            }
+    private var context: String? {
+        let detail: String?
+        switch content.savedLibraryItemState {
+        case .processing: detail = hasStalled ? "Preparation stalled" : "Preparing"
+        case .unavailable: detail = "Unavailable"
+        case .ready: detail = content.knowledgeSourceLabels.first
         }
-        var parts = ["SAVED"]
-        if let status = entry.statusText {
-            parts.append(status.uppercased())
-        }
-        if detail != "SAVED" {
-            parts.append(detail)
-        }
-        if entry.activityDate != .distantPast {
-            parts.append(ContentTimestampFormatter.compactRelativeText(from: entry.activityDate).uppercased())
-        }
-        return parts.joined(separator: " · ")
+        return [entry.statusText, detail].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            artwork
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.displayTitle)
-                    .font(.appHeadline)
-                    .foregroundStyle(Color.onSurface)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.appCaption)
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-
-                HStack(spacing: 6) {
-                    Text(kickerText)
-                        .kicker(color: .onSurfaceTertiary)
-                        .lineLimit(1)
-                    derivativeMarkers
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        KnowledgeEditorialRow(
+            kind: .saved,
+            activityDate: entry.activityDate,
+            title: content.displayTitle,
+            summary: content.savedLibraryItemState == .ready ? content.summaryDisplayText : nil,
+            context: context,
+            busyIdentifier: entry.isBusy ? "knowledge.saved.\(content.id).preparing" : nil,
+            shortcutCount: shortcuts.count
+        ) {
+            derivativeMarkers
             if content.savedLibraryItemState != .ready {
                 Image(systemName: "info.circle")
-                    .font(.appSymbol(size: 11, weight: .semibold))
+                    .font(.appSymbol(size: 13, weight: .semibold))
                     .foregroundStyle(Color.onSurfaceTertiary)
             }
         }
-        .padding(.leading, Spacing.appHorizontalMargin)
-        .padding(.trailing, shortcuts.isEmpty ? Spacing.appHorizontalMargin : 8)
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -335,15 +293,6 @@ struct KnowledgeSavedRow: View {
             .fixedSize()
             .accessibilityHidden(true)
         }
-    }
-
-    private var artwork: some View {
-        KnowledgeTimelineArtwork(
-            icon: hasStalled ? "exclamationmark.circle" : "photo",
-            imageURL: artworkURL,
-            isBusy: entry.isBusy,
-            busyAccessibilityIdentifier: "knowledge.saved.\(content.id).preparing"
-        )
     }
 }
 

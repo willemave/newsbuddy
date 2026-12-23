@@ -31,196 +31,155 @@ struct DetailActionBar: View {
     var axis: Axis = .horizontal
 
     var body: some View {
-        let layout = axis == .vertical
-            ? AnyLayout(VStackLayout(spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 6))
-        // Container spacing below the row spacing: circles stay separate at
-        // rest and only flow together while pressed.
-        GlassEffectContainer(spacing: 4) {
-            layout {
-                // One reading entry; the reader opens on the original page when no text exists.
-                if canShowReader || externalURL != nil {
-                    Button(action: onOpenReader) {
-                        if isLoadingReaderBody {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                                .frame(width: 44, height: 44)
-                        } else {
-                            actionIcon("doc.richtext")
-                        }
+        Group {
+            if axis == .vertical {
+                VStack(spacing: 6) {
+                    primaryActions
+                    more
+                }
+                .background(Color.surfacePrimary)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        primaryActions
+                        Spacer(minLength: 0)
+                        more
                     }
-                    .buttonStyle(.plain)
-                    .detailActionBarSegment(overlaid: overlaid)
-                    .matchedContentZoomSource(id: content.id, namespace: readerTransitionNamespace)
-                    .accessibilityIdentifier("content.action.reader")
-                    .accessibilityLabel(canShowReader ? readerAccessibilityLabel : "Open original")
-                }
-
-                Button(action: onShare) {
-                    actionIcon("square.and.arrow.up", verticalOffset: -1)
-                }
-                .detailActionBarSegment(overlaid: overlaid)
-                .accessibilityIdentifier("content.action.share")
-
-                if content.contentType == .article || content.contentType == .podcast {
-                    Button(action: onDownloadMore) {
-                        actionIcon("tray.and.arrow.down")
+                    FlowLayout(spacing: 8) {
+                        primaryActions
+                        more
                     }
-                    .detailActionBarSegment(overlaid: overlaid)
-                    .accessibilityIdentifier("content.action.download_more")
-                    .accessibilityLabel("Download more from this series")
                 }
-
-                if content.contentType == .news {
-                    Button(action: onConvertLinkedArticle) {
-                        if isConverting {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                                .frame(width: 44, height: 44)
-                        } else {
-                            knowledgeActionIcon(isSaved: false)
-                        }
-                    }
-                    .disabled(isConverting)
-                    .detailActionBarSegment(overlaid: overlaid)
-                    .accessibilityIdentifier("content.action.convert")
-                    .accessibilityLabel("Save linked article to Knowledge")
-                }
-
-                if content.contentType != .news {
-                    Button(action: onToggleKnowledgeSave) {
-                        knowledgeActionIcon(isSaved: content.isSavedToKnowledge)
-                    }
-                    .detailActionBarSegment(overlaid: overlaid)
-                    .accessibilityIdentifier("content.action.knowledge")
-                    .accessibilityLabel(content.isSavedToKnowledge ? "Remove from Knowledge" : "Save to Knowledge")
-                }
-
-                if content.contentType == .article || content.contentType == .podcast {
-                    learningDeckButton
-                }
-
-                if supportsPodcastAudio {
-                    NarrationPressButton(
-                        isDisabled: isPodcastAudioLoading,
-                        accessibilityLabel: podcastAudioAccessibilityLabel,
-                        onTap: onPodcastAudio,
-                        onSelectPlaybackSpeed: onPodcastAudioSpeed
-                    ) {
-                        podcastAudioIcon
-                    }
-                    .detailActionBarSegment(overlaid: overlaid, isActive: isPodcastAudioActive)
-                    .accessibilityIdentifier("content.action.podcast_audio")
-                }
-
-                if content.contentType == .news {
-                    learningDeckButton
-                }
-
-                Button(action: onOpenKnowledgeActions) {
-                    buddyActionIcon()
-                }
-                .detailActionBarSegment(overlaid: overlaid)
-                .accessibilityIdentifier("content.action.knowledge_actions")
-                .accessibilityLabel("Knowledge actions")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(maxWidth: axis == .horizontal ? .infinity : nil, alignment: .leading)
-        .frame(height: axis == .horizontal ? 44 : nil)
+        .buttonStyle(.plain)
+        .font(.editorialActionLabel)
+        .foregroundStyle(Color.onSurface)
         .textSelection(.disabled)
+    }
+
+    @ViewBuilder
+    private var primaryActions: some View {
+        let isNews = content.contentType == .news
+        let isSaved = !isNews && content.isSavedToKnowledge
+        Button(action: isNews ? onConvertLinkedArticle : onToggleKnowledgeSave) {
+            label(isSaved ? "Saved" : "Save", icon: isSaved ? "bookmark.fill" : "bookmark", loading: isConverting)
+                .foregroundStyle(Color.brandPrimary)
+        }
+        .disabled(isConverting)
+        .accessibilityIdentifier(isNews ? "content.action.convert" : "content.action.knowledge")
+        .accessibilityLabel(isNews ? "Save linked article to Knowledge" :
+            (isSaved ? "Remove from Knowledge" : "Save to Knowledge"))
+
+        if content.contentType == .podcast {
+            audio
+        } else if hasReader {
+            Button(action: onOpenReader) {
+                label("Read", icon: "doc.richtext", loading: isLoadingReaderBody)
+            }
+            .matchedContentZoomSource(id: content.id, namespace: readerTransitionNamespace)
+            .accessibilityIdentifier("content.action.reader")
+            .accessibilityLabel(canShowReader ? readerAccessibilityLabel : "Open original")
+        }
+        ask
+        if isNews || canDownloadMore {
+            deck
+        }
+    }
+
+    private var hasReader: Bool { canShowReader || externalURL != nil }
+
+    private var canDownloadMore: Bool {
+        content.contentType == .article || content.contentType == .podcast
+    }
+
+    private var more: some View {
+        Menu {
+            if content.contentType == .podcast && hasReader {
+                Button(canShowReader ? "Transcript" : "Open original", action: onOpenReader)
+                    .accessibilityIdentifier("content.action.reader")
+                    .accessibilityLabel(canShowReader ? readerAccessibilityLabel : "Open original")
+            }
+            if content.contentType != .podcast && supportsPodcastAudio {
+                Button(isPodcastAudioActive ? "Pause" : "Listen", action: onPodcastAudio)
+                    .disabled(isPodcastAudioLoading)
+                    .accessibilityLabel(podcastAudioAccessibilityLabel)
+                    .accessibilityIdentifier("content.action.podcast_audio")
+                Menu("Playback speed") {
+                    ForEach(NarrationPlaybackSpeedOption.standardOptions) { option in
+                        Button(option.title) { onPodcastAudioSpeed(option) }
+                    }
+                }
+                .disabled(isPodcastAudioLoading)
+            }
+            Button("Share", action: onShare)
+                .accessibilityIdentifier("content.action.share")
+            if canDownloadMore {
+                Button("Download more from this series", action: onDownloadMore)
+                    .accessibilityIdentifier("content.action.download_more")
+            }
+        } label: {
+            label("More", icon: "ellipsis")
+        }
+        .menuStyle(.button)
+        .accessibilityIdentifier("content.action.more")
+        .matchedContentZoomSource(
+            id: content.id,
+            namespace: content.contentType == .podcast ? readerTransitionNamespace : nil
+        )
     }
 
     private var readerAccessibilityLabel: String {
         content.contentType == .podcast ? "Read transcript" : "Read full article"
     }
 
-    private var learningDeckButton: some View {
+    private var ask: some View {
+        Button(action: onOpenKnowledgeActions) {
+            label("Ask", icon: "bubble.left.and.bubble.right")
+        }
+        .accessibilityIdentifier("content.action.knowledge_actions")
+        .accessibilityLabel("Knowledge actions")
+    }
+
+    private var deck: some View {
         Button(action: onDeck) {
-            if isLookingUpDeck {
-                ProgressView()
-                    .scaleEffect(0.8)
-                    .frame(width: 44, height: 44)
-            } else {
-                actionIcon("rectangle.on.rectangle")
-            }
+            label("Deck", icon: "rectangle.on.rectangle", loading: isLookingUpDeck)
         }
         .disabled(isLookingUpDeck)
-        .detailActionBarSegment(overlaid: overlaid)
         .accessibilityIdentifier("content.action.deck")
         .accessibilityLabel(content.contentType == .news ? "Create Learning Deck" : "Learning Deck")
     }
 
-    /// The ask-the-buddy action, matching `actionIcon`'s metrics so the left-packed bar
-    /// keeps a steady rhythm. Kept separate because the buddy is an asset, not an SF
-    /// Symbol, and carries its own color rather than the bar's tint.
     @ViewBuilder
-    private func buddyActionIcon() -> some View {
-        Image("BuddyMark")
-            .resizable()
-            .renderingMode(.original)
-            .scaledToFit()
-            .frame(width: 22, height: 22)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+    private var audio: some View {
+        if supportsPodcastAudio {
+            NarrationPressButton(
+                isDisabled: isPodcastAudioLoading,
+                accessibilityLabel: podcastAudioAccessibilityLabel,
+                onTap: onPodcastAudio,
+                onSelectPlaybackSpeed: onPodcastAudioSpeed
+            ) {
+                label(isPodcastAudioActive ? "Pause" : "Listen",
+                      icon: isPodcastAudioActive ? "pause.fill" : "play.fill",
+                      loading: isPodcastAudioLoading)
+                    .foregroundStyle(isPodcastAudioActive ? Color.brandPrimary : Color.onSurface)
+            }
+            .accessibilityIdentifier("content.action.podcast_audio")
+        }
     }
 
-    @ViewBuilder
-    private func actionIcon(
-        _ icon: String,
-        verticalOffset: CGFloat = 0
-    ) -> some View {
-        Image(systemName: icon)
-            .font(.appSymbol(size: 20, weight: .regular))
-            .foregroundColor(overlaid ? .white : .onSurface)
-            .offset(y: verticalOffset)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func knowledgeActionIcon(isSaved: Bool) -> some View {
-        let unsavedColor: Color = overlaid ? .white : .onSurface
-        KnowledgeSaveIcon(
-            isSaved: isSaved,
-            savedColor: .brandPrimary,
-            unsavedColor: unsavedColor,
-            badgeColor: unsavedColor,
-            badgeForegroundColor: .surfacePrimary
-        )
-        .contentTransition(.symbolEffect(.replace))
-        .animation(AppMotion.subtle, value: isSaved)
-        .frame(width: 44, height: 44)
+    private func label(_ title: String, icon: String, loading: Bool = false) -> some View {
+        Group {
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if axis == .vertical {
+                Image(systemName: icon).font(.appSymbol(size: 19))
+            } else {
+                Text(title).fixedSize()
+            }
+        }
+        .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var podcastAudioIcon: some View {
-        if isPodcastAudioLoading {
-            ProgressView()
-                .scaleEffect(0.8)
-                .frame(width: 44, height: 44)
-        } else if isPodcastAudioActive {
-            actionIcon("pause.fill")
-        } else {
-            actionIcon("play.fill")
-        }
-    }
-}
-
-private extension View {
-    /// Each action is its own glass circle. Over hero art the glass is
-    /// darkened so white glyphs hold up without drop shadows; playing audio
-    /// takes the accent so the active action reads at a glance.
-    func detailActionBarSegment(overlaid: Bool, isActive: Bool = false) -> some View {
-        let glass: Glass = if isActive {
-            .regular.tint(Color.brandPrimary.opacity(0.35))
-        } else if overlaid {
-            .regular.tint(Color.black.opacity(0.28))
-        } else {
-            .floatingChrome
-        }
-        return self
-            .glassEffect(glass.interactive(), in: .circle)
-            .contentShape(Circle())
     }
 }

@@ -14,28 +14,28 @@ final class KnowledgeSourceActivityUITests: XCTestCase {
         XCTAssertTrue(deckRow.waitForExistence(timeout: 5))
         XCTAssertTrue(chatRow.exists)
         assertOnlySourceRows(in: app)
-        XCTAssertTrue(deckRow.label.contains("DECK GENERATING"))
-        XCTAssertTrue(chatRow.label.contains("CHAT ANSWERING"))
+        XCTAssertTrue(deckRow.label.contains("Deck generating"))
+        XCTAssertTrue(chatRow.label.contains("Chat answering"))
         XCTAssertTrue(deckRow.label.contains("Processing"))
         XCTAssertTrue(chatRow.label.contains("Processing"))
         assertOnlySourceRows(in: app)
 
         app.buttons["knowledge.source_activity.finish"].tap()
-        XCTAssertTrue(deckRow.label.contains("DECK READY"))
-        XCTAssertFalse(chatRow.label.contains("CHAT ANSWERING"))
+        XCTAssertTrue(deckRow.label.contains("Deck ready"))
+        XCTAssertFalse(chatRow.label.contains("Chat answering"))
         XCTAssertFalse(deckRow.label.contains("Processing"))
         XCTAssertFalse(chatRow.label.contains("Processing"))
 
         // Chat summaries have equality by ID; changing an existing chat's state
         // must still redraw the row instead of retaining its idle artwork.
         app.buttons["knowledge.source_activity.start"].tap()
-        XCTAssertTrue(deckRow.label.contains("DECK GENERATING"))
-        XCTAssertTrue(chatRow.label.contains("CHAT ANSWERING"))
+        XCTAssertTrue(deckRow.label.contains("Deck generating"))
+        XCTAssertTrue(chatRow.label.contains("Chat answering"))
         XCTAssertTrue(deckRow.label.contains("Processing"))
         XCTAssertTrue(chatRow.label.contains("Processing"))
 
         app.buttons["knowledge.source_activity.fail"].tap()
-        XCTAssertTrue(deckRow.label.contains("DECK FAILED"))
+        XCTAssertTrue(deckRow.label.contains("Deck failed"))
         XCTAssertFalse(deckRow.label.contains("Processing"))
         XCTAssertFalse(chatRow.label.contains("Processing"))
         assertOnlySourceRows(in: app)
@@ -72,7 +72,7 @@ final class KnowledgeSourceActivityUITests: XCTestCase {
         deckRow.press(forDuration: 1)
         app.buttons["knowledge.deck.903.delete"].tap()
         XCTAssertTrue(deckRow.exists)
-        XCTAssertFalse(deckRow.label.contains("DECK"))
+        XCTAssertFalse(deckRow.label.contains("Deck"))
         assertOnlySourceRows(in: app)
     }
 

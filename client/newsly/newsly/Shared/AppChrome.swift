@@ -253,13 +253,13 @@ struct CompactTabBar: View {
                 guard !isMinimized, height > 0 else { return }
                 expandedItemHeight = height
             }
-            .foregroundStyle(isSelected ? Color.onSurface : Color.onSurfaceSecondary)
+            .foregroundStyle(isSelected ? Color.brandPrimary : Color.onSurface)
             .background {
                 // A lighter lens inside the clear bar, the way system tab bars
                 // mark selection, rather than an opaque chip sitting on top.
                 if isSelected {
                     Capsule()
-                        .fill(Color.onSurface.opacity(0.14))
+                        .fill(Color.brandPrimary.opacity(0.10))
                         .matchedGeometryEffect(id: "tab.pill", in: selectionNamespace)
                 }
             }

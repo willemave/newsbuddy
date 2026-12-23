@@ -91,7 +91,6 @@ struct ContentDetailView: View {
 
 private struct ContentDetailContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private static let scrollChromeStep: CGFloat = 4
 
     @Namespace private var readerTransitionNamespace
     private let navigationContext: ContentDetailNavigationContext
@@ -133,11 +132,10 @@ private struct ContentDetailContentView: View {
     @State private var showsDeckLookupError = false
     @State private var activeBrowserDestination: BrowserDestination?
     @State private var pendingScrollTarget: ContentDetailScrollTarget?
-    @State private var detailScrollOffsetY: CGFloat = 0
     @State private var handledActivationGeneration: UInt64?
     // Transcript/Full Article collapsed state
     @State private var isTranscriptExpanded: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     init(
         contentId: Int,
         contentType: APIContentType? = nil,
@@ -191,18 +189,12 @@ private struct ContentDetailContentView: View {
                             .frame(minHeight: 400)
                         } else if let content = viewModel.content {
                             VStack(alignment: .leading, spacing: 0) {
-                                // Parallax hero header (image + title + action bar)
-                                heroHeader(content: content, scrollProxy: scrollProxy)
+                                heroHeader(content: content)
 
                                 // Below the hero, text stays clear of the
                                 // closed Duo's status column and caps at the
                                 // canonical reading width on wide viewports.
                                 VStack(alignment: .leading, spacing: 0) {
-                                    HairlineRule(
-                                        leadingInset: DetailDesign.horizontalPadding,
-                                        trailingInset: DetailDesign.horizontalPadding
-                                    )
-
                                     // Chat status banner (inline, under header)
                                     if let activeSession = chatCoordinator.activeSession(for: content) {
                                         ChatStatusBanner(
@@ -280,20 +272,13 @@ private struct ContentDetailContentView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .coordinateSpace(name: "detailScroll")
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    Self.scrollChromeOffset(for: geometry.contentOffset.y)
-                } action: { _, offsetY in
-                    detailScrollOffsetY = offsetY
-                }
-                .scrollClipDisabled()
                 .textSelection(.enabled)
                 .task(id: viewModel.content?.id) {
                     await Task.yield()
                     await requestInitialCommentsScrollIfNeeded(scrollProxy: scrollProxy)
                 }
                 .overlay(alignment: .topLeading) {
-                    GeometryReader { proxy in
+                    GeometryReader { _ in
                         if !isDetailPaneRoot {
                             if let gutter = statusGutter {
                                 // Closed Duo: back and the content actions
@@ -301,24 +286,22 @@ private struct ContentDetailContentView: View {
                                 // clock, off the reading area.
                                 VStack(spacing: 12) {
                                     floatingBackButton(style: .surface)
-                                        .scaleEffect(floatingBackScale)
                                     if let content = viewModel.content {
-                                        actionBar(content: content, axis: .vertical, scrollProxy: scrollProxy)
+                                        actionBar(content: content, axis: .vertical)
                                     }
                                 }
                                 .placedInSideStatusGutter(gutter)
                             } else {
-                                floatingBackButton(style: hasHeroImage && heroScrolledClearProgress < 0.5 ? .imageOverlay : .surface)
-                                    .scaleEffect(floatingBackScale)
+                                floatingBackButton(style: .surface)
                                     .padding(.leading, 16)
-                                    .padding(.top, floatingBackTopPadding(for: proxy))
+                                    .padding(.top, DetailDesign.textOnlyBackButtonTopPadding)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             }
                         } else if let uprightPaneActions {
                             // Where the floating back button sits on a phone.
                             UprightPaneControls(actions: uprightPaneActions)
                                 .padding(.leading, 16)
-                                .padding(.top, floatingBackTopPadding(for: proxy))
+                                .padding(.top, DetailDesign.textOnlyBackButtonTopPadding)
                         }
                     }
                     .readsSideStatusGutter($statusGutter)
@@ -532,7 +515,7 @@ private struct ContentDetailContentView: View {
         }
     }
 
-    // MARK: - Parallax Hero Header
+    // MARK: - Detail header
     private func contentId(at index: Int, context: String) -> Int? {
         guard let contentId = navigationContext.contentId(at: index) else {
             detailLogger.error(
@@ -548,37 +531,21 @@ private struct ContentDetailContentView: View {
         return String(contentId)
     }
 
-    private var hasHeroImage: Bool {
-        guard let content = viewModel.content,
-              let imageUrlString = content.imageUrl,
-              !imageUrlString.isEmpty,
-              content.contentType != .news,
-              ServerImageURL.resolve(imageUrlString) != nil else {
-            return false
-        }
-        return true
-    }
-
     @ViewBuilder
-    private func heroHeader(content: ContentDetail, scrollProxy: ScrollViewProxy) -> some View {
+    private func heroHeader(content: ContentDetail) -> some View {
         DetailHeroHeader(
             content: content,
-            reduceMotion: reduceMotion,
+
             showsPodcastPlaybackControls: podcastAudioController.shouldShowControls(for: content),
-            trailingInset: statusGutter?.width ?? 0
-        ) { overlaid in
-            // The closed Duo's status column holds the actions instead.
-            if statusGutter == nil {
-                actionBar(content: content, overlaid: overlaid, scrollProxy: scrollProxy)
-            }
+            trailingInset: statusGutter?.width ?? 0,
+            reservesBackButton: statusGutter == nil && (!isDetailPaneRoot || uprightPaneActions != nil)
+        ) {
+            actionBar(content: content)
         } podcastPlaybackControls: {
             podcastPlaybackControls(for: content)
         }
     }
 
-    /// Darkened glass while it sits on hero art; surface glass once the art
-    /// has scrolled out from under it, or in the closed Duo's status column.
-    /// Glass carries its own contrast, so the button never fades.
     private func floatingBackButton(style: FloatingBackButton.Style) -> some View {
         FloatingBackButton(style: style) {
             detailLogger.info(
@@ -588,58 +555,15 @@ private struct ContentDetailContentView: View {
         }
     }
 
-    /// How far the hero has scrolled clear of the top, 0 to 1. The back button
-    /// leaves its darkened image glass past halfway. Text-only views start at 1.
-    private var heroScrolledClearProgress: Double {
-        guard hasHeroImage else { return 1 }
-        let distance = DetailDesign.heroScrolledClearEndOffset - DetailDesign.heroScrolledClearStartOffset
-        guard distance > 0 else { return 1 }
-        let raw = (detailScrollOffsetY - DetailDesign.heroScrolledClearStartOffset) / distance
-        return Double(min(max(raw, 0), 1))
-    }
-
-    private var floatingBackScale: CGFloat {
-        let progress = floatingBackReductionProgress
-        return 1 - progress * (1 - DetailDesign.floatingBackMinimumScale)
-    }
-
-    private var floatingBackReductionProgress: CGFloat {
-        guard hasHeroImage else { return 0 }
-        let distance = DetailDesign.floatingBackFadeEndOffset - DetailDesign.floatingBackFadeStartOffset
-        guard distance > 0 else { return 1 }
-        let raw = (detailScrollOffsetY - DetailDesign.floatingBackFadeStartOffset) / distance
-        return min(max(raw, 0), 1)
-    }
-
-    private static func scrollChromeOffset(for rawOffset: CGFloat) -> CGFloat {
-        let maximumRelevantOffset = max(
-            DetailDesign.heroScrolledClearEndOffset,
-            DetailDesign.floatingBackFadeEndOffset
-        )
-        let boundedOffset = min(max(rawOffset, 0), maximumRelevantOffset)
-        return (boundedOffset / scrollChromeStep).rounded(.down) * scrollChromeStep
-    }
-
-    private func floatingBackTopPadding(for proxy: GeometryProxy) -> CGFloat {
-        if hasHeroImage {
-            let fallbackTopInset: CGFloat = 56
-            return max(proxy.safeAreaInsets.top, fallbackTopInset) + 8
-        }
-
-        return DetailDesign.textOnlyBackButtonTopPadding
-    }
-
-    // MARK: - Modern Action Bar (Minimal, Twitter-inspired)
     @ViewBuilder
     private func actionBar(
         content: ContentDetail,
-        overlaid: Bool = false,
-        axis: Axis = .horizontal,
-        scrollProxy: ScrollViewProxy
+
+        axis: Axis = .horizontal
     ) -> some View {
         DetailActionBar(
             content: content,
-            overlaid: overlaid,
+            overlaid: false,
             externalURL: URL(string: content.url),
             canShowReader: viewModel.canShowReader(for: content),
             isLoadingReaderBody: viewModel.isLoadingReaderBody,
@@ -793,16 +717,8 @@ private struct ContentDetailContentView: View {
         activeSheet = nil
     }
 
-    /// Hero art bleeds under the status bar. In an open-display pane the
-    /// detail also runs to the trailing screen edge, under the floating
-    /// status bar and camera, instead of stopping at a reserved column.
-    /// The closed Duo reserves its status column as a trailing safe area;
-    /// the hero and background run under it so the page looks full, and the
-    /// text is inset by the column instead.
     private var ignoredSafeAreaEdges: Edge.Set {
-        var edges: Edge.Set = hasHeroImage ? .top : []
-        if isInOpenDisplayPane || statusGutter != nil { edges.insert(.trailing) }
-        return edges
+        isInOpenDisplayPane || statusGutter != nil ? .trailing : []
     }
 
     private func presentPendingSheetIfNeeded() -> Bool {

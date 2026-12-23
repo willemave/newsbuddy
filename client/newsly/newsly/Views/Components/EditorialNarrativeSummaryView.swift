@@ -10,7 +10,6 @@ import SwiftUI
 private enum EditorialNarrativeDesign {
     static let sectionSpacing: CGFloat = 20
     static let itemSpacing: CGFloat = 10
-    static let quoteBarWidth: CGFloat = 3
 }
 
 struct EditorialNarrativeSummaryView: View {
@@ -22,32 +21,31 @@ struct EditorialNarrativeSummaryView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(summary.narrativeParagraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph)
-                            .font(.appBody)
+                            .font(.editorialReadingBody)
                             .foregroundColor(Color.readerBodyText)
-                            .lineSpacing(5)
+                            .lineSpacing(6)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
 
             if !summary.keyPoints.isEmpty {
-                ReaderSectionHeader("Key Points")
+                ReaderSectionHeader("Key points")
                 VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {
-                    ForEach(summary.keyPoints) { point in
-                        bulletRow(text: point.point)
+                    ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
+                        EditorialKeyPointRow(number: index + 1, text: point.point)
                     }
                 }
             }
 
             if !summary.sourceDetailSections.isEmpty {
-                ReaderSectionHeader(summary.sourceTemplateDisplayName ?? "Structured Details")
+                ReaderSectionHeader(summary.sourceTemplateDisplayName ?? "Structured details")
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(summary.sourceDetailSections) { section in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(section.title.uppercased())
+                            Text(section.title)
                                 .font(.readerBody.weight(.bold))
                                 .foregroundColor(Color.readerBodyText)
-                                .tracking(0.4)
 
                             VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {
                                 ForEach(section.items, id: \.self) { item in
@@ -60,7 +58,7 @@ struct EditorialNarrativeSummaryView: View {
             }
 
             if !summary.quotes.isEmpty {
-                ReaderSectionHeader("Notable Quotes")
+                ReaderSectionHeader("Notable quotes")
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
                         quoteCard(quote)
@@ -79,7 +77,7 @@ struct EditorialNarrativeSummaryView: View {
                 .padding(.top, 7)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -89,7 +87,8 @@ struct EditorialNarrativeSummaryView: View {
     private func quoteCard(_ quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appBodyItalic)
+                .font(.editorialReadingBodyItalic)
+                .lineSpacing(6)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -100,20 +99,7 @@ struct EditorialNarrativeSummaryView: View {
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, 14)
-        .padding(.vertical, 2)
-        .overlay(
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.onSurfaceTertiary.opacity(0.8), Color.onSurfaceTertiary.opacity(0.4)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: EditorialNarrativeDesign.quoteBarWidth),
-            alignment: .leading
-        )
+        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
     }
 
     private func quoteAttributionLine(_ quote: Quote) -> String? {
