@@ -421,16 +421,16 @@ final class ContentDetailViewModelTests: XCTestCase {
         XCTAssertTrue(markdown.contains("> - Source A"), markdown)
         XCTAssertTrue(markdown.contains("## Extra"), markdown)
         XCTAssertTrue(markdown.contains("### Evidence\n- The article cites adoption data from a named workflow."), markdown)
-        XCTAssertTrue(markdown.contains("### Mental Model\n- Judge the system by repeated workflow reliability."), markdown)
+        XCTAssertTrue(markdown.contains("### Mental model\n- Judge the system by repeated workflow reliability."), markdown)
         XCTAssertTrue(
             markdown.contains(
-                "### Counter Arguments\n- Counterpoint: A fair objection is that demos can still expose important capabilities."
+                "### Counter arguments\n- Counterpoint: A fair objection is that demos can still expose important capabilities."
             ),
             markdown
         )
         XCTAssertTrue(
             markdown.contains(
-                "### Supporting Arguments\n- Arguments: The argument is supported by operational examples."
+                "### Supporting arguments\n- Arguments: The argument is supported by operational examples."
             ),
             markdown
         )

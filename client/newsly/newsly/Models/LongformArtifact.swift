@@ -140,15 +140,15 @@ struct LongformExtrasSection: Identifiable {
     private static let preferredGroups: [(title: String, keys: [String])] = [
         (title: "Evidence", keys: ["evidence"]),
         (
-            title: "Mental Model",
+            title: "Mental model",
             keys: ["mental_model", "what_it_explains", "when_to_use_it"]
         ),
         (
-            title: "Counter Arguments",
+            title: "Counter arguments",
             keys: ["counter_arguments", "counterpoint", "caveats", "limitations", "limits"]
         ),
         (
-            title: "Supporting Arguments",
+            title: "Supporting arguments",
             keys: ["supporting_arguments", "arguments", "notable_arguments"]
         )
     ]
@@ -195,9 +195,7 @@ struct LongformExtrasSection: Identifiable {
     }
 
     static func make(title rawTitle: String, rawValue: Any) -> LongformExtrasSection? {
-        let title = rawTitle
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
+        let title = sentenceCasedTitle(from: rawTitle)
 
         if let string = rawValue as? String {
             let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -229,6 +227,15 @@ struct LongformExtrasSection: Identifiable {
         }
 
         return nil
+    }
+
+    private static func sentenceCasedTitle(from rawTitle: String) -> String {
+        let words = rawTitle
+            .replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard let first = words.first else { return "" }
+        return first.uppercased() + words.dropFirst()
     }
 
     private static func stringItems(from values: [Any]) -> [String] {

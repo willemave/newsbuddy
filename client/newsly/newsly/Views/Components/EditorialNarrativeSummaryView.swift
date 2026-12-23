@@ -99,7 +99,6 @@ struct EditorialNarrativeSummaryView: View {
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
     }
 
     private func quoteAttributionLine(_ quote: Quote) -> String? {

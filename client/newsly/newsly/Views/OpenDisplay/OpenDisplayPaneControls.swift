@@ -36,26 +36,43 @@ struct OpenDisplayPaneButton: View {
     }
 }
 
-/// Back to the list, and the list sliding in over the item.
+/// Back to the list, and the list sliding in over the item, rendered as plain
+/// glyphs in the detail view's solid top bar.
 struct UprightPaneControls: View {
     let actions: UprightPaneActions
 
     var body: some View {
-        GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 4) {
-                OpenDisplayPaneButton(
-                    systemImage: "chevron.backward",
-                    label: "Back to list",
-                    identifier: "open.upright.back",
-                    action: actions.back
-                )
-                OpenDisplayPaneButton(
-                    systemImage: "sidebar.leading",
-                    label: "Show list",
-                    identifier: "open.upright.list",
-                    action: actions.showList
-                )
-            }
+        HStack(spacing: 4) {
+            plainButton(
+                systemImage: "chevron.backward",
+                label: "Back to list",
+                identifier: "open.upright.back",
+                action: actions.back
+            )
+            plainButton(
+                systemImage: "sidebar.leading",
+                label: "Show list",
+                identifier: "open.upright.list",
+                action: actions.showList
+            )
         }
+    }
+
+    private func plainButton(
+        systemImage: String,
+        label: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.appSymbol(size: 18, weight: .semibold))
+                .foregroundStyle(Color.onSurface)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }

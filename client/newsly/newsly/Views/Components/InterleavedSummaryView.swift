@@ -75,7 +75,6 @@ struct InterleavedSummaryView: View {
                             .foregroundColor(Color.onSurfaceSecondary)
                     }
                 }
-                .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
             }
         }
     }

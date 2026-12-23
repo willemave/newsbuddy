@@ -4,7 +4,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
     let content: ContentDetail
     let showsPodcastPlaybackControls: Bool
     let trailingInset: CGFloat
-    let reservesBackButton: Bool
+    let topPadding: CGFloat
     @ViewBuilder let actionBar: () -> ActionBar
     @ViewBuilder let podcastPlaybackControls: () -> PodcastControls
 
@@ -40,7 +40,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .readingWidth()
         .padding(.trailing, trailingInset)
-        .padding(.top, reservesBackButton ? 60 : 16)
+        .padding(.top, topPadding)
         .background(Color.surfacePrimary)
         .fullScreenCover(item: $selectedImageAsset) { asset in
             FullImageView(imageURL: asset.imageURL, thumbnailURL: asset.thumbnailURL)

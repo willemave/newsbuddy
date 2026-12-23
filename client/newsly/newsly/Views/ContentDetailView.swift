@@ -135,6 +135,11 @@ private struct ContentDetailContentView: View {
     @State private var handledActivationGeneration: UInt64?
     // Transcript/Full Article collapsed state
     @State private var isTranscriptExpanded: Bool = false
+    @State private var isScrolledPastTop: Bool = false
+
+    private var showsSolidTopBar: Bool {
+        statusGutter == nil && (!isDetailPaneRoot || uprightPaneActions != nil)
+    }
 
     init(
         contentId: Int,
@@ -176,136 +181,134 @@ private struct ContentDetailContentView: View {
             onNext: navigateToNext,
             onPrevious: navigateToPrevious
         ) {
-            ScrollViewReader { scrollProxy in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if viewModel.isLoading {
-                            ContentDetailSkeletonView()
-                                .frame(minHeight: 400)
-                        } else if let error = viewModel.errorMessage {
-                            ErrorView(message: error) {
-                                Task { await viewModel.loadContent() }
-                            }
-                            .frame(minHeight: 400)
-                        } else if let content = viewModel.content {
-                            VStack(alignment: .leading, spacing: 0) {
-                                heroHeader(content: content)
+            VStack(spacing: 0) {
+                if showsSolidTopBar {
+                    detailTopBar
+                }
 
-                                // Below the hero, text stays clear of the
-                                // closed Duo's status column and caps at the
-                                // canonical reading width on wide viewports.
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if viewModel.isLoading {
+                                ContentDetailSkeletonView()
+                                    .frame(minHeight: 400)
+                            } else if let error = viewModel.errorMessage {
+                                ErrorView(message: error) {
+                                    Task { await viewModel.loadContent() }
+                                }
+                                .frame(minHeight: 400)
+                            } else if let content = viewModel.content {
                                 VStack(alignment: .leading, spacing: 0) {
-                                    // Chat status banner (inline, under header)
-                                    if let activeSession = chatCoordinator.activeSession(for: content) {
-                                        ChatStatusBanner(
-                                            session: activeSession,
-                                            onTap: {
-                                                openActiveChatSession(activeSession, content: content)
+                                    heroHeader(content: content)
+
+                                    // Below the hero, text stays clear of the
+                                    // closed Duo's status column and caps at the
+                                    // canonical reading width on wide viewports.
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        // Chat status banner (inline, under header)
+                                        if let activeSession = chatCoordinator.activeSession(for: content) {
+                                            ChatStatusBanner(
+                                                session: activeSession,
+                                                onTap: {
+                                                    openActiveChatSession(activeSession, content: content)
+                                                },
+                                                onDismiss: {
+                                                    chatCoordinator.markSessionViewed(sessionId: activeSession.id)
+                                                },
+                                                style: .inline
+                                            )
+                                            .padding(.horizontal, DetailDesign.horizontalPadding)
+                                            .padding(.top, 12)
+                                        }
+
+                                        DetailContentSections(
+                                            content: content,
+                                            contentBodyText: viewModel.contentBody?.text,
+                                            inlineDiscussion: discussionCoordinator.inlineSummaryPayload(for: content),
+                                            isSubscribingToFeed: viewModel.isSubscribingToFeed,
+                                            feedSubscriptionSuccess: viewModel.feedSubscriptionSuccess,
+                                            feedSubscriptionSuccessMessage: viewModel.feedSubscriptionSuccessMessage,
+                                            feedSubscriptionError: viewModel.feedSubscriptionError,
+                                            isTranscriptExpanded: $isTranscriptExpanded,
+                                            startTopicSession: { topic in
+                                                try await chatCoordinator.startTopicSession(
+                                                    content: content,
+                                                    topic: topic
+                                                )
                                             },
-                                            onDismiss: {
-                                                chatCoordinator.markSessionViewed(sessionId: activeSession.id)
+                                            onSummaryAppear: { section, bulletPointCount, insightCount in
+                                                logSummarySection(
+                                                    content: content,
+                                                    section: section,
+                                                    bulletPointCount: bulletPointCount,
+                                                    insightCount: insightCount
+                                                )
                                             },
-                                            style: .inline
+                                            onSubscribeToDetectedFeed: {
+                                                Task { await viewModel.subscribeToDetectedFeed() }
+                                            },
+                                            onOpenURL: openInAppBrowser,
+                                            linkStateForLink: { viewModel.relevantLinkReadLaterState(for: $0) },
+                                            onAddRelevantLink: { link in
+                                                Task { await viewModel.addRelevantLinkToReadLater(link) }
+                                            },
+                                            onDigDeeper: { selectedText in
+                                                startReaderDigDeeper(
+                                                    selectedText: selectedText,
+                                                    content: content
+                                                )
+                                            },
+                                            onSelectRelatedNews: isDetailPaneRoot ? { relatedId in
+                                                Task {
+                                                    viewModel.updateContentId(relatedId, contentType: .news)
+                                                    await viewModel.loadContent()
+                                                    onDetailVisibleContentChange?(relatedId)
+                                                }
+                                            } : nil
                                         )
-                                        .padding(.horizontal, DetailDesign.horizontalPadding)
-                                        .padding(.top, 12)
-                                    }
 
-                                    DetailContentSections(
-                                        content: content,
-                                        contentBodyText: viewModel.contentBody?.text,
-                                        inlineDiscussion: discussionCoordinator.inlineSummaryPayload(for: content),
-                                        isSubscribingToFeed: viewModel.isSubscribingToFeed,
-                                        feedSubscriptionSuccess: viewModel.feedSubscriptionSuccess,
-                                        feedSubscriptionSuccessMessage: viewModel.feedSubscriptionSuccessMessage,
-                                        feedSubscriptionError: viewModel.feedSubscriptionError,
-                                        isTranscriptExpanded: $isTranscriptExpanded,
-                                        startTopicSession: { topic in
-                                            try await chatCoordinator.startTopicSession(
-                                                content: content,
-                                                topic: topic
-                                            )
-                                        },
-                                        onSummaryAppear: { section, bulletPointCount, insightCount in
-                                            logSummarySection(
-                                                content: content,
-                                                section: section,
-                                                bulletPointCount: bulletPointCount,
-                                                insightCount: insightCount
-                                            )
-                                        },
-                                        onSubscribeToDetectedFeed: {
-                                            Task { await viewModel.subscribeToDetectedFeed() }
-                                        },
-                                        onOpenURL: openInAppBrowser,
-                                        linkStateForLink: { viewModel.relevantLinkReadLaterState(for: $0) },
-                                        onAddRelevantLink: { link in
-                                            Task { await viewModel.addRelevantLinkToReadLater(link) }
-                                        },
-                                        onDigDeeper: { selectedText in
-                                            startReaderDigDeeper(
-                                                selectedText: selectedText,
-                                                content: content
-                                            )
-                                        },
-                                        onSelectRelatedNews: isDetailPaneRoot ? { relatedId in
-                                            Task {
-                                                viewModel.updateContentId(relatedId, contentType: .news)
-                                                await viewModel.loadContent()
-                                                onDetailVisibleContentChange?(relatedId)
-                                            }
-                                        } : nil
-                                    )
-
-                                    // Bottom spacing
-                                    Spacer()
-                                        .frame(height: 40)
-                                }
-                                .readingWidth()
-                                .padding(.trailing, statusGutter?.width ?? 0)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            ContentDetailSkeletonView()
-                                .frame(minHeight: 400)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .textSelection(.enabled)
-                .task(id: viewModel.content?.id) {
-                    await Task.yield()
-                    await requestInitialCommentsScrollIfNeeded(scrollProxy: scrollProxy)
-                }
-                .overlay(alignment: .topLeading) {
-                    GeometryReader { _ in
-                        if !isDetailPaneRoot {
-                            if let gutter = statusGutter {
-                                // Closed Duo: back and the content actions
-                                // stack in the status column, below the
-                                // clock, off the reading area.
-                                VStack(spacing: 12) {
-                                    floatingBackButton(style: .surface)
-                                    if let content = viewModel.content {
-                                        actionBar(content: content, axis: .vertical)
+                                        // Bottom spacing
+                                        Spacer()
+                                            .frame(height: 40)
                                     }
+                                    .readingWidth()
+                                    .padding(.trailing, statusGutter?.width ?? 0)
                                 }
-                                .placedInSideStatusGutter(gutter)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
-                                floatingBackButton(style: .surface)
-                                    .padding(.leading, 16)
-                                    .padding(.top, DetailDesign.textOnlyBackButtonTopPadding)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                ContentDetailSkeletonView()
+                                    .frame(minHeight: 400)
                             }
-                        } else if let uprightPaneActions {
-                            // Where the floating back button sits on a phone.
-                            UprightPaneControls(actions: uprightPaneActions)
-                                .padding(.leading, 16)
-                                .padding(.top, DetailDesign.textOnlyBackButtonTopPadding)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .readsSideStatusGutter($statusGutter)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.contentInsets.top > 4
+                    } action: { _, scrolled in
+                        isScrolledPastTop = scrolled
+                    }
+                    .textSelection(.enabled)
+                    .task(id: viewModel.content?.id) {
+                        await Task.yield()
+                        await requestInitialCommentsScrollIfNeeded(scrollProxy: scrollProxy)
+                    }
                 }
+            }
+            .overlay(alignment: .topLeading) {
+                GeometryReader { _ in
+                    if !isDetailPaneRoot, let gutter = statusGutter {
+                        // Closed Duo: back and the content actions stack in the
+                        // status column, below the clock, off the reading area.
+                        VStack(spacing: 12) {
+                            floatingBackButton(style: .surface)
+                            if let content = viewModel.content {
+                                actionBar(content: content, axis: .vertical)
+                            }
+                        }
+                        .placedInSideStatusGutter(gutter)
+                    }
+                }
+                .readsSideStatusGutter($statusGutter)
             }
         }
         .ignoresSafeArea(edges: ignoredSafeAreaEdges)
@@ -330,6 +333,7 @@ private struct ContentDetailContentView: View {
         }
         .onChange(of: currentIndex) { _, newIndex in
             pendingScrollTarget = nil
+            isScrolledPastTop = false
             cancelDeckLookup()
             if let contentId = contentId(at: newIndex, context: "visible") {
                 onDetailVisibleContentChange?(contentId)
@@ -532,13 +536,34 @@ private struct ContentDetailContentView: View {
     }
 
     @ViewBuilder
+    private var detailTopBar: some View {
+        HStack(spacing: 0) {
+            if !isDetailPaneRoot {
+                floatingBackButton(style: .surface)
+            } else if let uprightPaneActions {
+                UprightPaneControls(actions: uprightPaneActions)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfacePrimary.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) {
+            HairlineRule()
+                .opacity(isScrolledPastTop ? 1 : 0)
+        }
+    }
+
+    @ViewBuilder
     private func heroHeader(content: ContentDetail) -> some View {
         DetailHeroHeader(
             content: content,
 
             showsPodcastPlaybackControls: podcastAudioController.shouldShowControls(for: content),
             trailingInset: statusGutter?.width ?? 0,
-            reservesBackButton: statusGutter == nil && (!isDetailPaneRoot || uprightPaneActions != nil)
+            topPadding: showsSolidTopBar ? 8 : 16
         ) {
             actionBar(content: content)
         } podcastPlaybackControls: {

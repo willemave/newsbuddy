@@ -590,7 +590,7 @@ final class ContentDetailTests: XCTestCase {
 
         XCTAssertEqual(
             extraSections.map(\.title),
-            ["Evidence", "Mental Model", "Counter Arguments", "Supporting Arguments", "Thesis"]
+            ["Evidence", "Mental model", "Counter arguments", "Supporting arguments", "Thesis"]
         )
         XCTAssertEqual(
             extraSections[0].items,

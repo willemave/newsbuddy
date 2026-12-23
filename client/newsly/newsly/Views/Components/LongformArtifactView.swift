@@ -56,32 +56,27 @@ private struct ArtifactDetailSectionView: View {
         case .sourceQuotes(let quotes):
             SourceQuotesSection(quotes: quotes, tint: tint)
         case .extra(let sections):
-            ExtraSection(sections: sections, tint: tint)
+            ForEach(sections) { extra in
+                ExtraPeerSection(section: extra)
+            }
         }
     }
 }
 
-private struct ExtraSection: View {
-    let sections: [LongformExtrasSection]
-    let tint: Color
+private struct ExtraPeerSection: View {
+    let section: LongformExtrasSection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader("Extra")
+            ReaderSectionHeader(section.title)
 
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: 6) {
-                        ArtifactEyebrowText(section.title)
-
-                        ForEach(section.items, id: \.self) { item in
-                            Text(item)
-                                .font(.appBody)
-                                .foregroundColor(Color.readerBodyText)
-                                .lineSpacing(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(section.items, id: \.self) { item in
+                    Text(item)
+                        .font(.editorialReadingBody)
+                        .foregroundStyle(Color.readerBodyText)
+                        .lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -94,7 +89,7 @@ private struct SourceQuotesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader("Source Quotes")
+            ReaderSectionHeader("Source quotes")
             ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
                 ArtifactQuoteCard(quote: quote, tint: tint)
             }
@@ -108,17 +103,17 @@ private struct KeyPointList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader("Key Points")
+            ReaderSectionHeader("Key points")
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
                     VStack(alignment: .leading, spacing: 5) {
                         ArtifactEyebrowText(point.heading)
 
                         Text(point.content)
-                            .font(.appBody)
-                            .foregroundColor(Color.readerBodyText)
-                            .lineSpacing(3)
+                            .font(.editorialReadingBody)
+                            .foregroundStyle(Color.readerBodyText)
+                            .lineSpacing(6)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -135,7 +130,8 @@ private struct TakeawayBanner: View {
         VStack(alignment: .leading, spacing: 8) {
             ReaderSectionHeader("Takeaway")
             Text(text)
-                .font(.appBody)
+                .font(.editorialReadingBody)
+                .lineSpacing(6)
                 .foregroundStyle(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -150,7 +146,8 @@ private struct ArtifactQuoteCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
                 .font(.editorialReadingBodyItalic)
-                .foregroundColor(Color.readerBodyText)
+                .lineSpacing(6)
+                .foregroundStyle(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let attribution = quote.attribution?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -158,10 +155,9 @@ private struct ArtifactQuoteCard: View {
                 Text("— \(attribution)")
                     .font(.appFootnote)
                     .fontWeight(.medium)
-                    .foregroundColor(Color.onSurfaceSecondary)
+                    .foregroundStyle(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
     }
 }
 
