@@ -14,24 +14,49 @@ pub(super) struct BriefingNewsComposition {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("required" = ["markdown", "interest_score"]))]
 pub(super) struct BriefingCardComposition {
     /// The card summary of the single supplied work, at most six sentences, linking the source.
     markdown: String,
+    /// General editorial interest from 1 to 5.
+    #[schemars(range(min = 1, max = 5))]
+    interest_score: Option<i32>,
+}
+
+const CARD_RATING_INSTRUCTION: &str = "\nRate general editorial interest in `interest_score` from 1 to 5, independent of reader preferences.
+5 = original reporting, deep technical insight or surprising evidence.
+3 = solid standard piece.
+1 = routine announcement or promotional filler.";
+
+pub(crate) const CARD_CONTRACT: &str = "briefing_card_markdown_v2";
+
+// Strict providers need a required field. A bad rating must not cost another composition.
+pub(crate) fn normalize_card_score(value: &mut serde_json::Value) {
+    if let Some(card) = value.as_object_mut() {
+        let score = card
+            .entry("interest_score")
+            .or_insert(serde_json::Value::Null);
+        if !matches!(score.as_i64(), Some(1..=5)) {
+            *score = serde_json::Value::Null;
+        }
+    }
 }
 
 pub(super) fn decode_composition_passage(
     value: Option<serde_json::Value>,
     tier: &str,
     sources: &[BriefingCompositionSource],
-) -> Result<String, BriefingLayoutRejection> {
+) -> Result<(String, Option<i32>), BriefingLayoutRejection> {
     let value = value.ok_or(BriefingLayoutRejection::MissingStructuredOutput)?;
-    let markdown = if tier == "news" {
-        serde_json::from_value::<BriefingNewsComposition>(value).map(|passage| passage.markdown)
+    let (markdown, score) = if tier == "news" {
+        serde_json::from_value::<BriefingNewsComposition>(value)
+            .map(|passage| (passage.markdown, None))
     } else {
-        serde_json::from_value::<BriefingCardComposition>(value).map(|passage| passage.markdown)
+        serde_json::from_value::<BriefingCardComposition>(value)
+            .map(|card| (card.markdown, card.interest_score))
     }
     .map_err(|error| BriefingLayoutRejection::Decode(error.to_string()))?;
-    super::validate_passage(markdown, tier, sources)
+    super::validate_passage(markdown, tier, sources).map(|text| (text, score))
 }
 
 pub(super) fn composition_schema(tier: &str) -> schemars::Schema {
@@ -47,7 +72,7 @@ pub fn briefing_composition_response_contract(tier: &str) -> &'static str {
     if tier == "news" {
         "briefing_news_markdown_v1"
     } else {
-        "briefing_card_markdown_v1"
+        CARD_CONTRACT
     }
 }
 
@@ -86,6 +111,8 @@ pub(super) fn composition_user_prompt(
     }
     if request.tier == "news" {
         prompt.push_str("\nCite every source separately, including sources about the same event. Do not replace multiple source citations with one representative link. Before returning, check every URI above appears exactly once.");
+    } else {
+        prompt.push_str(CARD_RATING_INSTRUCTION);
     }
     if let Some(feedback) = feedback {
         prompt.push_str("\nCorrect this validation failure in the complete replacement layout:\n");

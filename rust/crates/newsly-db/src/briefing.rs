@@ -57,6 +57,7 @@ pub struct BriefingSegmentProjection {
     pub status: String,
     pub kind: String,
     pub story_group: Option<BriefingStoryGroupProjection>,
+    pub interest_score: Option<i32>,
     pub narration_text: String,
     pub blocks: Value,
     pub source_keys: Vec<String>,
@@ -243,6 +244,7 @@ struct SegmentRow {
     created_at: NaiveDateTime,
     status: String,
     kind: String,
+    interest_score: Option<i32>,
     narration_text: String,
     blocks: Value,
     source_keys: Value,
@@ -587,7 +589,7 @@ pub async fn load_briefing_lens_page(
             sqlx::query_as::<_, SegmentRow>(
                 r#"
                 SELECT id::bigint AS id, created_at, status,
-                       'prose_roundup'::text AS kind,
+                       'prose_roundup'::text AS kind, NULL::integer AS interest_score,
                        narration_text,
                        blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
                 FROM briefing_news_roundups
@@ -607,7 +609,7 @@ pub async fn load_briefing_lens_page(
             sqlx::query_as::<_, SegmentRow>(
                 r#"
                 SELECT id::bigint AS id, created_at, status,
-                       'prose_roundup'::text AS kind,
+                       'prose_roundup'::text AS kind, NULL::integer AS interest_score,
                        narration_text,
                        blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
                 FROM briefing_news_roundups
@@ -626,7 +628,7 @@ pub async fn load_briefing_lens_page(
             sqlx::query_as::<_, SegmentRow>(
                 r#"
                 SELECT id::bigint AS id, created_at, status,
-                       segment_kind AS kind,
+                       segment_kind AS kind, interest_score,
                        narration_text,
                        blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
                 FROM briefing_segments
@@ -648,7 +650,7 @@ pub async fn load_briefing_lens_page(
             sqlx::query_as::<_, SegmentRow>(
                 r#"
                 SELECT id::bigint AS id, created_at, status,
-                       segment_kind AS kind,
+                       segment_kind AS kind, interest_score,
                        narration_text,
                        blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
                 FROM briefing_segments
@@ -668,7 +670,7 @@ pub async fn load_briefing_lens_page(
         sqlx::query_as::<_, SegmentRow>(
             r#"
             SELECT id::bigint AS id, created_at, status,
-                   segment_kind AS kind,
+                   segment_kind AS kind, interest_score,
                    narration_text,
                    blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
             FROM briefing_segments
@@ -688,7 +690,7 @@ pub async fn load_briefing_lens_page(
         sqlx::query_as::<_, SegmentRow>(
             r#"
             SELECT id::bigint AS id, created_at, status,
-                   segment_kind AS kind,
+                   segment_kind AS kind, interest_score,
                    narration_text,
                    blocks::jsonb AS blocks, source_keys::jsonb AS source_keys
             FROM briefing_segments
@@ -994,6 +996,7 @@ fn segment_from_row(row: SegmentRow) -> BriefingSegmentProjection {
         created_at: row.created_at.and_utc(),
         status: row.status,
         kind: row.kind,
+        interest_score: row.interest_score,
         story_group: None,
         narration_text: row.narration_text,
         blocks: row.blocks,
@@ -1014,6 +1017,7 @@ fn segment_from_parts(
         created_at: created_at.and_utc(),
         status,
         kind: "card".to_owned(),
+        interest_score: None,
         story_group: None,
         narration_text,
         blocks,

@@ -2567,6 +2567,7 @@ struct APIBriefingSegment: Codable {
     let status: String
     let kind: APIBriefingSegmentKind
     let storyGroup: APIBriefingStoryGroup?
+    let interestScore: Int?
     let narrationText: String
     let blocks: [APIBriefingBlock]
     let sourceKeys: [String]
@@ -2577,6 +2578,7 @@ struct APIBriefingSegment: Codable {
         status: String,
         kind: APIBriefingSegmentKind = .card,
         storyGroup: APIBriefingStoryGroup?,
+        interestScore: Int? = nil,
         narrationText: String,
         blocks: [APIBriefingBlock] = [],
         sourceKeys: [String] = []
@@ -2586,6 +2588,7 @@ struct APIBriefingSegment: Codable {
         self.status = status
         self.kind = kind
         self.storyGroup = storyGroup
+        self.interestScore = interestScore
         self.narrationText = narrationText
         self.blocks = blocks
         self.sourceKeys = sourceKeys
@@ -2597,6 +2600,7 @@ struct APIBriefingSegment: Codable {
         case status = "status"
         case kind = "kind"
         case storyGroup = "story_group"
+        case interestScore = "interest_score"
         case narrationText = "narration_text"
         case blocks = "blocks"
         case sourceKeys = "source_keys"
@@ -2613,6 +2617,7 @@ struct APIBriefingSegment: Codable {
         status = try container.decode(String.self, forKey: .status)
         kind = try container.decode(APIBriefingSegmentKind.self, forKey: .kind)
         storyGroup = try container.decode(APIBriefingStoryGroup?.self, forKey: .storyGroup)
+        interestScore = try container.decodeIfPresent(Int.self, forKey: .interestScore)
         narrationText = try container.decode(String.self, forKey: .narrationText)
         blocks = try container.decode([APIBriefingBlock].self, forKey: .blocks)
         sourceKeys = try container.decode([String].self, forKey: .sourceKeys)
@@ -2625,6 +2630,7 @@ struct APIBriefingSegment: Codable {
         try container.encode(status, forKey: .status)
         try container.encode(kind, forKey: .kind)
         try container.encode(storyGroup, forKey: .storyGroup)
+        try container.encodeIfPresent(interestScore, forKey: .interestScore)
         try container.encode(narrationText, forKey: .narrationText)
         try container.encode(blocks, forKey: .blocks)
         try container.encode(sourceKeys, forKey: .sourceKeys)

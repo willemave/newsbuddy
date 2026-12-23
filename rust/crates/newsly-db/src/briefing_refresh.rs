@@ -460,6 +460,7 @@ pub struct BriefingSegmentUsage {
 pub struct ComposedBriefingSegment {
     pub lens: BriefingRefreshLens,
     pub blocks: Value,
+    pub interest_score: Option<i32>,
     pub markdown_raw: String,
     pub narration_text: String,
     pub source_keys: Vec<String>,

@@ -15,6 +15,7 @@ fn decode(markdown: &str) -> Result<String, BriefingLayoutRejection> {
         "news",
         &[source(1)],
     )
+    .map(|(markdown, _)| markdown)
 }
 
 #[test]
@@ -41,10 +42,15 @@ fn compact_contract_eliminates_unused_layout_choices() {
     for tier in ["audio", "longform"] {
         let schema = serde_json::to_value(composition_schema(tier)).unwrap();
         assert_eq!(schema["additionalProperties"], false);
-        assert_eq!(schema["required"], serde_json::json!(["markdown"]));
-        assert_eq!(schema["properties"].as_object().unwrap().len(), 1);
+        assert_eq!(
+            schema["required"],
+            serde_json::json!(["markdown", "interest_score"])
+        );
+        assert_eq!(schema["properties"].as_object().unwrap().len(), 2);
         let validator = jsonschema::validator_for(&schema).unwrap();
-        assert!(validator.is_valid(&serde_json::json!({"markdown": "A card"})));
+        assert!(
+            validator.is_valid(&serde_json::json!({"markdown": "A card", "interest_score": 4}))
+        );
         for invalid in [
             serde_json::json!({"markdown": "A card", "suggested_quotes": []}),
             serde_json::json!({"blocks": [{"type": "figure"}]}),
@@ -60,7 +66,7 @@ fn compact_contract_eliminates_unused_layout_choices() {
         }
         assert_eq!(
             briefing_composition_response_contract(tier),
-            "briefing_card_markdown_v1"
+            "briefing_card_markdown_v2"
         );
     }
     assert_ne!(
@@ -128,7 +134,7 @@ fn prompts_carry_the_citation_manifest_and_preserve_feedback() {
             )
         } else {
             format!(
-                "{original}\nReturn `markdown` containing the card summary for this source.\nRequired citation manifest (link each URI at least once in markdown):\n- news:1 => newsly://briefing/news/1"
+                "{original}\nReturn `markdown` containing the card summary for this source.\nRequired citation manifest (link each URI at least once in markdown):\n- news:1 => newsly://briefing/news/1{CARD_RATING_INSTRUCTION}"
             )
         };
         assert_eq!(composition_user_prompt(&request, None).unwrap(), expected);
@@ -236,4 +242,50 @@ fn news_citation_manifest_keeps_same_event_sources_and_uses_canonical_uris() {
     let missing = decode_composition_passage(Some(serde_json::json!({"markdown":"[A shared-event report](newsly://briefing/news/1) explains the result."})), "news", &request.sources).unwrap_err();
     assert_eq!(missing.code(), "source_link_missing");
     assert!(decode_composition_passage(Some(serde_json::json!({"markdown":"[One report of the event](newsly://briefing/news/1) and [another report of the event](newsly://briefing/news/10) explain the result."})), "news", &request.sources).is_ok());
+}
+
+#[test]
+fn card_score_is_advisory_even_at_the_provider_validation_boundary() {
+    use newsly_agent_runtime::ResponseContract;
+    use serde_json::json;
+    let markdown = "[A substantive source phrase](newsly://briefing/news/1) explains the result.";
+    for tier in ["audio", "longform"] {
+        let contract = ResponseContract::JsonSchema {
+            name: briefing_composition_response_contract(tier).to_owned(),
+            schema: composition_schema(tier),
+            strict: true,
+            validation_retries: 0,
+        };
+        let decode_card = |value: serde_json::Value| {
+            let output = crate::rig_engine::validate_output(&contract, &value.to_string()).unwrap();
+            decode_composition_passage(output, tier, &[source(1)]).unwrap()
+        };
+        assert_eq!(
+            decode_card(json!({"markdown": markdown})),
+            (markdown.into(), None)
+        );
+        for score in [
+            json!(null),
+            json!(0),
+            json!(6),
+            json!("5"),
+            json!(2.5),
+            json!({}),
+        ] {
+            assert_eq!(
+                decode_card(json!({"markdown": markdown,"interest_score": score})),
+                (markdown.into(), None)
+            );
+        }
+        for score in 1..=5 {
+            assert_eq!(
+                decode_card(json!({"markdown": markdown,"interest_score": score})),
+                (markdown.into(), Some(score))
+            );
+        }
+        assert!(
+            crate::rig_engine::validate_output(&contract, r#"{"markdown":42,"interest_score":0}"#)
+                .is_err()
+        );
+    }
 }

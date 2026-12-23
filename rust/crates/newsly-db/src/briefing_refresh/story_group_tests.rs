@@ -119,6 +119,7 @@ async fn two_step_story_groups_and_group_fenced_roundups_survive_unrelated_read_
             segment: ComposedBriefingSegment {
                 lens: roundup_batch.lens.clone(),
                 blocks: json!([{"type":"passage","paragraphs":[{"runs":[{"kind":"text","text":"Tech roundup"}]}]}]),
+                interest_score: None,
                 markdown_raw: "Tech roundup".to_owned(),
                 narration_text: "Tech roundup".to_owned(),
                 source_keys: all_keys.clone(),

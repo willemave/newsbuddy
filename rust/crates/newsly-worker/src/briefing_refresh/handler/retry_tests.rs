@@ -18,6 +18,7 @@ impl BriefingComposer for RejectedComposer {
     ) -> Result<GeneratedBriefingLayout, BriefingCompositionGatewayError> {
         self.0.lock().unwrap().push(feedback.map(str::to_owned));
         Ok(GeneratedBriefingLayout {
+            interest_score: None,
             passage: Err(
                 newsly_providers::BriefingLayoutRejection::NewsSourceLinkMissing(
                     "content:1".to_owned(),

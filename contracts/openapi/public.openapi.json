@@ -13175,6 +13175,16 @@
               }
             ]
           },
+          "interest_score": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "General editorial interest for scored article and podcast cards.",
+            "maximum": 5,
+            "minimum": 1
+          },
           "narration_text": {
             "type": "string"
           },

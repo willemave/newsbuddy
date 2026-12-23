@@ -276,6 +276,7 @@ pub(super) async fn compose_unit(
             segment: ComposedBriefingSegment {
                 lens: unit.lens,
                 blocks: normalized.blocks,
+                interest_score: generated.interest_score,
                 markdown_raw: normalized.markdown_raw,
                 narration_text: normalized.narration_text,
                 source_keys: unit

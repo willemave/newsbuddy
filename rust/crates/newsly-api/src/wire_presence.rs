@@ -1,6 +1,6 @@
 //! `OpenAPI` wire-presence normalization for Rust response types.
 //!
-//! Serde always serializes every field in the public response structs, including `None` as
+//! By default Serde serializes every public response field, including `None` as
 //! explicit `null` and default-valued collections/booleans. Utoipa intentionally interprets
 //! `Option<T>` and `#[serde(default)]` as input optionality, so its derived `required` arrays do
 //! not by themselves describe what the server guarantees on output. This pass makes the response
@@ -59,6 +59,12 @@ pub(super) fn normalize_response_presence(mut document: OpenApi) -> OpenApi {
         for name in reachable {
             if let Some(schema) = components.schemas.get_mut(&name) {
                 require_ref_or_properties(schema);
+                // BriefingSegmentDto skips an absent score even on new servers.
+                if name == "BriefingSegmentDto"
+                    && let RefOr::T(Schema::Object(object)) = schema
+                {
+                    object.required.retain(|field| field != "interest_score");
+                }
             }
         }
     }

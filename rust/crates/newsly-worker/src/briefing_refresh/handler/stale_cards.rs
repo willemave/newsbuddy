@@ -145,6 +145,7 @@ mod tests {
                     position: 0,
                 },
                 blocks: serde_json::json!([]),
+                interest_score: None,
                 markdown_raw: String::new(),
                 narration_text: String::new(),
                 source_keys: vec![format!("content:{batch_index}")],

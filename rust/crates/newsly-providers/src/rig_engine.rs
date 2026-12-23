@@ -747,12 +747,18 @@ fn provider_cache_write_tokens(response: &CompletionResponse) -> u64 {
     response.usage.cache_creation_input_tokens
 }
 
-fn validate_output(contract: &ResponseContract, output: &str) -> Result<Option<Value>, String> {
-    let ResponseContract::JsonSchema { schema, .. } = contract else {
+pub(crate) fn validate_output(
+    contract: &ResponseContract,
+    output: &str,
+) -> Result<Option<Value>, String> {
+    let ResponseContract::JsonSchema { name, schema, .. } = contract else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_str(output)
+    let mut value: Value = serde_json::from_str(output)
         .map_err(|error| format!("response is not valid JSON: {error}"))?;
+    if name == crate::briefing_composition::CARD_CONTRACT {
+        crate::briefing_composition::normalize_card_score(&mut value);
+    }
     let schema_value = Value::from(schema.clone());
     let validator = jsonschema::validator_for(&schema_value)
         .map_err(|error| format!("response schema is invalid: {error}"))?;

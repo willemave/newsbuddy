@@ -51,6 +51,7 @@ async fn publication(pool: &PgPool, label: &str) -> (i64, i64, BriefingRefreshPu
                     position: 2,
                 },
                 blocks: json!([{"type":"passage"}]),
+                interest_score: None,
                 markdown_raw: "Factual evidence".into(),
                 narration_text: "Factual evidence".into(),
                 source_keys: vec![key.clone()],

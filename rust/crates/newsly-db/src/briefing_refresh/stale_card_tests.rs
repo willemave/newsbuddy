@@ -20,6 +20,10 @@ async fn stale_card_recomposes_in_place_and_keeps_its_position(pool: PgPool) {
         .expect("initial publication");
     transaction.commit().await.expect("publication commit");
 
+    let lens_key = &publication.append_segments[0].segment.lens.key;
+    let scores = || crate::briefing::load_briefing_lens_page(&pool, user_id, lens_key, None, None);
+    let page = scores().await.unwrap().unwrap();
+    assert_eq!(page.segments[0].interest_score, Some(4));
     let current = prepare_refresh(&pool, user_id).await;
     assert!(
         current.compaction_batches.is_empty(),
@@ -62,6 +66,7 @@ async fn stale_card_recomposes_in_place_and_keeps_its_position(pool: PgPool) {
             segments: vec![ComposedBriefingSegment {
                 lens: batch.lens.clone(),
                 blocks: json!([{"type":"passage"}]),
+                interest_score: None,
                 markdown_raw: "Card summary".to_owned(),
                 narration_text: "Card summary".to_owned(),
                 source_keys: batch.planned_source_keys.clone(),
@@ -116,6 +121,15 @@ async fn stale_card_recomposes_in_place_and_keeps_its_position(pool: PgPool) {
     assert_eq!(active_created_at, created_at, "the card keeps its place");
     assert_eq!(active_version, crate::BRIEFING_CARD_PROMPT_VERSION);
     assert_eq!(markdown, "Card summary");
+    let page = scores().await.unwrap().unwrap();
+    assert_eq!(
+        page.segments
+            .iter()
+            .find(|row| row.id == segment_id)
+            .unwrap()
+            .interest_score,
+        None
+    );
     sqlx::query("DELETE FROM briefing_segments WHERE id = $1::bigint")
         .bind(tied_peer)
         .execute(&pool)

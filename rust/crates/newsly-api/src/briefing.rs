@@ -667,6 +667,7 @@ fn present_lens(
                 created_at: segment.created_at,
                 status: segment.status.clone(),
                 kind: parse_segment_kind(&segment.kind),
+                interest_score: segment.interest_score,
                 story_group: segment
                     .story_group
                     .as_ref()

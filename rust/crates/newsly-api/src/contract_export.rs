@@ -235,6 +235,12 @@ mod tests {
             );
         }
 
+        let segment = &schemas["BriefingSegmentDto"];
+        assert_eq!(segment["properties"]["interest_score"]["maximum"], 5);
+        let required = segment["required"].as_array().unwrap();
+        assert!(!required.iter().any(|field| field == "interest_score"));
+        assert!(required.iter().any(|field| field == "story_group"));
+
         let submit = schemas["SubmitContentRequest"]
             .as_object()
             .expect("SubmitContentRequest schema object");

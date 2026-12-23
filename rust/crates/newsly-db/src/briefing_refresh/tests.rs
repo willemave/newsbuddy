@@ -157,6 +157,7 @@ pub(super) fn article_publication(prepared: PreparedBriefingRefresh) -> Briefing
             segment: ComposedBriefingSegment {
                 lens: batch.lens.clone(),
                 blocks: json!([{"type":"passage"}]),
+                interest_score: Some(4),
                 markdown_raw: "Test article".to_owned(),
                 narration_text: "Test article".to_owned(),
                 source_keys: source_keys.clone(),

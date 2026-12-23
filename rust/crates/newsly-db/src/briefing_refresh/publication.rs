@@ -381,7 +381,7 @@ async fn recompose_card(
         r#"
         UPDATE briefing_segments
         SET blocks = $2, markdown_raw = $3, narration_text = $4, event_groups = $5,
-            model = $6, prompt_version = $7, status = 'active', warnings = '[]'::jsonb,
+            model = $6, prompt_version = $7, interest_score = $8, status = 'active', warnings = '[]'::jsonb,
             input_tokens = NULL, output_tokens = NULL, generation_ms = NULL,
             updated_at = timezone('UTC', clock_timestamp())
         WHERE id = $1::bigint
@@ -394,6 +394,7 @@ async fn recompose_card(
     .bind(json!(segment.event_groups))
     .bind(&segment.model)
     .bind(&segment.prompt_version)
+    .bind(segment.interest_score)
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -408,11 +409,11 @@ pub(super) async fn persist_segment(
         r#"
         INSERT INTO briefing_segments (
             lens_id, user_id, segment_kind, blocks, markdown_raw, narration_text, source_keys,
-            event_groups, status, model, prompt_version, warnings, created_at, updated_at
+            event_groups, status, model, prompt_version, interest_score, warnings, created_at, updated_at
         )
         VALUES (
             $1::bigint::integer, $2::bigint::integer, 'card', $3, $4, $5, $6, $7,
-            'active', $8, $9, '[]'::jsonb,
+            'active', $8, $9, $10, '[]'::jsonb,
             timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
         )
         "#,
@@ -426,6 +427,7 @@ pub(super) async fn persist_segment(
     .bind(json!(segment.event_groups))
     .bind(&segment.model)
     .bind(&segment.prompt_version)
+    .bind(segment.interest_score)
     .execute(&mut **transaction)
     .await?;
     Ok(())

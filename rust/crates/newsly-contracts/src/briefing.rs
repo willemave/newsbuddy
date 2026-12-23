@@ -190,6 +190,10 @@ pub struct BriefingSegmentDto {
     #[serde(default)]
     pub kind: BriefingSegmentKind,
     pub story_group: Option<BriefingStoryGroupDto>,
+    /// General editorial interest for scored article and podcast cards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(minimum = 1, maximum = 5)]
+    pub interest_score: Option<i32>,
     pub narration_text: String,
     #[serde(default)]
     pub blocks: Vec<BriefingBlockDto>,
@@ -472,4 +476,35 @@ pub struct BriefingRefreshStatusResponse {
     pub task_id: i64,
     pub status: BriefingRefreshStatus,
     pub version: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_and_news_segments_omit_scores_and_scored_cards_round_trip() {
+        for kind in ["card", "story_group", "prose_roundup"] {
+            let wire = json!({
+                "id": 7, "created_at": "2026-12-23T00:00:00Z",
+                "status": "active", "kind": kind, "narration_text": "Summary"
+            });
+            let segment: BriefingSegmentDto = serde_json::from_value(wire).unwrap();
+            assert_eq!(segment.interest_score, None);
+            assert!(
+                serde_json::to_value(segment)
+                    .unwrap()
+                    .get("interest_score")
+                    .is_none()
+            );
+        }
+        let card: BriefingSegmentDto = serde_json::from_value(json!({
+            "id": 7, "created_at": "2026-12-23T00:00:00Z",
+            "status": "active", "narration_text": "Summary", "interest_score": 5
+        }))
+        .unwrap();
+        assert_eq!(card.kind, BriefingSegmentKind::Card);
+        assert_eq!(serde_json::to_value(card).unwrap()["interest_score"], 5);
+    }
 }

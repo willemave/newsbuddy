@@ -1,4 +1,5 @@
 mod news;
+pub(crate) use news::{CARD_CONTRACT, normalize_card_score};
 mod rejection;
 pub use news::briefing_composition_response_contract;
 pub use rejection::BriefingLayoutRejection;
@@ -274,6 +275,7 @@ impl BriefingLensName {
 pub struct GeneratedBriefingLayout {
     /// The validated passage markdown, or the rejection to feed back into the next attempt.
     pub passage: Result<String, BriefingLayoutRejection>,
+    pub interest_score: Option<i32>,
     pub model: String,
     pub usage: ProviderUsage,
     pub provider_response_id: Option<String>,
@@ -399,13 +401,17 @@ impl BriefingCompositionGateway {
                 validation_retries: 0,
             })
             .await?;
-        let passage = news::decode_composition_passage(
+        let (passage, interest_score) = match news::decode_composition_passage(
             outcome.structured_output,
             &request.tier,
             &request.sources,
-        );
+        ) {
+            Ok((markdown, score)) => (Ok(markdown), score),
+            Err(error) => (Err(error), None),
+        };
         Ok(GeneratedBriefingLayout {
             passage,
+            interest_score,
             model: outcome.model_name,
             usage: outcome.usage,
             provider_response_id: outcome.provider_response_id,
