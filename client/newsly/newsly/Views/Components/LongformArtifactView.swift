@@ -149,25 +149,19 @@ private struct ArtifactQuoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appBodyItalic)
+                .font(.editorialReadingBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let attribution = quote.attribution?.trimmingCharacters(in: .whitespacesAndNewlines),
                !attribution.isEmpty {
-                Text("- \(attribution)")
+                Text("— \(attribution)")
                     .font(.appFootnote)
                     .fontWeight(.medium)
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, 14)
-        .overlay(
-            Rectangle()
-                .fill(Color.onSurfaceTertiary.opacity(0.55))
-                .frame(width: 3),
-            alignment: .leading
-        )
+        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
     }
 }
 
@@ -179,10 +173,9 @@ private struct ArtifactEyebrowText: View {
     }
 
     var body: some View {
-        Text(title.uppercased())
+        Text(title)
             .font(.appFootnote.weight(.semibold))
             .foregroundColor(Color.onSurfaceSecondary)
-            .tracking(0.6)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

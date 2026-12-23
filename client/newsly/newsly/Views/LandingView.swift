@@ -113,7 +113,14 @@ struct LandingView: View {
             }
         }
         .padding(24)
-        .glassCard(cornerRadius: CornerRadius.card)
+        .background(
+            Color.surfaceSecondary,
+            in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
+                .strokeBorder(Color.outlineVariant, lineWidth: 1)
+        }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.bottom, 16)
     }

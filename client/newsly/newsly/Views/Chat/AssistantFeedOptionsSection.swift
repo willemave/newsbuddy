@@ -87,7 +87,7 @@ struct AssistantFeedOptionsSection: View {
                         Image(systemName: option.systemIcon)
                             .font(.appSymbol(size: 13, weight: .semibold))
                             .foregroundStyle(Color.brandPrimary)
-                        Text(option.feedTypeLabel.uppercased())
+                        Text(option.feedTypeLabel)
                             .font(.appCaption2.weight(.semibold))
                             .foregroundStyle(Color.onSurfaceSecondary)
                         Text("·")

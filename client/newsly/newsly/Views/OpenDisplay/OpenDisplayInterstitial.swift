@@ -80,7 +80,7 @@ struct OpenDisplayInterstitial: View {
             }
 
             if let meta {
-                Text(meta.uppercased())
+                Text(meta)
                     .kicker(color: .onSurfaceTertiary)
                     .padding(.top, 12)
             }

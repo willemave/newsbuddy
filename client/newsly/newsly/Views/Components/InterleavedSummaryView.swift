@@ -11,7 +11,6 @@ import SwiftUI
 private enum InterleavedDesign {
     static let sectionSpacing: CGFloat = 24
     static let insightSpacing: CGFloat = 20
-    static let quoteBarWidth: CGFloat = 3
 }
 
 struct InterleavedSummaryView: View {
@@ -21,8 +20,9 @@ struct InterleavedSummaryView: View {
         VStack(alignment: .leading, spacing: InterleavedDesign.sectionSpacing) {
             // Hook
             Text(summary.hook)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
+                .lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
 
             // Insights
@@ -37,8 +37,9 @@ struct InterleavedSummaryView: View {
                 ReaderSectionHeader("Takeaway")
 
                 Text(summary.takeaway)
-                    .font(.appBody)
+                    .font(.editorialReadingBody)
                     .foregroundColor(Color.readerBodyText)
+                    .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -48,22 +49,22 @@ struct InterleavedSummaryView: View {
     @ViewBuilder
     private func insightCard(_ insight: InterleavedInsight) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(insight.topic.uppercased())
-                .font(.readerBody.weight(.bold))
-                .foregroundColor(Color.readerBodyText)
-                .tracking(0.4)
+            Text(insight.topic)
+                .font(.appHeadline)
+                .foregroundColor(Color.onSurface)
 
             // Insight text
             Text(insight.insight)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
+                .lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
 
             // Quote (if present)
             if let quote = insight.supportingQuote, !quote.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(quote)
-                        .font(.appBodyItalic)
+                        .font(.editorialReadingBodyItalic)
                         .foregroundColor(Color.readerBodyText)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -74,19 +75,7 @@ struct InterleavedSummaryView: View {
                             .foregroundColor(Color.onSurfaceSecondary)
                     }
                 }
-                .padding(.leading, 14)
-                .overlay(
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.brandPrimary.opacity(0.8), Color.brandPrimary.opacity(0.4)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: InterleavedDesign.quoteBarWidth),
-                    alignment: .leading
-                )
+                .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
             }
         }
     }

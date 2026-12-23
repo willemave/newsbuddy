@@ -29,14 +29,13 @@ struct SourceMetadataSection: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "doc.text.magnifyingglass")
-                .font(.readerBody)
+                .font(.appBodyCompact.weight(.semibold))
                 .foregroundColor(Color.onSurfaceSecondary)
                 .accessibilityHidden(true)
 
-            Text("PAPER METADATA")
-                .font(.readerBody)
+            Text("Paper metadata")
+                .font(.appBodyCompact.weight(.semibold))
                 .foregroundColor(Color.onSurfaceSecondary)
-                .tracking(0.4)
         }
     }
 

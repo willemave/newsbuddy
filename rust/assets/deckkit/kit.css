@@ -1,4 +1,4 @@
-/* Newsly Deck Kit: Daylight. One accent (emerald) on warm paper.
+/* Newsly Deck Kit: Crisp neutral ground with editorial ink-blue accent.
    Portrait canvas 720x1280 (html.newsly-learning-deck-portrait), landscape/desktop 1280x720. */
 
 @font-face { font-family: "Newsreader"; src: url("fonts/newsreader-500.woff2") format("woff2"); font-weight: 500; font-display: block; }
@@ -9,16 +9,16 @@
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-600.woff2") format("woff2"); font-weight: 600; font-display: block; }
 
 :root {
-  --k-paper: #faf8f3;
-  --k-paper-2: #f2eee4;
-  --k-ink: #1c1b18;
-  --k-ink-2: #4a4740;
-  --k-muted: #7a756a;
-  --k-rule: #e2dccf;
-  --k-accent: #0e7a5c;
-  --k-accent-soft: #dcefe7;
-  --k-warn: #a8502a;      /* semantic only: wrong, broken, misconception */
-  --k-warn-soft: #f6e6dc;
+  --k-paper: #ffffff;
+  --k-paper-2: #f7f8fa;
+  --k-ink: #14161a;
+  --k-ink-2: #23262c;
+  --k-muted: #59606b;
+  --k-rule: #e6e8ec;
+  --k-accent: #1f3fbf;
+  --k-accent-soft: #e9eeff;
+  --k-warn: #8a2f3c;      /* semantic only: wrong, broken, misconception */
+  --k-warn-soft: #f9ebed;
   --k-serif: "Newsreader", Georgia, serif;
   --k-sans: "Inter", -apple-system, "Segoe UI", sans-serif;
   --k-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;

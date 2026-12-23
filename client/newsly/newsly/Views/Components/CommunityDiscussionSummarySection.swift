@@ -52,14 +52,12 @@ struct CommunityDiscussionSummarySection: View {
                 Text(stance)
                     .font(.appFootnote.weight(.semibold))
                     .foregroundColor(Color.onSurfaceSecondary)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Text(topic.summary)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

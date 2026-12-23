@@ -52,8 +52,8 @@ struct ChatStatusBanner: View {
             minOpacity: 0.7,
             animation: AppMotion.chatStatusPulse
         )
-        .glassEffect(glass, in: bannerShape)
-        // Glass is not hit-testable content; keep the whole banner tappable.
+        .background(bannerBackground, in: bannerShape)
+        .overlay(bannerShape.strokeBorder(Color.outlineVariant, lineWidth: 1))
         .contentShape(bannerShape)
         .applyBannerStyle(style)
         .onTapGesture {
@@ -129,16 +129,11 @@ struct ChatStatusBanner: View {
         RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
     }
 
-    private var glass: Glass {
-        // Only a completed session opens on tap, so only it gets the press response.
-        switch session.status {
-        case .completed:
-            return .floatingChrome.interactive()
-        case .processing:
-            return .floatingChrome
-        case .failed:
-            return .regular.tint(Color.statusDestructive.opacity(0.16))
+    private var bannerBackground: Color {
+        if case .failed = session.status {
+            return Color.statusDestructive.opacity(0.10)
         }
+        return Color.surfaceSecondary
     }
 }
 

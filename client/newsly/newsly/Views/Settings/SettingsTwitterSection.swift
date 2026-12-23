@@ -82,10 +82,8 @@ struct XConnectionAttentionBanner: View {
             }
             .padding(.horizontal, Spacing.rowHorizontal)
             .padding(.vertical, Spacing.rowVertical)
-            .glassEffect(
-                .regular.tint(Color.statusDestructive.opacity(0.16)).interactive(),
-                in: SettingsCardShape.shape
-            )
+            .background(Color.statusDestructive.opacity(0.08), in: SettingsCardShape.shape)
+            .overlay(SettingsCardShape.shape.strokeBorder(Color.statusDestructive.opacity(0.35), lineWidth: 1))
             .contentShape(SettingsCardShape.shape)
         }
         .buttonStyle(.plain)

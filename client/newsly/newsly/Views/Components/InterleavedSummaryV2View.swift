@@ -10,7 +10,6 @@ import SwiftUI
 private enum InterleavedV2Design {
     static let sectionSpacing: CGFloat = 20
     static let itemSpacing: CGFloat = 10
-    static let quoteBarWidth: CGFloat = 3
 }
 
 struct InterleavedSummaryV2View: View {
@@ -19,21 +18,22 @@ struct InterleavedSummaryV2View: View {
     var body: some View {
         VStack(alignment: .leading, spacing: InterleavedV2Design.sectionSpacing) {
             Text(summary.hook)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
+                .lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
 
             if !summary.keyPoints.isEmpty {
-                ReaderSectionHeader("Key Points")
+                ReaderSectionHeader("Key points")
                 VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
-                    ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { _, point in
-                        bulletRow(text: point.text)
+                    ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
+                        numberedRow(index: index + 1, text: point.text)
                     }
                 }
             }
 
             if !summary.quotes.isEmpty {
-                ReaderSectionHeader("Notable Quotes")
+                ReaderSectionHeader("Notable quotes")
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
                         quoteCard(quote)
@@ -46,14 +46,13 @@ struct InterleavedSummaryV2View: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(summary.topics) { topic in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(topic.topic.uppercased())
-                                .font(.readerBody.weight(.bold))
-                                .foregroundColor(Color.readerBodyText)
-                                .tracking(0.4)
+                            Text(topic.topic)
+                                .font(.appHeadline)
+                                .foregroundColor(Color.onSurface)
 
                             VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
-                                ForEach(Array(topic.bullets.enumerated()), id: \.offset) { _, bullet in
-                                    bulletRow(text: bullet.text)
+                                ForEach(Array(topic.bullets.enumerated()), id: \.offset) { index, bullet in
+                                    numberedRow(index: index + 1, text: bullet.text)
                                 }
                             }
                         }
@@ -64,24 +63,26 @@ struct InterleavedSummaryV2View: View {
             VStack(alignment: .leading, spacing: 8) {
                 ReaderSectionHeader("Takeaway")
                 Text(summary.takeaway)
-                    .font(.appBody)
+                    .font(.editorialReadingBody)
                     .foregroundColor(Color.readerBodyText)
+                    .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     @ViewBuilder
-    private func bulletRow(text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle()
-                .fill(Color.onSurface.opacity(0.5))
-                .frame(width: 5, height: 5)
-                .padding(.top, 7)
-                .accessibilityHidden(true)
+    private func numberedRow(index: Int, text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
+            Text("\(index)")
+                .font(.editorialTimeColumn)
+                .monospacedDigit()
+                .foregroundColor(Color.onSurfaceTertiary)
+                .frame(width: LayoutMetrics.timeColumnWidth, alignment: .leading)
             Text(text)
-                .font(.appBody)
+                .font(.editorialReadingBody)
                 .foregroundColor(Color.readerBodyText)
+                .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -90,7 +91,7 @@ struct InterleavedSummaryV2View: View {
     private func quoteCard(_ quote: Quote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
-                .font(.appBodyItalic)
+                .font(.editorialReadingBodyItalic)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -101,20 +102,8 @@ struct InterleavedSummaryV2View: View {
                     .foregroundColor(Color.onSurfaceSecondary)
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, LayoutMetrics.timeColumnWidth + LayoutMetrics.timeColumnGap)
         .padding(.vertical, 2)
-        .overlay(
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.onSurfaceTertiary.opacity(0.8), Color.onSurfaceTertiary.opacity(0.4)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: InterleavedV2Design.quoteBarWidth),
-            alignment: .leading
-        )
     }
 
     private func quoteAttributionLine(_ quote: Quote) -> String? {

@@ -163,10 +163,9 @@ struct SourcesView: View {
                 VStack(spacing: 24) {
                     if kind == .feed {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("TYPE")
+                            Text("Type")
                                 .font(.appFootnote.weight(.semibold))
                                 .foregroundStyle(Color.onSurfaceSecondary)
-                                .tracking(0.5)
 
                             FormChoicePillGroup(
                                 options: feedTypeOptions,
@@ -178,10 +177,9 @@ struct SourcesView: View {
 
                     // URL field
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("FEED URL")
+                        Text("Feed URL")
                             .font(.appFootnote.weight(.semibold))
                             .foregroundStyle(Color.onSurfaceSecondary)
-                            .tracking(0.5)
 
                         FormTextField(
                             placeholder: kind == .feed ? "https://example.com/feed" : "https://example.com/podcast/feed",
@@ -196,10 +194,9 @@ struct SourcesView: View {
 
                     // Name field
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("DISPLAY NAME")
+                        Text("Display name")
                             .font(.appFootnote.weight(.semibold))
                             .foregroundStyle(Color.onSurfaceSecondary)
-                            .tracking(0.5)
 
                         FormTextField(
                             placeholder: "Optional",
@@ -211,10 +208,9 @@ struct SourcesView: View {
 
                     if kind == .podcast {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("EPISODE LIMIT")
+                            Text("Episode limit")
                                 .font(.appFootnote.weight(.semibold))
                                 .foregroundStyle(Color.onSurfaceSecondary)
-                                .tracking(0.5)
                             FormTextField(
                                 placeholder: "1-100, optional", text: $newLimit,
                                 keyboardType: .numberPad, accessibilityLabel: "Episode limit"

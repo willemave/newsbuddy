@@ -15,10 +15,9 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack {
-            Text(title.uppercased())
+            Text(title)
                 .font(font)
                 .foregroundStyle(Color.onSurfaceSecondary)
-                .tracking(0.5)
 
             Spacer()
 

@@ -86,10 +86,9 @@ struct SourceDetailSheet: View {
 
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("INFORMATION")
+            Text("Information")
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
-                .tracking(0.5)
 
             HStack {
                 Text("Type")
@@ -115,10 +114,9 @@ struct SourceDetailSheet: View {
 
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("SETTINGS")
+            Text("Settings")
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
-                .tracking(0.5)
 
             // Active toggle
             Button {
@@ -202,10 +200,9 @@ struct SourceDetailSheet: View {
 
     private func statsCard(_ stats: ScraperConfigStats) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("STATS")
+            Text("Stats")
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.onSurfaceSecondary)
-                .tracking(0.5)
 
             statLine("Items", value: "\(stats.totalCount)")
             statLine("Ready", value: "\(stats.completedCount)")

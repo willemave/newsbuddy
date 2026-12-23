@@ -67,8 +67,6 @@ struct RelevantLinksSection: View {
                                     .font(.appCaption2)
                                     .fontWeight(.semibold)
                                     .foregroundColor(Color.onSurfaceTertiary)
-                                    .textCase(.uppercase)
-                                    .tracking(0.4)
                             }
 
                             Text(link.url)

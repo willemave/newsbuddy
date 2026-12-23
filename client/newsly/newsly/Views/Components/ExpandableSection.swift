@@ -29,13 +29,12 @@ struct ExpandableSection<Content: View>: View {
                 HStack {
                     HStack(spacing: 8) {
                         Image(systemName: icon)
-                            .font(.readerBody.weight(.bold))
+                            .font(.appBodyCompact.weight(.semibold))
                             .foregroundColor(Color.onSurface)
 
-                        Text(title.uppercased())
-                            .font(.readerBody.weight(.bold))
+                        Text(title)
+                            .font(.appBodyCompact.weight(.semibold))
                             .foregroundColor(Color.onSurface)
-                            .tracking(0.4)
                     }
 
                     Spacer()

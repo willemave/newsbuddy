@@ -64,7 +64,7 @@ export default function Fig({ theme }) {
 SVG text labels. Keep node labels short (two to five words), prefer top-down layouts in portrait,
 and split diagrams with more than about eight nodes across slides. Sequence diagrams fit
 portrait with at most three or four participants and short messages. Style an emphasized node with
-`classDef on fill:#dcefe7,stroke:#0e7a5c,stroke-width:3px` and `class NodeId on`.
+`classDef on fill:#e9eeff,stroke:#1f3fbf,stroke-width:3px` and `class NodeId on`.
 
 Every `<section>` is a flex column (top-aligned, consistent gap) inside the reader's safe area.
 Give each one a stable `id`. Content width is about 628px in portrait and 1136px in landscape.

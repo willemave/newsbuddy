@@ -29,7 +29,14 @@ struct SettingsFeedbackSheet: View {
                         .accessibilityLabel("Feedback message")
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
+                        .background(
+                            Color.surfaceSecondary,
+                            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                                .strokeBorder(Color.outlineVariant, lineWidth: 1)
+                        }
 
                     if message.isEmpty {
                         Text("What should we improve?")

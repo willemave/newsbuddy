@@ -36,7 +36,7 @@ struct TextBadge: View {
     }
 
     var body: some View {
-        Text(text.uppercased())
+        Text(text)
             .font(.appCaption2.weight(.medium))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
