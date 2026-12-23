@@ -12,19 +12,19 @@ struct BriefingAttributedTextBuilder {
         pattern: #"\[((?:[^\[\]]|\[[^\]]*\])+)\]\(((?:newsly|news)://briefing/(content|news)/(\d+))\)"#
     )
 
-    static let passageLineSpacing: CGFloat = 2
+    static let passageLineSpacing: CGFloat = 4
 
     /// Base size and ink for passage body text, before Dynamic Type scaling.
     struct BodyStyle: Equatable {
         let size: CGFloat
         let color: UIColor
 
-        static let passage = BodyStyle(size: 16, color: .appReaderBodyText)
+        static let passage = BodyStyle(size: 17, color: .appReaderBodyText)
     }
 
     /// Body font before Dynamic Type scaling; `BriefingPassageView` scales it.
     static func passageBodyFont(bold: Bool = false, size: CGFloat = BodyStyle.passage.size) -> UIFont {
-        UIFont.appSans(size: size, weight: bold ? .semibold : .regular)
+        UIFont.appSerif(size: size, weight: bold ? .semibold : .regular)
     }
 
     struct Result {

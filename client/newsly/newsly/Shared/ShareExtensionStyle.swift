@@ -6,8 +6,8 @@
 import UIKit
 
 enum ShareExtensionStyle {
-    static let bodyFamily = "Lato-Regular"
-    static let titleFamily = "Lora-Regular"
+    static let bodyFamily = "SchibstedGrotesk-Regular"
+    static let titleFamily = "SchibstedGrotesk-Regular_SemiBold"
 
     static var brandAccent: UIColor {
         ReaderPalette.selectedUIColor(\.brandPrimary)

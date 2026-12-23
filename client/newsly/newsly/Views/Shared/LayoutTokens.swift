@@ -13,6 +13,10 @@ enum LayoutMetrics {
     /// Single maximum width (including horizontal margins) for all reading
     /// columns, story lists, cards, chat timelines, and settings stacks.
     static let readingWidth: CGFloat = 640
+    /// Shared leading column for compact ages, durations, and key-point indices.
+    static let timeColumnWidth: CGFloat = 38
+    /// Gutter between the leading time/index column and body content.
+    static let timeColumnGap: CGFloat = 12
 }
 
 extension View {
@@ -58,14 +62,14 @@ struct ListRowMetrics: Equatable, Sendable {
         eyebrowSpacing: 6,
         usesCompactEyebrow: false,
         usesCompactSourceMark: false,
-        leadSpacing: 5,
-        titleFontSize: 18,
+        leadSpacing: 6,
+        titleFontSize: 16.5,
         titleLineSpacing: 1.5,
-        summaryFontSize: 14,
-        summaryLineSpacing: 2,
+        summaryFontSize: 16,
+        summaryLineSpacing: 3,
         relatedRowSpacing: 6,
-        relatedTitleFontSize: 13,
-        relatedPublisherFontSize: 12
+        relatedTitleFontSize: 13.5,
+        relatedPublisherFontSize: 13
     )
 
     static let compact = ListRowMetrics(
@@ -75,14 +79,14 @@ struct ListRowMetrics: Equatable, Sendable {
         eyebrowSpacing: 5,
         usesCompactEyebrow: true,
         usesCompactSourceMark: true,
-        leadSpacing: 3,
-        titleFontSize: 16,
+        leadSpacing: 4,
+        titleFontSize: 15,
         titleLineSpacing: 1.2,
-        summaryFontSize: 12,
-        summaryLineSpacing: 1.5,
+        summaryFontSize: 13.5,
+        summaryLineSpacing: 2,
         relatedRowSpacing: 5,
-        relatedTitleFontSize: 12,
-        relatedPublisherFontSize: 11
+        relatedTitleFontSize: 12.5,
+        relatedPublisherFontSize: 12
     )
 
     static func forDensity(_ density: ListRowDensity) -> ListRowMetrics {
@@ -93,13 +97,13 @@ struct ListRowMetrics: Equatable, Sendable {
     }
 
     var titleFont: Font {
-        .appSerif(size: titleFontSize, relativeTo: .headline, weight: .semibold)
+        .appSans(size: titleFontSize, relativeTo: .headline, weight: .semibold)
     }
 
     var summaryFont: Font {
-        .appSans(
+        .appSerif(
             size: summaryFontSize,
-            relativeTo: usesCompactEyebrow ? .caption : .subheadline,
+            relativeTo: usesCompactEyebrow ? .subheadline : .callout,
             weight: .regular
         )
     }
@@ -113,10 +117,10 @@ struct ListRowMetrics: Equatable, Sendable {
     }
 
     var relatedPublisherFont: Font {
-        .appSans(
+        .appSerifItalic(
             size: relatedPublisherFontSize,
-            relativeTo: usesCompactEyebrow ? .caption2 : .caption,
-            weight: .medium
+            relativeTo: usesCompactEyebrow ? .caption : .footnote,
+            weight: .regular
         )
     }
 

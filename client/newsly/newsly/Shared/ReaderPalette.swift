@@ -3,8 +3,8 @@
 //  newsly
 //
 //  The single, opinionated reader palette shared by SwiftUI tokens and UIKit chrome.
-//  Warm cream neutrals with one slate accent, drawn from the ensō app icon. The former
-//  multi-palette switcher was removed — there is intentionally no user-facing selection.
+//  Crisp neutral paper/ink surfaces with one ink-blue editorial accent and muted
+//  semantic type colors for Knowledge entries.
 //
 
 import SwiftUI
@@ -30,12 +30,11 @@ struct ReaderPaletteColors {
     let brandPrimaryStrong: AdaptivePaletteColor
     let brandSecondary: AdaptivePaletteColor
     let brandTertiary: AdaptivePaletteColor
+    let knowledgeChatAccent: AdaptivePaletteColor
+    let knowledgeDeckAccent: AdaptivePaletteColor
     let onSurface: AdaptivePaletteColor
     let onSurfaceSecondary: AdaptivePaletteColor
     let onSurfaceTertiary: AdaptivePaletteColor
-    /// Long-form body text. Matches onSurface by day; lifted slightly at night so body
-    /// copy reads a touch brighter than chrome. Lives here so it warms with the ramp —
-    /// it used to be hardcoded in DesignTokens and stayed cool when the palette changed.
     let readerBodyText: AdaptivePaletteColor
     let chatUserBubble: AdaptivePaletteColor
     let outlineVariant: AdaptivePaletteColor
@@ -46,45 +45,42 @@ struct ReaderPaletteColors {
     let swipeActionNeutralPrimary: AdaptivePaletteColor
     let swipeActionNeutralSecondary: AdaptivePaletteColor
     let swipeActionDestructive: AdaptivePaletteColor
-    /// Warm paper micro-backing behind transparent dark-ink favicons in dark mode.
+    /// Clean paper micro-backing behind transparent dark-ink favicons in dark mode.
     let faviconDarkRescueSurface: AdaptivePaletteColor
 }
 
 /// The app's one fixed palette. All color tokens (see DesignTokens) read from here.
 enum ReaderPalette {
     static let colors = ReaderPaletteColors(
-        // Warm cream neutrals. The previous ramp read as grey in daylight: it was light
-        // enough, but near-neutral, so it never looked like paper. Warmth carries the
-        // character here rather than lightness. Dark is a matching brown-black.
-        surfacePrimary: adaptive(light: 0xfaf6ea, dark: 0x191510),
-        surfaceSecondary: adaptive(light: 0xfffdf6, dark: 0x231e17),
-        surfaceTertiary: adaptive(light: 0xf4eedf, dark: 0x282219),
-        surfaceContainer: adaptive(light: 0xe6dfc9, dark: 0x332c1f),
-        surfaceContainerHigh: adaptive(light: 0xd8d0b7, dark: 0x3e3626),
-        surfaceContainerHighest: adaptive(light: 0xc8bfa3, dark: 0x4b422f),
-        // Slate accent, taken from the app icon's brush ring. Dark lifts the same hue
-        // rather than substituting another — #3f4c60 is invisible on a dark ground, and
-        // it lifts a little further here to clear the warmer ground.
-        brandPrimary: adaptive(light: 0x3f4c60, dark: 0x9db0cc),
-        brandPrimaryStrong: adaptive(light: 0x333e50, dark: 0xb3c3da),
-        // Secondary/tertiary are warm neutrals, not second/third hues (single-accent doctrine).
-        brandSecondary: adaptive(light: 0x716c5c, dark: 0x9d9581),
-        brandTertiary: adaptive(light: 0x757060, dark: 0x8f8876),
-        onSurface: adaptive(light: 0x24221a, dark: 0xefe9da),
-        onSurfaceSecondary: adaptive(light: 0x716c5c, dark: 0x9d9581),
-        onSurfaceTertiary: adaptive(light: 0x757060, dark: 0x8f8876),
-        readerBodyText: adaptive(light: 0x24221a, dark: 0xf3eee1),
-        chatUserBubble: adaptive(light: 0xf4ecd8, dark: 0x332b1c),
-        outlineVariant: adaptive(light: 0xe8e1cf, dark: 0x352f24),
-        borderSubtle: adaptive(light: 0xefe8d6, dark: 0x282219),
-        borderStrong: adaptive(light: 0xb9b096, dark: 0x665c45),
-        // Swipe action fills darken in dark mode so white labels clear 4.5:1 WCAG contrast
-        // (8.7/5.6 accent, 7.3/7.1 neutral A, 5.3/5.1 neutral B, 6.2 destructive).
-        swipeActionAccent: adaptive(light: 0x3f4c60, dark: 0x56688a),
-        swipeActionNeutralPrimary: adaptive(light: 0x5a5648, dark: 0x5f5848),
-        swipeActionNeutralSecondary: adaptive(light: 0x716c5c, dark: 0x766e5b),
-        swipeActionDestructive: adaptive(light: 0xaf3535, dark: 0xaf3535),
-        faviconDarkRescueSurface: adaptive(light: 0xfffdf6, dark: 0xebe5d5)
+        // Crisp neutral ground: pure white by day, deep charcoal-black at night.
+        surfacePrimary: adaptive(light: 0xffffff, dark: 0x0d0f12),
+        surfaceSecondary: adaptive(light: 0xf7f8fa, dark: 0x15181d),
+        surfaceTertiary: adaptive(light: 0xf1f3f6, dark: 0x1b1f25),
+        surfaceContainer: adaptive(light: 0xe9ecf0, dark: 0x1b1f25),
+        surfaceContainerHigh: adaptive(light: 0xdfe3e9, dark: 0x242933),
+        surfaceContainerHighest: adaptive(light: 0xd3d8e0, dark: 0x2e3440),
+        // Editorial ink-blue accent: unread ages, reading lengths, active links, Listen.
+        brandPrimary: adaptive(light: 0x1f3fbf, dark: 0x8fa8ff),
+        brandPrimaryStrong: adaptive(light: 0x18329c, dark: 0xa7bcff),
+        brandSecondary: adaptive(light: 0x59606b, dark: 0x9aa1ab),
+        brandTertiary: adaptive(light: 0x686f7a, dark: 0x828a96),
+        // Quiet semantic labels for Knowledge timeline types (Chat crimson, Deck emerald).
+        knowledgeChatAccent: adaptive(light: 0x8a2f3c, dark: 0xe39aa6),
+        knowledgeDeckAccent: adaptive(light: 0x1d6b4f, dark: 0x7fcfae),
+        onSurface: adaptive(light: 0x14161a, dark: 0xeef0f3),
+        onSurfaceSecondary: adaptive(light: 0x59606b, dark: 0x9aa1ab),
+        onSurfaceTertiary: adaptive(light: 0x686f7a, dark: 0x828a96),
+        readerBodyText: adaptive(light: 0x23262c, dark: 0xd5d9df),
+        chatUserBubble: adaptive(light: 0xf1f3f6, dark: 0x1e232c),
+        outlineVariant: adaptive(light: 0xe6e8ec, dark: 0x22262d),
+        borderSubtle: adaptive(light: 0xeef0f3, dark: 0x1b1f25),
+        borderStrong: adaptive(light: 0x14161a, dark: 0x3a4049),
+        // Swipe action fills clear 4.5:1 WCAG contrast under white labels in light and dark.
+        swipeActionAccent: adaptive(light: 0x1f3fbf, dark: 0x3b59d6),
+        swipeActionNeutralPrimary: adaptive(light: 0x474d57, dark: 0x535a66),
+        swipeActionNeutralSecondary: adaptive(light: 0x59606b, dark: 0x686f7a),
+        swipeActionDestructive: adaptive(light: 0xb33030, dark: 0xb33030),
+        faviconDarkRescueSurface: adaptive(light: 0xffffff, dark: 0xeef0f3)
     )
 
     /// Trait-aware UIColor for a palette slot. Resolves light/dark at draw time.

@@ -117,7 +117,7 @@ final class TypographyScalingTests: XCTestCase {
         let cache = SelectableMarkdownRenderCache()
         let key = SelectableMarkdownView.RenderKey(
             markdown: "**Cached** markdown",
-            baseFontName: "Lato-Regular",
+            baseFontName: "SchibstedGrotesk-Regular",
             baseFontSize: 16,
             textColorSignature: "text",
             linkColorSignature: "link",
@@ -202,14 +202,14 @@ final class BriefingAttributedTextBuilderTests: XCTestCase {
         let font = try XCTUnwrap(
             result.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
         )
-        XCTAssertEqual(font.pointSize, 16, accuracy: 0.01)
-        XCTAssertTrue(font.fontName.localizedCaseInsensitiveContains("Lato"))
+        XCTAssertEqual(font.pointSize, 17, accuracy: 0.01)
+        XCTAssertTrue(font.fontName.localizedCaseInsensitiveContains("Newsreader"))
 
         let paragraphStyle = try XCTUnwrap(
             result.attributedText.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
                 as? NSParagraphStyle
         )
-        XCTAssertEqual(paragraphStyle.lineSpacing, 2, accuracy: 0.01)
+        XCTAssertEqual(paragraphStyle.lineSpacing, 4, accuracy: 0.01)
     }
 
     func testBuildCreatesSourceLinksAndPlainText() throws {

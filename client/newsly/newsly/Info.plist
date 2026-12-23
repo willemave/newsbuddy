@@ -121,10 +121,10 @@
     <!-- Custom fonts -->
     <key>UIAppFonts</key>
     <array>
-        <string>Lato.ttf</string>
-        <string>Lato-Italic.ttf</string>
-        <string>Lora.ttf</string>
-        <string>Lora-Italic.ttf</string>
+        <string>SchibstedGrotesk.ttf</string>
+        <string>SchibstedGrotesk-Italic.ttf</string>
+        <string>Newsreader.ttf</string>
+        <string>Newsreader-Italic.ttf</string>
     </array>
 	</dict>
 </plist>

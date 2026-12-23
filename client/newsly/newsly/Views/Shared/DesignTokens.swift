@@ -52,6 +52,14 @@ extension Color {
         Color(UIColor.appChromeAccent)
     }
 
+    // Knowledge semantic type accents (Chat crimson, Deck emerald).
+    static var knowledgeChatAccent: Color {
+        Color(ReaderPalette.selectedUIColor(\.knowledgeChatAccent))
+    }
+    static var knowledgeDeckAccent: Color {
+        Color(ReaderPalette.selectedUIColor(\.knowledgeDeckAccent))
+    }
+
     // Editorial text colors.
     static var onSurface: Color {
         Color(UIColor.appOnSurface)
@@ -139,10 +147,60 @@ extension Color {
 // MARK: - Typography
 
 enum AppFontFamily {
-    static let sans = "Lato-Regular"
-    static let sansItalic = "Lato-Italic"
-    static let serif = "Lora-Regular"
-    static let serifItalic = "Lora-Italic"
+    static let sans = "SchibstedGrotesk-Regular"
+    static let sansItalic = "SchibstedGrotesk-Italic"
+    static let serif = "Newsreader16pt-Regular"
+    static let serifItalic = "Newsreader16pt-Italic"
+
+    static func sansPostScriptName(for weight: Font.Weight) -> String {
+        switch weight {
+        case .medium: return "SchibstedGrotesk-Regular_Medium"
+        case .semibold: return "SchibstedGrotesk-Regular_SemiBold"
+        case .bold, .heavy, .black: return "SchibstedGrotesk-Regular_Bold"
+        default: return sans
+        }
+    }
+
+    static func sansItalicPostScriptName(for weight: Font.Weight) -> String {
+        switch weight {
+        case .medium: return "SchibstedGrotesk-Italic_Medium-Italic"
+        case .semibold: return "SchibstedGrotesk-Italic_SemiBold-Italic"
+        case .bold, .heavy, .black: return "SchibstedGrotesk-Italic_Bold-Italic"
+        default: return sansItalic
+        }
+    }
+
+    static func serifPostScriptName(for weight: Font.Weight) -> String {
+        switch weight {
+        case .medium: return "NewsreaderRoman-Medium"
+        case .semibold: return "NewsreaderRoman-SemiBold"
+        case .bold, .heavy, .black: return "NewsreaderRoman-Bold"
+        default: return serif
+        }
+    }
+
+    static func serifItalicPostScriptName(for weight: Font.Weight) -> String {
+        switch weight {
+        case .medium: return "NewsreaderItalic-Medium"
+        case .semibold: return "NewsreaderItalic-SemiBold"
+        case .bold, .heavy, .black: return "NewsreaderItalic-Bold"
+        default: return serifItalic
+        }
+    }
+
+    static func uiSansPostScriptName(for weight: UIFont.Weight) -> String {
+        if weight >= .bold { return "SchibstedGrotesk-Regular_Bold" }
+        if weight >= .semibold { return "SchibstedGrotesk-Regular_SemiBold" }
+        if weight >= .medium { return "SchibstedGrotesk-Regular_Medium" }
+        return sans
+    }
+
+    static func uiSerifPostScriptName(for weight: UIFont.Weight) -> String {
+        if weight >= .bold { return "NewsreaderRoman-Bold" }
+        if weight >= .semibold { return "NewsreaderRoman-SemiBold" }
+        if weight >= .medium { return "NewsreaderRoman-Medium" }
+        return serif
+    }
 }
 
 extension Font {
@@ -151,7 +209,7 @@ extension Font {
         relativeTo textStyle: Font.TextStyle = .body,
         weight: Font.Weight = .regular
     ) -> Font {
-        Font.custom(AppFontFamily.sans, size: size, relativeTo: textStyle).weight(weight)
+        Font.custom(AppFontFamily.sansPostScriptName(for: weight), size: size, relativeTo: textStyle)
     }
 
     static func appSansItalic(
@@ -159,15 +217,15 @@ extension Font {
         relativeTo textStyle: Font.TextStyle = .body,
         weight: Font.Weight = .regular
     ) -> Font {
-        Font.custom(AppFontFamily.sansItalic, size: size, relativeTo: textStyle).weight(weight)
+        Font.custom(AppFontFamily.sansItalicPostScriptName(for: weight), size: size, relativeTo: textStyle)
     }
 
     static func appSerif(
         size: CGFloat,
-        relativeTo textStyle: Font.TextStyle = .title,
+        relativeTo textStyle: Font.TextStyle = .body,
         weight: Font.Weight = .regular
     ) -> Font {
-        Font.custom(AppFontFamily.serif, size: size, relativeTo: textStyle).weight(weight)
+        Font.custom(AppFontFamily.serifPostScriptName(for: weight), size: size, relativeTo: textStyle)
     }
 
     static func appSerifItalic(
@@ -175,63 +233,75 @@ extension Font {
         relativeTo textStyle: Font.TextStyle = .body,
         weight: Font.Weight = .regular
     ) -> Font {
-        Font.custom(AppFontFamily.serifItalic, size: size, relativeTo: textStyle).weight(weight)
+        Font.custom(AppFontFamily.serifItalicPostScriptName(for: weight), size: size, relativeTo: textStyle)
     }
 
     static func appSymbol(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         Font.system(size: size, weight: weight)
     }
 
-    // Unified role-based type scale: serif for editorial display/headlines, sans for controls/body/metadata.
-    static let appMasthead = Font.appSerif(size: 44, relativeTo: .largeTitle, weight: .semibold)
-    static let appDisplay = Font.appSerif(size: 40, relativeTo: .largeTitle, weight: .semibold)
-    static let appLargeTitle = Font.appSerif(size: 34, relativeTo: .largeTitle, weight: .semibold)
-    static let appTitle = Font.appSerif(size: 28, relativeTo: .title, weight: .semibold)
-    static let appTitle2 = Font.appSerif(size: 22, relativeTo: .title2, weight: .semibold)
-    static let appTitle3 = Font.appSerif(size: 20, relativeTo: .title3, weight: .semibold)
-    static let appHeadline = Font.appSerif(size: 18, relativeTo: .headline, weight: .semibold)
+    // Unified role-based type scale: Schibsted Grotesk for display, headlines, controls,
+    // and tabular metadata; Newsreader for calm long-form reading prose, summary decks,
+    // quotes, and italic publisher credits.
+    static let appMasthead = Font.appSans(size: 34, relativeTo: .largeTitle, weight: .bold)
+    static let appDisplay = Font.appSans(size: 34, relativeTo: .largeTitle, weight: .bold)
+    static let appLargeTitle = Font.appSans(size: 30, relativeTo: .largeTitle, weight: .bold)
+    static let appTitle = Font.appSans(size: 27, relativeTo: .title, weight: .bold)
+    static let appTitle2 = Font.appSans(size: 23, relativeTo: .title2, weight: .bold)
+    static let appTitle3 = Font.appSans(size: 19, relativeTo: .title3, weight: .bold)
+    static let appHeadline = Font.appSans(size: 16.5, relativeTo: .headline, weight: .semibold)
 
-    static let appControl = Font.appSans(size: 17, relativeTo: .body)
+    // Dedicated editorial surface roles (avoids inline size literals outside token files).
+    static let editorialLeadTitle = Font.appSans(size: 23, relativeTo: .title2, weight: .bold)
+    static let editorialStoryTitle = Font.appSans(size: 16.5, relativeTo: .headline, weight: .semibold)
+    static let editorialGridWideTitle = Font.appSans(size: 19, relativeTo: .title3, weight: .bold)
+    static let editorialGridTileTitle = Font.appSans(size: 15, relativeTo: .subheadline, weight: .semibold)
+    static let editorialReadingBody = Font.appSerif(size: 17.5, relativeTo: .body, weight: .regular)
+    static let editorialReadingBodyItalic = Font.appSerifItalic(size: 17, relativeTo: .body, weight: .regular)
+    static let editorialSummaryDeck = Font.appSerif(size: 16, relativeTo: .callout, weight: .regular)
+    static let editorialCompactDeck = Font.appSerif(size: 14.5, relativeTo: .subheadline, weight: .regular)
+    static let editorialRelatedPublisher = Font.appSerifItalic(size: 13, relativeTo: .footnote, weight: .regular)
+    static let editorialTimeColumn = Font.appSans(size: 12.5, relativeTo: .caption, weight: .medium)
+    static let editorialActionLabel = Font.appSans(size: 14, relativeTo: .subheadline, weight: .medium)
+
+    static let appControl = Font.appSans(size: 16, relativeTo: .body, weight: .medium)
     static let appBody = Font.appSans(size: 16, relativeTo: .body)
     static let appBodyItalic = Font.appSansItalic(size: 16, relativeTo: .body)
     static let appSubheadline = Font.appSans(size: 15, relativeTo: .subheadline)
     static let appSubheadlineItalic = Font.appSansItalic(size: 15, relativeTo: .subheadline)
     static let appBodyCompact = Font.appSans(size: 14, relativeTo: .subheadline)
     static let appFootnote = Font.appSans(size: 13, relativeTo: .footnote)
-    static let appCaption = Font.appSans(size: 12, relativeTo: .caption)
-    static let appCaption2 = Font.appSans(size: 11, relativeTo: .caption2)
-    static let appKicker = Font.appSans(size: 10, relativeTo: .caption2, weight: .semibold)
-    static let appMicro = Font.appSans(size: 9, relativeTo: .caption2, weight: .bold)
+    static let appCaption = Font.appSans(size: 12.5, relativeTo: .caption)
+    static let appCaption2 = Font.appSans(size: 11.5, relativeTo: .caption2)
+    static let appKicker = Font.appSans(size: 12, relativeTo: .caption, weight: .medium)
+    static let appMicro = Font.appSans(size: 10.5, relativeTo: .caption2, weight: .semibold)
 
     // UIKit-bridged reading/chat body fonts (paired with UIFont.chatBody and UIFont.appReaderBody).
-    static let chatBody = Font.appSans(size: 13, relativeTo: .callout)
-    static let readerBody = Font.appSans(size: ReaderContentStyle.bodyFontSize, relativeTo: .body)
-        .weight(ReaderContentStyle.bodyFontWeight)
+    static let chatBody = Font.appSans(size: 14, relativeTo: .callout)
+    static let readerBody = Font.appSerif(size: ReaderContentStyle.bodyFontSize, relativeTo: .body, weight: ReaderContentStyle.bodyFontWeight)
 }
 
 extension UIFont {
-    static var chatBody: UIFont { appSans(size: 13) }
+    static var chatBody: UIFont { appSans(size: 14) }
 
     static func appSerif(size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-        let baseFont = UIFont(name: AppFontFamily.serif, size: size)
-            ?? UIFont.systemFont(ofSize: size, weight: weight)
-        let descriptor = baseFont.fontDescriptor.addingAttributes([
-            .traits: [UIFontDescriptor.TraitKey.weight: weight.rawValue]
-        ])
-        return UIFont(descriptor: descriptor, size: size)
+        let name = AppFontFamily.uiSerifPostScriptName(for: weight)
+        if let font = UIFont(name: name, size: size) {
+            return font
+        }
+        return UIFont.systemFont(ofSize: size, weight: weight)
     }
 
     static func appSans(size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
-        let baseFont = UIFont(name: AppFontFamily.sans, size: size)
-            ?? UIFont.systemFont(ofSize: size, weight: weight)
-        let descriptor = baseFont.fontDescriptor.addingAttributes([
-            .traits: [UIFontDescriptor.TraitKey.weight: weight.rawValue]
-        ])
-        return UIFont(descriptor: descriptor, size: size)
+        let name = AppFontFamily.uiSansPostScriptName(for: weight)
+        if let font = UIFont(name: name, size: size) {
+            return font
+        }
+        return UIFont.systemFont(ofSize: size, weight: weight)
     }
 
     static var appReaderBody: UIFont {
-        UIFont.appSans(
+        UIFont.appSerif(
             size: ReaderContentStyle.bodyFontSize,
             weight: ReaderContentStyle.uiBodyFontWeight
         )
@@ -242,19 +312,19 @@ extension UIFont {
 enum ReaderContentStyle {
     static let bodyFontWeight: Font.Weight = .regular
     static let uiBodyFontWeight: UIFont.Weight = .regular
-    static let bodyFontSize: CGFloat = 15
+    static let bodyFontSize: CGFloat = 17
 }
 
 // MARK: - Corner Radius
 
 enum CornerRadius {
     /// Cards and top-level containers.
-    static let card: CGFloat = 24
+    static let card: CGFloat = 14
     /// Standalone controls, banners, inputs, and toasts sitting on a screen surface.
-    static let control: CGFloat = 14
+    static let control: CGFloat = 10
     /// Thumbnails, chips, and controls nested inside a card or bar.
-    static let nestedControl: CGFloat = 8
-    /// Compact marks, status badges, and placeholder bars.
+    static let nestedControl: CGFloat = 6
+    /// Compact marks, editorial grid imagery, and placeholder bars.
     static let badge: CGFloat = 4
 }
 
@@ -450,10 +520,9 @@ enum AppRowFamily {
 // MARK: - Kicker Labels
 
 extension Text {
-    /// Shared uppercase micro-label style: masthead dates, day delimiters, and metadata rows.
+    /// Shared quiet metadata style: sentence-case labels, dates, and day dividers.
     func kicker(color: Color = .onSurfaceSecondary) -> some View {
         font(.appKicker)
-            .tracking(1.5)
             .foregroundStyle(color)
     }
 }
