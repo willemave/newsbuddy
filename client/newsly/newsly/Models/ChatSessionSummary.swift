@@ -198,7 +198,7 @@ struct ChatSessionSummary: Identifiable, Hashable {
         case "openai":
             return "brain.head.profile"
         case "anthropic":
-            return "sparkles"
+            return "cpu"
         case "google":
             return "diamond"
         case "deep_research":

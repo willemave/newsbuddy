@@ -235,7 +235,7 @@ extension BriefingViewModel {
                 OpenDisplayRail.Item(
                     destination: .startHere,
                     title: "Welcome",
-                    systemImage: "sparkles",
+                    systemImage: "book.pages",
                     badge: 0,
                     accessibilityIdentifier: "open.rail.start_here"
                 )

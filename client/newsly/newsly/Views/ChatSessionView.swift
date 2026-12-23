@@ -268,7 +268,8 @@ private struct ChatSessionContent: View {
                 .font(.appSymbol(size: 15, weight: .semibold))
                 .foregroundStyle(Color.onSurface)
                 .frame(width: DetailDesign.floatingBackButtonSize, height: DetailDesign.floatingBackButtonSize)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .background(Color.surfaceSecondary, in: Circle())
+                .overlay(Circle().strokeBorder(Color.outlineVariant, lineWidth: 1))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

@@ -55,12 +55,17 @@ struct ChatComposerDock: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        // One glass dock that messages scroll beneath; it warms toward the
-        // destructive tint while recording instead of outlining the field.
-        .glassEffect(
-            isRecording ? .regular.tint(Color.statusDestructive.opacity(0.18)) : .floatingChrome,
+        .background(
+            isRecording ? Color.statusDestructive.opacity(0.08) : Color.surfaceSecondary,
             in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
         )
+        .overlay {
+            RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
+                .strokeBorder(
+                    isRecording ? Color.statusDestructive.opacity(0.4) : Color.outlineVariant,
+                    lineWidth: 1
+                )
+        }
         .animation(AppMotion.subtle, value: isRecording)
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .readingWidth()

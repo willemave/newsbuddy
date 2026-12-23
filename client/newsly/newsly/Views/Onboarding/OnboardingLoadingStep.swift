@@ -250,11 +250,11 @@ private struct FinalizingSparkle: View {
     @State private var breathing = false
 
     var body: some View {
-        Image(systemName: "sparkles")
-            .font(.appSymbol(size: 12, weight: .semibold))
-            .foregroundStyle(Color.onboardingSelectionAccent)
-            .scaleEffect(breathing ? 1.12 : 0.92)
-            .opacity(breathing ? 1.0 : 0.78)
+        Circle()
+            .fill(Color.onboardingSelectionAccent)
+            .frame(width: 7, height: 7)
+            .scaleEffect(breathing ? 1.18 : 0.86)
+            .opacity(breathing ? 1.0 : 0.55)
             .onAppear {
                 guard !reduceMotion else { return }
                 withAnimation(AppMotion.finalizingPulse) {

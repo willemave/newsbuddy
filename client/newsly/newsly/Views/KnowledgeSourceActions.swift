@@ -179,10 +179,8 @@ struct KnowledgeSourceShortcutButton: View {
     var body: some View {
         Button(action: perform) {
             Image(systemName: action.systemImage)
-                .font(.appSymbol(size: 12, weight: .semibold))
-                .foregroundStyle(Color.brandPrimary)
-                .frame(width: 30, height: 30)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .font(.appSymbol(size: 13, weight: .medium))
+                .foregroundStyle(Color.onSurfaceSecondary)
                 .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
         }

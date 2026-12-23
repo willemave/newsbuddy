@@ -104,7 +104,7 @@ struct ProcessSummaryRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "list.bullet")
                         .font(.appCaption2)
                     Text(message.processSummaryText)
                         .lineLimit(isExpanded ? nil : 1)

@@ -30,7 +30,7 @@ enum ChatModelProvider: String, Codable, CaseIterable {
         case .openai:
             return "brain.head.profile"
         case .anthropic:
-            return "sparkles"
+            return "cpu"
         case .deep_research:
             return "magnifyingglass.circle.fill"
         }
