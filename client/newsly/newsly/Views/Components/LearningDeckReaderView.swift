@@ -357,17 +357,11 @@ private struct LearningDeckReaderContent: View {
                 dismiss()
             }
         } label: {
-            ZStack {
-                Circle()
-                    .fill(Color.surfacePrimary.opacity(0.001))
-                Image(systemName: "xmark")
-                    .font(.appSymbol(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.onSurface)
-            }
-            .frame(width: 44, height: 44)
-            .learningDeckReaderCircleSurface(tint: Color.surfacePrimary, isEnabled: true)
-            .appShadow(.subtle)
-            .contentShape(Circle())
+            Image(systemName: "xmark")
+                .font(.appSymbol(size: 17, weight: .semibold))
+                .foregroundStyle(Color.onSurface)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close")
@@ -375,7 +369,7 @@ private struct LearningDeckReaderContent: View {
     }
 
     private func actionCluster(isLandscape: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             actionButton("square.grid.2x2", label: "Slide overview") {
                 webController.toggleOverview()
             }
@@ -385,10 +379,6 @@ private struct LearningDeckReaderContent: View {
                 }
             }
         }
-        .padding(.horizontal, 4)
-        .frame(height: 40)
-        .learningDeckReaderCapsuleSurface(tint: Color.surfacePrimary, isEnabled: true)
-        .appShadow(.subtle)
     }
 
     private func actionButton(
@@ -398,9 +388,9 @@ private struct LearningDeckReaderContent: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.appSymbol(size: 14, weight: .semibold))
+                .font(.appSymbol(size: 16, weight: .medium))
                 .foregroundStyle(Color.onSurface)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -408,27 +398,12 @@ private struct LearningDeckReaderContent: View {
     }
 
     private func progressPill(_ progress: (current: Int, total: Int, fraction: Double)) -> some View {
-        HStack(spacing: 8) {
-            Text("\(progress.current) / \(progress.total)")
-                .font(.appCaption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Color.onSurface)
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.outlineVariant.opacity(0.4))
-                    .frame(width: 44, height: 3)
-                Capsule()
-                    .fill(Color.brandPrimary)
-                    .frame(width: max(2, CGFloat(progress.fraction) * 44), height: 3)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .learningDeckReaderCapsuleSurface(tint: Color.surfacePrimary, isEnabled: false)
-        .appShadow(.subtle)
-        .animation(AppMotion.subtle, value: progress.current)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Slide \(progress.current) of \(progress.total)")
+        Text("\(progress.current) / \(progress.total)")
+            .font(.editorialTimeColumn)
+            .foregroundStyle(Color.onSurfaceSecondary)
+            .animation(AppMotion.subtle, value: progress.current)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Slide \(progress.current) of \(progress.total)")
     }
 
     private func pillButton(

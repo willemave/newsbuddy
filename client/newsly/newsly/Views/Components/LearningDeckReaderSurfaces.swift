@@ -6,15 +6,6 @@
 import SwiftUI
 
 extension View {
-    func learningDeckReaderCircleSurface(tint: Color, isEnabled: Bool) -> some View {
-        glassSurface(
-            in: Circle(),
-            tint: tint,
-            opacity: 0.18,
-            interactive: isEnabled
-        )
-    }
-
     func learningDeckReaderCapsuleSurface(tint: Color, isEnabled: Bool) -> some View {
         glassSurface(
             in: Capsule(),

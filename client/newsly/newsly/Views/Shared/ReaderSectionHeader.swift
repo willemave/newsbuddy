@@ -36,7 +36,6 @@ struct EditorialColumnLabel: View {
     var body: some View {
         Text(text)
             .font(.editorialTimeColumn)
-            .monospacedDigit()
             .foregroundStyle(Color.onSurfaceTertiary)
             .lineLimit(1)
             .minimumScaleFactor(0.68)

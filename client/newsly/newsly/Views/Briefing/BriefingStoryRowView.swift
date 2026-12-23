@@ -206,6 +206,7 @@ struct BriefingStoryRowView: View {
     let story: BriefingStoryRowModel
     let prominence: Prominence
     let isSelected: Bool
+    var showsTimeLabel: Bool = true
     var savedSources: BriefingSavedSources?
     let onOpenSource: (String) -> Void
     var onSourceAction: ((String, BriefingSourceAction) -> Void)?
@@ -296,12 +297,13 @@ struct BriefingStoryRowView: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
                 if showsAgeColumn {
-                    Text(age)
-                        .font(.editorialTimeColumn.monospacedDigit())
+                    Text(showsTimeLabel ? age : "")
+                        .font(.editorialTimeColumn)
                         .foregroundStyle(isRead ? Color.onSurfaceTertiary : Color.brandPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(width: LayoutMetrics.timeColumnWidth, alignment: .leading)
+                        .accessibilityHidden(!showsTimeLabel)
                 }
 
                 VStack(alignment: .leading, spacing: prominence == .lead ? 6 : metrics.leadSpacing) {

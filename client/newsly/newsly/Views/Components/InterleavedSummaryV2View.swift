@@ -76,7 +76,6 @@ struct InterleavedSummaryV2View: View {
         HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
             Text("\(index)")
                 .font(.editorialTimeColumn)
-                .monospacedDigit()
                 .foregroundColor(Color.onSurfaceTertiary)
                 .frame(width: LayoutMetrics.timeColumnWidth, alignment: .leading)
             Text(text)

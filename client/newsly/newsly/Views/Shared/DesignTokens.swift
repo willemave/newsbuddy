@@ -233,6 +233,32 @@ extension Font {
         Font.custom(AppFontFamily.serifItalicPostScriptName(for: weight), size: size, relativeTo: textStyle)
     }
 
+    static func appSansTabular(
+        size: CGFloat,
+        relativeTo textStyle: Font.TextStyle = .caption,
+        weight: Font.Weight = .regular
+    ) -> Font {
+        let baseName = AppFontFamily.sansPostScriptName(for: weight)
+        let descriptor = UIFontDescriptor(name: baseName, size: size).addingAttributes([
+            .featureSettings: [
+                [
+                    UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                    UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector,
+                ]
+            ]
+        ])
+        let uiTextStyle: UIFont.TextStyle = switch textStyle {
+        case .caption: .caption1
+        case .caption2: .caption2
+        case .footnote: .footnote
+        case .subheadline: .subheadline
+        case .callout: .callout
+        default: .body
+        }
+        let font = UIFont(descriptor: descriptor, size: size)
+        return Font(UIFontMetrics(forTextStyle: uiTextStyle).scaledFont(for: font))
+    }
+
     static func appSymbol(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         Font.system(size: size, weight: weight)
     }
@@ -258,7 +284,7 @@ extension Font {
     static let editorialSummaryDeck = Font.appSerif(size: 16, relativeTo: .callout, weight: .regular)
     static let editorialCompactDeck = Font.appSerif(size: 14.5, relativeTo: .subheadline, weight: .regular)
     static let editorialRelatedPublisher = Font.appSerifItalic(size: 13, relativeTo: .footnote, weight: .regular)
-    static let editorialTimeColumn = Font.appSans(size: 12.5, relativeTo: .caption, weight: .medium)
+    static let editorialTimeColumn = Font.appSansTabular(size: 12.5, relativeTo: .caption, weight: .medium)
     static let editorialActionLabel = Font.appSans(size: 14, relativeTo: .subheadline, weight: .medium)
 
     static let appControl = Font.appSans(size: 16, relativeTo: .body, weight: .medium)
@@ -271,7 +297,7 @@ extension Font {
     static let appCaption = Font.appSans(size: 12.5, relativeTo: .caption)
     static let appCaption2 = Font.appSans(size: 11.5, relativeTo: .caption2)
     static let appKicker = Font.appSans(size: 12, relativeTo: .caption, weight: .medium)
-    static let appMicro = Font.appSans(size: 10.5, relativeTo: .caption2, weight: .semibold)
+    static let appMicro = Font.appSansTabular(size: 10.5, relativeTo: .caption2, weight: .semibold)
 
     // UIKit-bridged reading/chat body fonts (paired with UIFont.chatBody and UIFont.appReaderBody).
     static let chatBody = Font.appSans(size: 14, relativeTo: .callout)

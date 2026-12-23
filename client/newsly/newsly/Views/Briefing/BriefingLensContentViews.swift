@@ -352,9 +352,15 @@ struct BriefingLensPageView: View, Equatable {
                                 ForEach(Array(renderModel.segments.enumerated()), id: \.element.id) { index, segmentModel in
                                     let previousSelected = index > 0 && isSelected(renderModel.segments[index - 1])
                                     let currentSelected = isSelected(segmentModel)
+                                    let startsDayGroup = renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id)
+                                    let showsTimeLabel = Self.shouldShowStoryTime(
+                                        at: index,
+                                        in: renderModel.segments,
+                                        startsDayGroup: startsDayGroup
+                                    )
                                     VStack(alignment: .leading, spacing: 0) {
                                         if segmentModel.segment.id != firstSegmentID,
-                                           !renderModel.timelineSeparatorSegmentIDs.contains(segmentModel.segment.id),
+                                           !startsDayGroup,
                                            !previousSelected,
                                            !currentSelected {
                                             HairlineRule(
@@ -362,7 +368,12 @@ struct BriefingLensPageView: View, Equatable {
                                                 trailingInset: Spacing.appHorizontalMargin
                                             )
                                         }
-                                        segmentRow(segmentModel, in: renderModel, firstSegmentID: firstSegmentID)
+                                        segmentRow(
+                                            segmentModel,
+                                            in: renderModel,
+                                            firstSegmentID: firstSegmentID,
+                                            showsStoryTimeLabel: showsTimeLabel
+                                        )
                                     }
                                     .readingWidth(readingWidth)
                                 }
@@ -582,10 +593,25 @@ struct BriefingLensPageView: View, Equatable {
             }
     }
 
+    private static func shouldShowStoryTime(
+        at index: Int,
+        in segments: [BriefingSegmentRenderModel],
+        startsDayGroup: Bool
+    ) -> Bool {
+        guard index > 0, !startsDayGroup,
+              let currentDate = segments[index].storyRow?.newestPublishedAt,
+              let previousDate = segments[index - 1].storyRow?.newestPublishedAt else {
+            return true
+        }
+        return BriefingStoryRowModel.columnAge(from: currentDate)
+            != BriefingStoryRowModel.columnAge(from: previousDate)
+    }
+
     private func segmentRow(
         _ segmentModel: BriefingSegmentRenderModel,
         in renderModel: BriefingLensRenderModel,
-        firstSegmentID: Int?
+        firstSegmentID: Int?,
+        showsStoryTimeLabel: Bool = true
     ) -> some View {
         let segment = segmentModel.segment
         return VStack(alignment: .leading, spacing: renderModel.usesStoryGroups ? 0 : 16) {
@@ -602,7 +628,11 @@ struct BriefingLensPageView: View, Equatable {
             }
 
             trackedSegment(segmentModel, firstSegmentID: firstSegmentID) {
-                segmentView(segmentModel, firstSegmentID: firstSegmentID)
+                segmentView(
+                    segmentModel,
+                    firstSegmentID: firstSegmentID,
+                    showsStoryTimeLabel: showsStoryTimeLabel
+                )
             }
         }
     }
@@ -618,7 +648,8 @@ struct BriefingLensPageView: View, Equatable {
     @ViewBuilder
     private func segmentView(
         _ segmentModel: BriefingSegmentRenderModel,
-        firstSegmentID: Int?
+        firstSegmentID: Int?,
+        showsStoryTimeLabel: Bool = true
     ) -> some View {
         if let storyRow = segmentModel.storyRow {
             BriefingStoryRowView(
@@ -626,6 +657,7 @@ struct BriefingLensPageView: View, Equatable {
                 story: storyRow,
                 prominence: segmentModel.id == leadStoryID(firstSegmentID) ? .lead : .index,
                 isSelected: isSelected(segmentModel),
+                showsTimeLabel: showsStoryTimeLabel,
                 savedSources: savedSources,
                 onOpenSource: onOpenSource,
                 onSourceAction: onSourceAction,
@@ -821,8 +853,8 @@ private struct BriefingTimelineSeparator: View {
 
             if showsTime {
                 Text(stamp.time)
-                    .monospacedDigit()
-                    .kicker(color: .sectionDelimiter)
+                    .font(.editorialTimeColumn)
+                    .foregroundStyle(Color.sectionDelimiter)
             }
         }
         .accessibilityElement(children: .ignore)

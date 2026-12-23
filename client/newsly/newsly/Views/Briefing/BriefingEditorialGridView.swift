@@ -177,7 +177,7 @@ struct BriefingEditorialTile: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             if let length = card.compactLength {
                 Text(length)
-                    .font(.editorialTimeColumn.monospacedDigit())
+                    .font(.editorialTimeColumn)
                     .foregroundStyle(isRead ? Color.onSurfaceTertiary : Color.brandPrimary)
                     .layoutPriority(1)
             }

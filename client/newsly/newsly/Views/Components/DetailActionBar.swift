@@ -64,7 +64,7 @@ struct DetailActionBar: View {
         let isSaved = !isNews && content.isSavedToKnowledge
         Button(action: isNews ? onConvertLinkedArticle : onToggleKnowledgeSave) {
             label(isSaved ? "Saved" : "Save", icon: isSaved ? "bookmark.fill" : "bookmark", loading: isConverting)
-                .foregroundStyle(Color.brandPrimary)
+                .foregroundStyle(isSaved ? Color.brandPrimary : Color.onSurface)
         }
         .disabled(isConverting)
         .accessibilityIdentifier(isNews ? "content.action.convert" : "content.action.knowledge")

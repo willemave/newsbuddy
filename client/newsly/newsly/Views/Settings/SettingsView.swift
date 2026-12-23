@@ -85,6 +85,7 @@ struct SettingsView: View {
                         .accessibilityLabel("Close Settings")
                         .accessibilityIdentifier("settings.close")
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
         .alert("Settings", isPresented: $showingAlert) {

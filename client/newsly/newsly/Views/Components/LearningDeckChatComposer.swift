@@ -81,15 +81,18 @@ struct LearningDeckChatVoiceButton: View {
             Group {
                 if viewModel.isVoiceTranscribing || viewModel.voiceState == .starting {
                     ProgressView().tint(Color.brandPrimary)
+                } else if viewModel.isVoiceRecording {
+                    Image(systemName: "stop.fill")
+                        .font(.appSymbol(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.statusDestructive)
                 } else {
-                    Image(systemName: viewModel.isVoiceRecording ? "stop.fill" : "mic.fill")
-                        .font(.appSymbol(size: 18, weight: .semibold))
+                    Image(systemName: "mic")
+                        .font(.appSymbol(size: 19, weight: .medium))
                         .foregroundStyle(Color.brandPrimary)
                 }
             }
             .frame(width: 44, height: 44)
-            .background(Color.surfaceSecondary, in: Circle())
-            .contentShape(Circle())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(viewModel.voiceInput.isActionInFlight || viewModel.isVoiceTranscribing)

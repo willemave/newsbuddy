@@ -16,9 +16,8 @@ struct CountBadge: View {
 
     var body: some View {
         Text("\(count)")
-            .font(.appBodyCompact.weight(.medium))
+            .font(.appSansTabular(size: 14, relativeTo: .subheadline, weight: .medium))
             .foregroundStyle(color)
-            .monospacedDigit()
             .contentTransition(.numericText(value: Double(count)))
             .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle), value: count)
     }

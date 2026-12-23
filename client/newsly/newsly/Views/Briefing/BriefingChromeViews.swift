@@ -169,11 +169,11 @@ private extension View {
                 .frame(width: 12)
                 Rectangle()
                 LinearGradient(
-                    colors: [.black, .black.opacity(0)],
+                    colors: [.black, .black.opacity(0.65), .black.opacity(0)],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
-                .frame(width: 24)
+                .frame(width: 48)
                 if trailingClearance > 0 {
                     Color.clear.frame(width: trailingClearance)
                 }
