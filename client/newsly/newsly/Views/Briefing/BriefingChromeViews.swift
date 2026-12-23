@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// Top-level pills: one aggregate "News" pill plus every fixed (podcasts /
+/// Top-level tabs: one aggregate "News" tab plus every fixed (podcasts /
 /// articles) lens. Lives above the pager so it stays put while pages swipe.
-// Pill rows deliberately use no `GlassEffectContainer`. Inside one, a tint
-// change on the selected pill morphed through its neighbours (an unselected
-// pill flashed bright mid-switch), even with zero merge distance.
-
 struct BriefingTierStrip: View {
     let viewModel: BriefingViewModel
     let onSelectNews: () -> Void
@@ -14,9 +10,9 @@ struct BriefingTierStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 20) {
                 if !viewModel.newsLenses.isEmpty {
-                    BriefingStripPill(
+                    BriefingStripTab(
                         title: "News",
                         unreadCount: viewModel.newsUnreadSourceCount,
                         isSelected: viewModel.isNewsTierSelected,
@@ -26,7 +22,7 @@ struct BriefingTierStrip: View {
                 }
 
                 ForEach(viewModel.fixedLenses, id: \.key) { lens in
-                    BriefingStripPill(
+                    BriefingStripTab(
                         title: lens.title,
                         unreadCount: lens.unreadSourceCount,
                         isSelected: lens.key == viewModel.selectedLensKey,
@@ -40,9 +36,8 @@ struct BriefingTierStrip: View {
                 }
             }
             .padding(.horizontal, Spacing.appHorizontalMargin)
-            .padding(.vertical, 10)
         }
-        .briefingStripEdgeFade()
+        .briefingTabStripStyle()
         .accessibilityIdentifier("briefing.lenses")
     }
 }
@@ -59,8 +54,8 @@ struct BriefingFirstRunStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                BriefingStripPill(
+            HStack(spacing: 20) {
+                BriefingStripTab(
                     title: "Welcome",
                     unreadCount: 0,
                     isSelected: viewModel.isStartHereSelected,
@@ -70,7 +65,7 @@ struct BriefingFirstRunStrip: View {
                 }
 
                 ForEach(viewModel.orderedLenses, id: \.key) { lens in
-                    BriefingStripPill(
+                    BriefingStripTab(
                         title: lens.title,
                         unreadCount: lens.unreadSourceCount,
                         isSelected: lens.key == viewModel.selectedLensKey,
@@ -86,13 +81,12 @@ struct BriefingFirstRunStrip: View {
                 }
             }
             .padding(.horizontal, Spacing.appHorizontalMargin)
-            .padding(.vertical, 10)
             .animation(
                 AppMotion.respectingReduceMotion(reduceMotion, AppMotion.panel),
                 value: viewModel.orderedLenses.map(\.key)
             )
         }
-        .briefingStripEdgeFade()
+        .briefingTabStripStyle()
         .sensoryFeedback(
             .impact(weight: .light),
             trigger: !viewModel.orderedLenses.isEmpty
@@ -102,12 +96,9 @@ struct BriefingFirstRunStrip: View {
         .accessibilityIdentifier("briefing.first_run.lenses")
     }
 }
-/// News categories revealed by the News pill, on a single scrolling row; the
-/// pager swipes through exactly these, so the selected pill follows the swipe.
-///
-/// This was two stacked rows, which put roughly 180pt of controls above the
-/// first sentence of news. One row costs a little more horizontal scrolling and
-/// buys back most of that height.
+
+/// News categories revealed by the News tab, on a single scrolling row; the
+/// pager swipes through exactly these, so the selected category follows the swipe.
 struct BriefingCategoryStrip: View {
     let viewModel: BriefingViewModel
     let onSelectLens: (String) -> Void
@@ -118,14 +109,14 @@ struct BriefingCategoryStrip: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 16) {
                     ForEach(viewModel.newsLenses, id: \.key) { lens in
-                        BriefingStripPill(
+                        BriefingStripTab(
                             title: lens.title,
                             unreadCount: lens.unreadSourceCount,
                             isSelected: lens.key == viewModel.selectedLensKey,
                             accessibilityId: "briefing.lens.\(lens.key)",
-                            minHeight: 30,
+                            level: .category,
                             longPressAction: lens.unreadSourceCount > 0
                                 ? { onRequestMarkAllRead(lens) }
                                 : nil
@@ -136,7 +127,6 @@ struct BriefingCategoryStrip: View {
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.bottom, 10)
             }
             .onAppear {
                 guard let selectedKey = viewModel.selectedLensKey else { return }
@@ -149,16 +139,23 @@ struct BriefingCategoryStrip: View {
                 }
             }
         }
-        .briefingStripEdgeFade()
+        .briefingTabStripStyle()
         .accessibilityIdentifier("briefing.categories")
     }
 }
 
 private extension View {
-    /// Masks rather than paints: the strip floats over scrolled text, so a
-    /// surface-coloured overlay would show as a solid band. The leading fade is
-    /// narrower than the row margin, so it only touches pills scrolled past it.
-    func briefingStripEdgeFade() -> some View {
+    /// Flat, ruled surface shared by both player shapes.
+    func briefingPlayerSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+        return background { shape.fill(Color.surfaceSecondary) }
+            .overlay { shape.strokeBorder(Color.outlineVariant, lineWidth: 1) }
+    }
+
+    /// Scrolled tabs fade at the edges; the rule beneath them does not. The
+    /// leading fade is narrower than the row margin, so it only touches tabs
+    /// scrolled past it.
+    func briefingTabStripStyle() -> some View {
         mask {
             HStack(spacing: 0) {
                 LinearGradient(
@@ -176,17 +173,27 @@ private extension View {
                 .frame(width: 24)
             }
         }
+        .background(alignment: .bottom) { HairlineRule() }
+        // Reopening a page part-way down brings the tabs back over its text.
+        .background(Color.surfacePrimary)
     }
 }
 
-private struct BriefingStripPill: View {
+private struct BriefingStripTab: View {
+    enum Level {
+        /// Sections of the Briefing; the current one is underlined.
+        case tier
+        /// Categories within News, a step quieter than the tiers above them.
+        case category
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let title: String
     let unreadCount: Int
     let isSelected: Bool
     let accessibilityId: String
-    var minHeight: CGFloat = 36
+    var level: Level = .tier
     var longPressAction: (() -> Void)? = nil
     let action: () -> Void
 
@@ -195,7 +202,7 @@ private struct BriefingStripPill: View {
     var body: some View {
         Group {
             if let longPressAction {
-                pillButton
+                tabButton
                     .highPriorityGesture(
                         LongPressGesture(minimumDuration: 0.5, maximumDistance: 12)
                             .onEnded { _ in
@@ -207,7 +214,7 @@ private struct BriefingStripPill: View {
                         performLongPressAction(longPressAction)
                     }
             } else {
-                pillButton
+                tabButton
             }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: longPressFeedbackTrigger)
@@ -218,20 +225,32 @@ private struct BriefingStripPill: View {
         action()
     }
 
-    private var pillButton: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.appCaption.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+    private var titleFont: Font {
+        switch level {
+        case .tier: .appSubheadline.weight(isSelected ? .bold : .medium)
+        case .category: .appFootnote.weight(isSelected ? .semibold : .regular)
+        }
+    }
 
-                // Bare digits rather than a badge: a capsule inside a capsule read as
-                // two nested shapes for what is really one label.
+    private var minHeight: CGFloat {
+        switch level {
+        case .tier: 44
+        case .category: 40
+        }
+    }
+
+    private var tabButton: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(title)
+                    .font(titleFont)
+                    .foregroundStyle(isSelected ? Color.onSurface : Color.onSurfaceSecondary)
+                    .lineLimit(1)
+
                 if unreadCount > 0 {
                     Text("\(unreadCount)")
-                        .font(.appCaption2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(isSelected ? Color.surfacePrimary : Color.brandPrimary)
+                        .font(.editorialTimeColumn)
+                        .foregroundStyle(Color.brandPrimary)
                         .contentTransition(.numericText(value: Double(unreadCount)))
                 }
             }
@@ -239,28 +258,25 @@ private struct BriefingStripPill: View {
                 AppMotion.respectingReduceMotion(reduceMotion, .easeInOut(duration: 0.3)),
                 value: unreadCount
             )
-            .foregroundStyle(isSelected ? Color.surfacePrimary : Color.onSurface)
             .frame(minHeight: minHeight)
-            .padding(.horizontal, 12)
-            // Selection is a fill inside unchanging glass, so a change is a
-            // plain opacity crossfade on the header's curve. Animating the
-            // glass tint itself flashed the outgoing pill and dropped its
-            // label; a lens sliding between pills arrived late.
-            .background {
-                Capsule().fill(Color.onSurface.opacity(isSelected ? 0.85 : 0))
+            .overlay(alignment: .bottom) {
+                if level == .tier {
+                    Rectangle()
+                        .fill(Color.onSurface)
+                        .frame(height: 2)
+                        .opacity(isSelected ? 1 : 0)
+                }
             }
-            .glassEffect(.floatingChrome.interactive(), in: .capsule)
-            // Glass does not count as hit-testable content, so the whole
-            // capsule needs an explicit shape to stay tappable.
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(unreadCount) unread sources")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(accessibilityId)
     }
 }
 
-/// Icon-only playback control in the lens header; playback controls expand
+/// Text playback control in the lens header; playback controls expand
 /// below the header only while this lens is preparing or playing.
 struct BriefingListenButton: View {
     let isPreparing: Bool
@@ -269,21 +285,22 @@ struct BriefingListenButton: View {
 
     var body: some View {
         Button(action: onToggle) {
-            Group {
+            HStack(spacing: 6) {
                 if isPreparing {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Color.brandPrimary)
                 } else {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.appSymbol(size: 22, weight: .semibold))
-                        .offset(x: isPlaying ? 0 : 1)
+                        .font(.appSymbol(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
                 }
+                Text(isPlaying ? "Pause" : "Listen")
+                    .font(.editorialActionLabel)
             }
             .foregroundStyle(Color.brandPrimary)
-            .frame(width: 52, height: 52)
-            .glassSurface(in: Circle(), tint: Color.brandPrimary, interactive: true)
-            .contentShape(Circle())
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isPreparing)
@@ -430,13 +447,10 @@ struct BriefingNowPlayingPanel: View {
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 8)
-        .glassEffect(
-            .floatingChrome,
-            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-        )
+        .briefingPlayerSurface()
     }
 
-    /// Kicker plus chapter title; the whole block opens the chapter list.
+    /// Chapter position plus chapter title; the whole block opens the chapter list.
     private var chapterHeading: some View {
         Button(action: onShowChapters) {
             VStack(alignment: .leading, spacing: 3) {
@@ -468,10 +482,10 @@ struct BriefingNowPlayingPanel: View {
     }
 
     private var kickerText: String {
-        guard chapterCount > 0 else { return lensTitle.uppercased() }
-        var parts = ["CHAPTER \(boundedIndex + 1) OF \(chapterCount)"]
+        guard chapterCount > 0 else { return lensTitle }
+        var parts = ["Chapter \(boundedIndex + 1) of \(chapterCount)"]
         if let duration = selectedChapter?.durationSeconds, duration > 0 {
-            parts.append("\(max(1, Int((Double(duration) / 60).rounded()))) MIN")
+            parts.append("\(max(1, Int((Double(duration) / 60).rounded()))) min")
         }
         return parts.joined(separator: " · ")
     }
@@ -562,7 +576,7 @@ struct BriefingNowPlayingPanel: View {
         .padding(.trailing, 2)
         .padding(.top, 4)
         .padding(.bottom, 7)
-        .glassEffect(.floatingChrome, in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
+        .briefingPlayerSurface()
         .overlay(alignment: .bottom) {
             // Hairline progress along the bottom edge stands in for the scrubber.
             GeometryReader { geometry in

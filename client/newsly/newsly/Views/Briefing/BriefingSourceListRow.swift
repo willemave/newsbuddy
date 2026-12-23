@@ -104,7 +104,6 @@ struct BriefingSourceListRow: View {
         [card.publisher ?? card.kind.label, card.length, card.publicationDate]
             .compactMap { $0 }
             .joined(separator: " · ")
-            .uppercased()
     }
 
     /// The composed summary's first sentence, so the row still carries the

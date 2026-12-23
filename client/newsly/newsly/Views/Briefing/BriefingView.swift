@@ -174,7 +174,7 @@ struct BriefingView: View {
     }
 
     /// Bottom edge of the chrome that remains pinned while reading. A segment
-    /// must pass fully above this edge beneath the pills to become read.
+    /// must pass fully above this edge beneath the tabs to become read.
     private var readBoundaryY: CGFloat? {
         briefingPinnedReadBoundaryY(
             expandedChromeHeight: expandedChromeHeight - listenPanelShrink,
@@ -394,7 +394,7 @@ struct BriefingView: View {
         // condensed on the previous page would otherwise stay condensed.
         .onChange(of: viewModel.selectedLensKey) { _, key in
             tabBarMinimizer?.expand()
-            // A page reached by swipe or tap starts with its pills in view.
+            // A page reached by swipe or tap starts with its tabs in view.
             if let key { chromeCollapse.revealPinnedChrome(forLens: key, reduceMotion: reduceMotion) }
         }
         .onChange(of: viewModel.isStartHereSelected) { _, _ in
@@ -437,7 +437,7 @@ struct BriefingView: View {
     /// Everything above the pager — masthead, tier strip, category strip, and
     /// the playback panel — stays pinned while pages swipe underneath. The
     /// whole header moves up in lockstep with the scroll offset, masthead then
-    /// pills in one continuous motion (`briefingHeaderScrollOffset`), so
+    /// tabs in one continuous motion (`briefingHeaderScrollOffset`), so
     /// content is never clipped under the chrome before the chrome itself has
     /// moved away.
     /// Today's date (not the generation timestamp) keeps the kicker identical
@@ -473,7 +473,7 @@ struct BriefingView: View {
         )
         // No header-wide animation: an animated update keeps a removed view on
         // screen until it finishes, so the category strip lingered over text
-        // that had already moved up. Only the pill tints and player animate.
+        // that had already moved up. Only the tabs and player animate.
         .zIndex(1)
     }
 
@@ -563,7 +563,7 @@ struct BriefingView: View {
 
     /// Closed Duo: the tiers, as rail icons with unread badges, Knowledge, and
     /// the play button stack in the status column below the clock, in place
-    /// of the pills and the floating tab bar. Elsewhere this finds
+    /// of the tabs and the floating tab bar. Elsewhere this finds
     /// no column and draws nothing.
     private var statusColumn: some View {
         GeometryReader { _ in
@@ -634,7 +634,7 @@ struct BriefingView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("BRIEFING")
+                    Text("Briefing")
                         .kicker(color: .onSurfaceTertiary)
                     Text(columnTitle)
                         .font(.appTitle2)
@@ -657,7 +657,10 @@ struct BriefingView: View {
             .padding(.top, 8)
             .padding(.bottom, showsColumnCategoryStrip ? 0 : 10)
 
-            HairlineRule()
+            // The category strip carries its own rule.
+            if !showsColumnCategoryStrip {
+                HairlineRule()
+            }
 
             columnLensPage(columnLayout)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

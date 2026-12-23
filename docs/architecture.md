@@ -1335,9 +1335,11 @@ settings, submissions, sources, integrations, and Learning Deck flows.
 `BriefingViewModel` owns data/lens state;
 `BriefingNarrationController` owns narration preparation and playback.
 Articles and Podcasts lens pages render each one-source content segment as a
-`BriefingSourceCardView` built from the same segment render model as News prose
+`BriefingEditorialTile` built from the same segment render model as News prose
 and News clustered story rows (`BriefingStoryRowView`), so read tracking, paging,
-snapshots, and source actions are shared. News refreshes run a two-stage pipeline:
+snapshots, and source actions are shared. `BriefingEditorialGridLayout` is a pure
+function from the ordered segments to bands of tiles. It scores artwork, length,
+and substance plus a stable hash of lens and source key, and never sees read state. News refreshes run a two-stage pipeline:
 Stage 1 clusters routed news within a 72-hour window per lens (including
 cross-batch merging into recent active `story_group` rows in `briefing_segments`
 with concurrent-retirement fallback) using preloaded/cached embeddings without

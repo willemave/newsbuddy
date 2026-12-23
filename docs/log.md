@@ -27,6 +27,22 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-23 — `vader/redesign-briefing` — Visual redesign: Briefing header, News list, and varied grid
+
+- **Status:** Complete on branch; awaiting integration into `art/visual-redesign`.
+- **Scope:** iOS Briefing views and tests, `Shared/TimelineDayLabel.swift`, `docs/laws/briefing.md`, `docs/architecture.md`.
+- **Decisions:**
+  - The first News story leads by position, not by first-unread: a lead that moved on when read would shrink the row just scrolled past and pull the page up.
+  - Grid bands are chosen from the front of the list using only the current and next item, so paging can rearrange only the last band. Jitter uses FNV-1a because `Hasher` is seeded per launch.
+  - An uneven pair keeps feed order and gives the wider column to the higher score, on either side.
+  - Grid tiles have no swipe; long press and VoiceOver carry every action. `BriefingCardSwipe` is deleted.
+  - Tiles show a plain excerpt, so inline source links and Dig Deeper remain in News prose and item detail, not in Articles and Podcasts lists.
+  - The interest score omits a discussion bonus: the API never returns discussion data for articles or podcasts.
+- **Changes:** Text tabs and Listen link replace glass pills; News rows lose outlet marks and eyebrow; `BriefingSourceCardView` is replaced by `BriefingEditorialGridLayout` and `BriefingEditorialGridView`. Scroll-to-top now reaches the true top; its marker sat inside the lazy stack, one row gap low.
+- **Validation:** `newslyTests` 871 passed; `BriefingSourceActionsUITests` 4 passed; design-token, wire-boundary, and module-size guards pass. Inverting the wide-spacing, wider-side, hash, and truncated-headline rules each failed a test. Run against a private copy of the local database on iPhone SE (375 pt), 17 Pro Max, and Duo closed and open, light and dark: tap, back, long press, scroll-past read, tab switch, and scroll-to-top. An independent review found tabs overprinting text on reopened pages, an inert sourcing line, stale UI tests, and no saved mark; all fixed.
+- **Remaining:** Unused `ListRowMetrics` eyebrow, mark, related, and summary members, `faviconDarkRescueSurface`, and the text builder's `bodyStyle` belong to the token work on `art/visual-redesign`. `editorialInterest` is not yet wired to the API's `interest_score`. On the open foldable, News categories still scroll beneath the floating clock.
+- **Commits:** This commit.
+
 ### 2026-12-21 — `art/openrouter-images` — Retire Runware & move image generation to OpenRouter
 
 - **Status:** Complete; pushed to `main` and deploying.

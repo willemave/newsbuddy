@@ -160,46 +160,4 @@ struct E2EBriefingListMetadataVisualState: View {
         )
     }
 }
-
-/// Frozen mid-swipe states over the large background actions: Chat selected while
-/// dragging right, and armed mark-read.
-struct E2EBriefingCardSwipeVisualState: View {
-    var body: some View {
-        VStack(spacing: 24) {
-            frozen(dx: 90, dy: -40, anchorY: 220)
-            frozen(dx: -110, dy: 0, anchorY: 220)
-        }
-        .padding(.horizontal, Spacing.appHorizontalMargin)
-        .frame(maxHeight: .infinity)
-        .background(Color.surfacePrimary.ignoresSafeArea())
-    }
-
-    private func frozen(dx: CGFloat, dy: CGFloat, anchorY: CGFloat) -> some View {
-        let swipe = BriefingCardSwipe(translation: CGSize(width: dx, height: dy))
-        return card
-            .opacity(swipe.cardOpacity)
-            .scaleEffect(swipe.cardScale)
-            .offset(x: swipe.cardOffset)
-            .background {
-                BriefingCardSwipeBackdrop(
-                    phase: swipe.phase,
-                    progress: swipe.progress,
-                    isRead: false,
-                    anchorY: anchorY
-                )
-            }
-    }
-
-    private var card: some View {
-        RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [Color(red: 0.62, green: 0.48, blue: 0.3), Color(red: 0.2, green: 0.15, blue: 0.1)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .frame(height: 380)
-    }
-}
 #endif

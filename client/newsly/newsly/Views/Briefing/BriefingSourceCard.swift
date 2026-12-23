@@ -1,9 +1,8 @@
 import Foundation
 
 /// An article or podcast segment covers one full work, so the Articles and
-/// Podcasts lenses present it as a card: hero image, publisher and title over
-/// the image, a length chip, the composed summary, and a date footer.
-/// News roundups are not cards.
+/// Podcasts lenses present it as a tile in the contents grid, or as a row in the
+/// open-display sidebar. News roundups are not cards.
 struct BriefingSourceCard: Equatable {
     enum Kind: Equatable {
         case article
@@ -24,6 +23,8 @@ struct BriefingSourceCard: Equatable {
     let publisher: String?
     /// "12 min read" or "1 hr 6 min"; nil when the length is unknown.
     let length: String?
+    /// Whole minutes behind `length`; nil when the length is unknown.
+    let lengthMinutes: Int?
     let imageURL: URL?
     let thumbnailURL: URL?
     let briefedAt: Date
@@ -40,9 +41,11 @@ struct BriefingSourceCard: Equatable {
         switch source.contentType {
         case .article:
             kind = .article
-            length = source.readingMinutes.flatMap { $0 > 0 ? "\($0) min read" : nil }
+            lengthMinutes = source.readingMinutes.flatMap { $0 > 0 ? $0 : nil }
+            length = lengthMinutes.map { "\($0) min read" }
         case .podcast:
             kind = .podcast
+            lengthMinutes = source.durationSeconds.flatMap(Self.wholeMinutes)
             length = source.durationSeconds.flatMap(Self.durationLabel)
         default:
             return nil
@@ -57,22 +60,16 @@ struct BriefingSourceCard: Equatable {
         self.publishedAt = source.publishedAt
     }
 
-    /// Card summaries read smaller than News prose so the card stays led by its image and
-    /// title; reader text-size settings still scale it.
-    static let summaryStyle = BriefingAttributedTextBuilder.BodyStyle(
-        size: 13,
-        color: .appReaderBodyText
-    )
-
     var publicationDate: String? {
         publishedAt.map { Self.shortDate($0) }
     }
 
-    /// Footer metadata. Length lives on the image chip, so the footer carries
-    /// only the original publication date, falling back to the kind so the
-    /// row is never empty. Unknown dates never substitute the Briefed time.
-    var footerLine: String {
-        publicationDate ?? kind.label
+    /// "14m" or "1h 6m" for grid tiles.
+    var compactLength: String? {
+        guard let lengthMinutes else { return nil }
+        guard lengthMinutes >= 60 else { return "\(lengthMinutes)m" }
+        let remainder = lengthMinutes % 60
+        return remainder == 0 ? "\(lengthMinutes / 60)h" : "\(lengthMinutes / 60)h \(remainder)m"
     }
 
     var briefedLabel: String {
@@ -93,7 +90,7 @@ struct BriefingSourceCard: Equatable {
     }
 
     /// Feed titles often append a tagline ("Show — Interviews", "Blog | Network");
-    /// the kicker keeps only the name.
+    /// tiles and rows keep only the name.
     static func publisherName(_ raw: String) -> String? {
         let name = [" | ", " — ", " – "].reduce(raw) { name, separator in
             name.components(separatedBy: separator).first ?? name
@@ -110,9 +107,13 @@ struct BriefingSourceCard: Equatable {
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    static func durationLabel(seconds: Int) -> String? {
+    static func wholeMinutes(seconds: Int) -> Int? {
         guard seconds > 0 else { return nil }
-        let minutes = max(Int((Double(seconds) / 60).rounded()), 1)
+        return max(Int((Double(seconds) / 60).rounded()), 1)
+    }
+
+    static func durationLabel(seconds: Int) -> String? {
+        guard let minutes = wholeMinutes(seconds: seconds) else { return nil }
         guard minutes >= 60 else { return "\(minutes) min" }
         let remainder = minutes % 60
         return remainder == 0 ? "\(minutes / 60) hr" : "\(minutes / 60) hr \(remainder) min"

@@ -1,25 +1,21 @@
 import XCTest
 
 final class BriefingSourceActionsUITests: XCTestCase {
-    func testInlineSourceMenusInEveryBriefingTier() {
+    func testInlineSourceMenuInNews() {
         let app = launchFixture()
-        for (tier, key) in [("News", "news:42"), ("Articles", "content:42"), ("Podcasts", "content:42")] {
-            app.buttons[tier].tap()
-            let passage = app.descendants(matching: .any)["briefing.passage"].firstMatch
-            XCTAssertTrue(passage.waitForExistence(timeout: 5))
-            // UIKit exposes the passage as a single accessibility element; the
-            // source link starts its first line and has no separate selector.
-            let link = passage.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-                .withOffset(CGVector(dx: 40, dy: 20))
-            for action in ["Add to Knowledge", "Chat", "Create Deck"] {
-                link.press(forDuration: 1)
-                for title in ["Add to Knowledge", "Chat", "Create Deck"] {
-                    XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 3), "\(tier): \(title)")
-                }
-                attachScreenshot(app, name: "\(tier)-\(action)")
-                app.buttons[action].tap()
-                XCTAssertEqual(app.staticTexts["briefing.source_actions.result"].label, "\(action): \(key)")
+        let passage = app.descendants(matching: .any)["briefing.passage"].firstMatch
+        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        // UIKit exposes the passage as a single accessibility element; the
+        // source link starts its first line and has no separate selector.
+        let link = passage.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: 40, dy: 20))
+        for action in ["Add to Knowledge", "Chat", "Create Deck"] {
+            link.press(forDuration: 1)
+            for title in ["Add to Knowledge", "Chat", "Create Deck"] {
+                XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 3), title)
             }
+            app.buttons[action].tap()
+            XCTAssertEqual(app.staticTexts["briefing.source_actions.result"].label, "\(action): news:42")
         }
     }
 
@@ -37,61 +33,29 @@ final class BriefingSourceActionsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 3), .completed)
     }
 
-    func testArticleAndPodcastCardHeadersOfferSourceActions() {
-        let app = launchFixture()
-        for tier in ["Articles", "Podcasts"] {
-            app.buttons[tier].tap()
-            let headline = app.buttons.matching(NSPredicate(
-                format: "label CONTAINS %@", tier == "Articles" ? "Linked article" : "Linked podcast"
-            )).firstMatch
-            XCTAssertTrue(headline.waitForExistence(timeout: 5))
-            headline.press(forDuration: 1)
-            XCTAssertTrue(app.buttons["Chat"].waitForExistence(timeout: 3))
-            app.buttons["Chat"].tap()
-            XCTAssertEqual(app.staticTexts["briefing.source_actions.result"].label, "Chat: content:42")
-            headline.tap()
-            XCTAssertEqual(app.staticTexts["briefing.source_actions.result"].label, "Open content:42")
-        }
-    }
-
-    func testCardFooterMarksReadAndSaves() {
+    func testArticleAndPodcastTilesOpenAndOfferEveryActionOnLongPress() {
         let app = launchFixture()
         let result = app.staticTexts["briefing.source_actions.result"]
+        let outcomes = [
+            "Mark as Read": "Read 42",
+            "Add to Knowledge": "Add to Knowledge: content:42",
+            "Chat": "Chat: content:42",
+            "Create Deck": "Create Deck: content:42",
+        ]
         for tier in ["Articles", "Podcasts"] {
             app.buttons[tier].tap()
-            let markRead = app.buttons["briefing.card.mark_read.42"]
-            XCTAssertTrue(markRead.waitForExistence(timeout: 5), tier)
-            markRead.tap()
-            XCTAssertEqual(result.label, "Read 42", tier)
-            app.buttons["briefing.card.save.42"].tap()
-            XCTAssertEqual(result.label, "Add to Knowledge: content:42", tier)
-            attachScreenshot(app, name: "\(tier)-card")
+            let tile = app.buttons["briefing.segment.42"]
+            XCTAssertTrue(tile.waitForExistence(timeout: 5), tier)
+            tile.tap()
+            XCTAssertEqual(result.label, "Open content:42", tier)
+            for (action, outcome) in outcomes {
+                tile.press(forDuration: 1)
+                XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 3), "\(tier): \(action)")
+                app.buttons[action].tap()
+                XCTAssertEqual(result.label, outcome, tier)
+            }
+            attachScreenshot(app, name: "\(tier)-tile")
         }
-    }
-
-    func testCardSwipesMarkReadAndOfferChatOrDeck() {
-        let app = launchFixture()
-        let result = app.staticTexts["briefing.source_actions.result"]
-        app.buttons["Articles"].tap()
-        let card = app.descendants(matching: .any)["briefing.segment.42"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3))
-
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -180, dy: 0)))
-        XCTAssertEqual(result.label, "Read 42")
-
-        let rightStart = card.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
-        rightStart.press(
-            forDuration: 0.05,
-            thenDragTo: rightStart.withOffset(CGVector(dx: 160, dy: -50))
-        )
-        XCTAssertEqual(result.label, "Chat: content:42")
-
-        rightStart.press(
-            forDuration: 0.05,
-            thenDragTo: rightStart.withOffset(CGVector(dx: 160, dy: 50))
-        )
-        XCTAssertEqual(result.label, "Create Deck: content:42")
     }
 
     func testNonLinkTextSelectionRetainsDigDeeper() {
