@@ -435,12 +435,14 @@ struct OpenDisplayShell: View {
     /// on compact. Held upright, the list fills the page until something
     /// opens.
     private var knowledgeArea: some View {
-        splitPage(
-            hasPane: !isUpright || inlineChat(in: .knowledge) != nil || !knowledgePath.isEmpty,
+        let hasPane = !isUpright || inlineChat(in: .knowledge) != nil || !knowledgePath.isEmpty
+        return splitPage(
+            hasPane: hasPane,
             listWidth: OpenDisplayMetrics.sidebarWidth,
             onBack: { knowledgePath = NavigationPath() }
         ) { _ in
             knowledgeList
+                .environment(\.listRowDensity, hasPane ? .compact : .regular)
         } pane: {
             knowledgeTrailing
         }
@@ -464,7 +466,6 @@ struct OpenDisplayShell: View {
             chatTransitionNamespace: chatTransitionNamespace,
             showsHeaderActions: false
         )
-        .dynamicTypeSize(contentTextSize)
     }
 
     @ViewBuilder

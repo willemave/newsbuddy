@@ -29,24 +29,27 @@ struct KnowledgeEditorialRow<Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.listRowDensity) private var rowDensity
+
+    private var isCompact: Bool { rowDensity == .compact }
 
     private var timeLabel: String {
         ContentTimestampFormatter.shortTimeOfDay(from: activityDate)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: isCompact ? 6 : 8) {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.appHeadline)
+                        .font(isCompact ? ListRowMetrics.compact.titleFont : .appHeadline)
                         .foregroundStyle(Color.onSurface)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : (isCompact ? 3 : 2))
                         .fixedSize(horizontal: false, vertical: true)
                     if let summary, !summary.isEmpty, summary != title {
                         Text(summary)
                             .font(.editorialCompactDeck)
-                            .lineSpacing(3.5)
+                            .lineSpacing(isCompact ? 3 : 3.5)
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -105,13 +108,13 @@ struct KnowledgeEditorialRow<Accessory: View>: View {
                     accessory()
                 }
             }
-            .font(.appFootnote)
+            .font(isCompact ? .appCaption : .appFootnote)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .padding(.trailing, CGFloat(shortcutCount) * 44)
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.vertical, 14)
+        .padding(.vertical, isCompact ? 12 : 14)
         .contentShape(Rectangle())
     }
 }
@@ -241,6 +244,7 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -285,15 +289,15 @@ struct KnowledgeTimelineRow<Accessory: View>: View {
     private var titleText: some View {
         if wrapsLongTitle {
             // A title that fits keeps the full size on one line. A longer one
-            // steps down a size and wraps to two lines, shrinking a little
-            // more only before it would truncate.
+            // steps down a size and wraps to up to three lines, shrinking a
+            // little more only before it would truncate.
             ViewThatFits(in: .horizontal) {
                 Text(title)
                     .font(.appHeadline)
                     .lineLimit(1)
                 Text(title)
                     .font(ListRowMetrics.compact.titleFont)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                     .minimumScaleFactor(0.9)
                     .allowsTightening(true)
                     .fixedSize(horizontal: false, vertical: true)
