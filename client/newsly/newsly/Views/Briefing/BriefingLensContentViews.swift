@@ -836,6 +836,7 @@ enum BriefingTimelineSeparatorPolicy {
 }
 
 private struct BriefingTimelineSeparator: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let stamp: BriefingTimelineStamp
     private let showsTime: Bool
 
@@ -848,6 +849,8 @@ private struct BriefingTimelineSeparator: View {
         HStack(spacing: 10) {
             Text(stamp.day)
                 .kicker(color: .sectionDelimiter)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .layoutPriority(1)
 
             HairlineRule()
 
@@ -855,6 +858,8 @@ private struct BriefingTimelineSeparator: View {
                 Text(stamp.time)
                     .font(.editorialTimeColumn)
                     .foregroundStyle(Color.sectionDelimiter)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
         }
         .accessibilityElement(children: .ignore)
