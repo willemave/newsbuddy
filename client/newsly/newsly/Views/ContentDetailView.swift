@@ -563,7 +563,6 @@ private struct ContentDetailContentView: View {
     ) -> some View {
         DetailActionBar(
             content: content,
-            overlaid: false,
             externalURL: URL(string: content.url),
             canShowReader: viewModel.canShowReader(for: content),
             isLoadingReaderBody: viewModel.isLoadingReaderBody,

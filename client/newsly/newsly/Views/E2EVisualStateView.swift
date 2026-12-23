@@ -397,7 +397,6 @@ private struct E2EDetailActionBarVisualState: View {
     private func actionBar(for content: ContentDetail) -> some View {
         DetailActionBar(
             content: content,
-            overlaid: false,
             externalURL: URL(string: content.url),
             canShowReader: true,
             isLoadingReaderBody: false,

@@ -7,7 +7,6 @@ import SwiftUI
 
 struct DetailActionBar: View {
     let content: ContentDetail
-    let overlaid: Bool
     let externalURL: URL?
     let canShowReader: Bool
     let isLoadingReaderBody: Bool
