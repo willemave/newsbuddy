@@ -76,6 +76,7 @@ struct InterleavedSummaryV2View: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(quote.text)
                 .font(.editorialReadingBodyItalic)
+                .lineSpacing(6)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
 

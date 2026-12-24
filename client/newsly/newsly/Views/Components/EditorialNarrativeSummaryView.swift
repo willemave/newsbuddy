@@ -78,6 +78,7 @@ struct EditorialNarrativeSummaryView: View {
                 .accessibilityHidden(true)
             Text(text)
                 .font(.editorialReadingBody)
+                .lineSpacing(6)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
         }

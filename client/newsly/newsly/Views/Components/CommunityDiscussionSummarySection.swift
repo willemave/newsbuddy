@@ -58,6 +58,7 @@ struct CommunityDiscussionSummarySection: View {
 
             Text(topic.summary)
                 .font(.editorialReadingBody)
+                .lineSpacing(6)
                 .foregroundColor(Color.readerBodyText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
