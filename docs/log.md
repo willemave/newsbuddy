@@ -36,11 +36,11 @@ Use this append-only log to preserve implementation context across sessions and 
   - Replaced with `keyPointNumberWidth` (`16`, scaled via `@ScaledMetric(relativeTo: .footnote)`) + `keyPointNumberGap` (`8`) and stepped key-point numbers up to `.appFootnote.weight(.medium)` in `Color.onSurfaceTertiary` aligned on `.firstTextBaseline`.
   - Unified `InterleavedSummaryV2View` (`keyPoints` and `topics` bullets) onto `EditorialKeyPointRow` and deleted its duplicate `numberedRow` helper.
   - Updated `NewsItemDetailView.relatedCoverageRow` to flush-left title with `"publisher · age"` (`EditorialAgeFormatter.age`) in `.appFootnote` / `Color.onSurfaceSecondary` underneath.
-  - Added `.lineSpacing(6)` to `CommunityDiscussionSummarySection` topic body text (and three sibling `.editorialReadingBody` / `.editorialReadingBodyItalic` blocks in `EditorialNarrativeSummaryView`, `InterleavedSummaryView`, and `InterleavedSummaryV2View`) so all serif reading copy shares the same leading.
-- **Changes:** Replaced layout constants, refactored `EditorialKeyPointRow` + `EditorialAgeFormatter`, unified `InterleavedSummaryV2View`, updated `NewsItemDetailView` More coverage rows, aligned reading-body `lineSpacing(6)` across Comments and summary siblings, and updated `ContentDetailTests`.
+  - Updated `CommunityDiscussionSummarySection` with `.lineSpacing(6)` on comment body text, `.appFootnote.weight(.medium)` + `.lineSpacing(2)` on stance headings, `6 pt` heading-to-body spacing, and `22 pt` theme separation (plus `.lineSpacing(6)` on three sibling `.editorialReadingBody` / `.editorialReadingBodyItalic` blocks in `EditorialNarrativeSummaryView`, `InterleavedSummaryView`, and `InterleavedSummaryV2View`).
+- **Changes:** Replaced layout constants, refactored `EditorialKeyPointRow` + `EditorialAgeFormatter`, unified `InterleavedSummaryV2View`, updated `NewsItemDetailView` More coverage rows, aligned reading-body `lineSpacing(6)` and Comments rhythm across detail views, and updated `ContentDetailTests`.
 - **Validation:** Guardrails (`check_ios_design_tokens.sh`, `check_ios_wire_boundaries.sh`, `check_module_size_guardrails.sh`, `check_public_contracts.sh`), full `newslyTests`, Release `generic/platform=iOS` device build, and live simulator screenshots (dark & light) across Closed iPhone Duo, iPhone 17e, and iPhone 18 Pro.
 - **Remaining:** `@design` review and Willem's approval to push/deploy.
-- **Commits:** `5f064420` + follow-up commit on `art/keypoint-spacing`.
+- **Commits:** `5f064420`, `f292a7ae`, and Comments rhythm follow-up on `art/keypoint-spacing`.
 
 ### 2026-12-24 — `art/news-timeline-dates` — Align News Stories day dividers and row ages with Briefed time (`segment.createdAt`)
 

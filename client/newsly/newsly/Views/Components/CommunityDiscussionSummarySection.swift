@@ -15,7 +15,7 @@ struct CommunityDiscussionSummarySection: View {
                 summaryHeader(summary: summary)
 
                 if !summary.topics.isEmpty {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 22) {
                         ForEach(Array(summary.topics.prefix(4))) { topic in
                             topicRow(topic)
                         }
@@ -47,10 +47,11 @@ struct CommunityDiscussionSummarySection: View {
     }
 
     private func topicRow(_ topic: DiscussionSummaryTopic) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             if let stance = topic.stance {
                 Text(stance)
-                    .font(.appFootnote.weight(.semibold))
+                    .font(.appFootnote.weight(.medium))
+                    .lineSpacing(2)
                     .foregroundColor(Color.onSurfaceSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
