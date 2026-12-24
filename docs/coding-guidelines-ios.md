@@ -1,8 +1,11 @@
 # iOS Coding Guidelines
 
 These conventions apply to the SwiftUI app and share extension under
-`client/newsly`. Keep durable product behavior in `docs/laws/`, system design in
-`docs/architecture.md`, and Swift implementation patterns in this file.
+`client/newsly`. Keep visual and typographic principles in
+[`docs/DESIGN.md`](DESIGN.md), durable product behavior in
+[`docs/laws/`](laws/README.md), system design in
+[`docs/architecture.md`](architecture.md), and Swift implementation patterns in
+this file.
 
 ## State And Observation
 
@@ -140,67 +143,33 @@ Order SwiftUI view files this way:
 - Keep route identity typed and stable. New push routes should follow the
   existing `Hashable` route pattern used by the tab `NavigationStack`s.
 
-## Motion And Feedback
+## Design Tokens, Type Scaling, And Accessibility
 
-- Use shared motion and design tokens for durations, springs, shadows, radii, and
-  spacing. Do not add one-off animation constants unless the interaction clearly
-  needs a new token.
-- Use `appShadow(_:)` with `ShadowStyle.subtle`, `.card`, `.elevated`,
-  `.floating`, or the named text/card variants for ordinary surface and overlay
-  shadows. Keep local `.shadow(...)` only for effect-specific glows, tinted
-  recording affordances, or other intentionally colored rendering.
-- Prefer `.sensoryFeedback` for haptics. Name trigger values by the user-visible
-  event, such as `markReadFeedbackTrigger` or `saveCompleteFeedbackTrigger`.
-- Respect `accessibilityReduceMotion` for decorative movement, staggered
-  entrances, and long-running pulses.
+Visual direction, palette values, typeface roles (Schibsted Grotesk and
+Newsreader), surface chrome, and form-factor layouts live in
+[`docs/DESIGN.md`](DESIGN.md). In SwiftUI code, enforce them through tokens:
 
-## Color Roles And Contrast
-
-- Use the named palette roles for every user-facing foreground. `readerBodyText`
-  is reserved for reading prose; titles and primary controls use `onSurface`,
-  supporting copy and subordinate text actions use `onSurfaceSecondary`, and
-  quiet metadata or decorative controls use `onSurfaceTertiary`.
-- Do not create text hierarchy on app surfaces by applying opacity to a
-  foreground color. Choose the semantic secondary or tertiary role so contrast
-  remains valid in both appearances. Opacity remains appropriate for disabled
-  controls, backgrounds, borders, and decorative rendering.
-- Inline links and active controls use `brandPrimary`; navigational or card-link
-  titles use `onSurface`; content placed on an accent fill uses `surfacePrimary`.
-  Fixed overlay foregrounds are reserved for image-backed content with a
-  contrast-providing scrim. Do not substitute fixed white, black, or system
-  label colors for adaptive roles on ordinary app surfaces.
-
-## Type, Layout, And Accessibility
-
-- Use the unified role-based font scale in `DesignTokens.swift` (`appMasthead`,
-  `appDisplay`, `appLargeTitle`, `appTitle`, `appTitle2`, `appTitle3`,
-  `appHeadline` in serif; `appControl` 17 pt, `appBody` 16 pt, `appSubheadline`
-  15 pt, `appBodyCompact` 14 pt, `appFootnote` 13 pt, `appCaption` 12 pt,
-  `appCaption2` 11 pt, `appKicker` 10 pt, `appMicro` 9 pt in sans; plus
-  `readerBody` and `chatBody` for UIKit-bridged surfaces). Do not add inline
-  `.font(.appSans(size: ...))` calls or prefix-scoped aliases.
-- App-owned modal forms and actions use `appControl` (17 pt) for primary copy
-  and controls, `appSubheadline` (15 pt) for explanatory copy, `appFootnote`
-  (13 pt) for quiet metadata, and `appTitle2` for modal titles. These fonts
-  scale with Dynamic Type; allow wrapping and scrolling instead of shrinking
-  labels to fit.
-- Use `.kicker(color:)` for uppercase tracked micro-labels, `HairlineRule` (1
-  device pixel) for horizontal rules, `ReadStateStyle.dimOpacity` and
-  `ReadStateStyle.thumbnailSaturation` for read dimming, `.readingWidth()`
-  (`LayoutMetrics.readingWidth` = 640 pt) for wide reading/list/chat/settings
-  columns, and `@Environment(\.listRowDensity)` with `ListRowMetrics` instead of
-  boolean sidebar flags.
-- Use `Spacing` (`xs`/`sm`/`md`/`lg`/`xl`/`xxl`, `appHorizontalMargin`,
-  `cardInset`, `rowDividerInset`) and `CornerRadius` (`badge`, `nestedControl`,
-  `control`, `card`) tokens rather than numeric literals. `scripts/check_ios_design_tokens.sh`
-  enforces these rules in `scripts/architecture_guard.sh`.
-
-- Use App Text Size for chrome, settings, controls, and navigation-heavy
-  surfaces. Use Content Text Size for reading surfaces: Long Read, Fast Read,
-  content detail, and chat routes.
-- Apply content text scaling at route or tab boundaries with
-  `.dynamicTypeSize(contentTextSize)` so rows, cards, and subviews inherit one
-  consistent value instead of each reading settings directly.
+- Read all colors from named semantic roles in `ReaderPalette.swift` /
+  `DesignTokens.swift` (`surfacePrimary`, `onSurface`, `onSurfaceSecondary`,
+  `onSurfaceTertiary`, `readerBodyText`, `brandPrimary`, `swipeAction*`). Never
+  create text hierarchy by applying opacity to a foreground color, and never
+  substitute fixed white/black or system label colors on ordinary surfaces.
+- Use the named font tokens in `DesignTokens.swift`, `HairlineRule` (1 device
+  pixel), `ReadStateStyle`, `.readingWidth()` (`LayoutMetrics.readingWidth` =
+  640 pt), `@Environment(\.listRowDensity)` with `ListRowMetrics`, `Spacing`,
+  `CornerRadius`, `AppMotion`, and `appShadow(_:)` rather than numeric literals
+  or inline `.font(.appSans(size: ...))` calls.
+  `scripts/check_ios_design_tokens.sh` enforces these rules inside
+  `scripts/architecture_guard.sh`.
+- Prefer `.sensoryFeedback` named by user-visible event, and respect
+  `accessibilityReduceMotion` for decorative movement, staggered entrances, and
+  long-running pulses.
+- Use `AppTextSize` for chrome, settings, controls, and navigation-heavy
+  surfaces, and `ContentTextSize` for reading surfaces (Long Read, Fast Read,
+  content detail, and chat routes). Apply content text scaling at route or tab
+  boundaries with `.dynamicTypeSize(contentTextSize)` so rows, cards, and
+  subviews inherit one consistent value instead of reading settings directly.
+  Allow Dynamic Type wrapping and scrolling rather than shrinking labels to fit.
 
 ## Validation
 

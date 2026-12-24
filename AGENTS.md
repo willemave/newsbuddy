@@ -1,10 +1,14 @@
 # Newsly Agent Guide
 
-Start with this file. Open [docs/architecture.md](docs/architecture.md) only when a task crosses package boundaries, changes data/API contracts, touches workers/queues, or needs system-level context.
+Start with this file, then open only the docs relevant to your task:
 
-Use [docs/laws/](docs/laws/) for canonical product behavior and invariants. Update the relevant law whenever intended behavior changes.
-
-Use [docs/coding-guidelines.md](docs/coding-guidelines.md) for local code patterns, test expectations, and common commands.
+- [docs/PRODUCT.md](docs/PRODUCT.md) — product principles and tradeoffs
+- [docs/DESIGN.md](docs/DESIGN.md) — visual design system, typography, chrome, and form-factor layouts
+- [docs/SECURITY.md](docs/SECURITY.md) — threat model, trust boundaries, non-goals, and known gaps
+- [docs/laws/](docs/laws/README.md) — canonical behavioral invariants (update the relevant law whenever intended behavior changes)
+- [docs/architecture.md](docs/architecture.md) — system architecture (open when crossing package boundaries, changing contracts, or touching workers/queues)
+- [docs/coding-guidelines.md](docs/coding-guidelines.md) & [docs/coding-guidelines-ios.md](docs/coding-guidelines-ios.md) — Rust/Swift patterns, test expectations, and common commands
+- [docs/operations/vendor-costs.md](docs/operations/vendor-costs.md) — active models, provider inventory, and cost accounting
 
 This file stays minimal and only captures repo-specific working rules.
 
@@ -17,7 +21,7 @@ This file stays minimal and only captures repo-specific working rules.
 - Prefer durable designs aligned with the intended architecture. Remove obsolete internal paths instead of adding fallbacks or compatibility layers. When an active external contract or staged migration requires compatibility, define the canonical owner and removal condition.
 - Keep `docs/log.md` current while implementing. Record concise, dated entries with the branch, scope, decisions, validation, and unfinished work; preserve unrelated entries.
 - Keep durable architecture notes in `docs/architecture.md`; keep this file limited to agent operating rules and routing.
-- Keep `docs/laws/` behavioral rather than structural: state what must remain true, not which files currently implement it.
+- Keep `docs/laws/` behavioral rather than structural: state what must remain true, keep law IDs stable, and put visual/security/model details in `docs/DESIGN.md`, `docs/SECURITY.md`, or `docs/operations/vendor-costs.md`.
 
 ## Completion and Agent Roles
 
@@ -41,8 +45,10 @@ This file stays minimal and only captures repo-specific working rules.
   Neither package is an application backend or schema owner.
 - Clients: SwiftUI iOS app, iOS Share Extension, server-rendered Rust admin UI,
   and machine-facing APIs.
-- Native UI automation and reference images live under
-  `client/newsly/Maestro/flows/` and `client/newsly/Maestro/baselines/`.
+- Reference Maestro flows and baselines live under
+  `client/newsly/Maestro/flows/` and `client/newsly/Maestro/baselines/`, but
+  there is no maintained full-suite Maestro runner; native XCTest (`newslyTests`
+  / `newslyUITests`) is the iOS verification gate.
 - UI note: this repo is not a React app. Web UI is server-rendered; mobile UI is SwiftUI.
 - Runtime note: local development should use the normal local services and a local PostgreSQL instance. Treat Docker as a staging/production runtime, not the default local-dev path.
 - Operator note: use `newsly-admin` for ownership, health, task, usage, and eval

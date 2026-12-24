@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-23 — `art/docs-consolidation` — Add PRODUCT/DESIGN/SECURITY principles, provider inventory, and docs consolidation
+
+- **Status:** Complete on branch; awaiting Willem's review before merge.
+- **Scope:** `docs/PRODUCT.md` (new), `docs/DESIGN.md` (new), `docs/SECURITY.md` (new), `docs/operations/vendor-costs.md` (consolidated with removed `docs/vendor-cost-accounting.md`), `docs/laws/README.md`, `docs/laws/processing-and-reliability.md` (duplicate `P31` -> `P34`), `docs/laws/sharing-and-sources.md` (duplicate `S13` -> `S18`), `docs/coding-guidelines-ios.md`, `docs/architecture.md` (folded trailing sections into §8.3 and updated cost link), `docs/initiatives/` (folded `docs/agent-plans/`), `docs/README.md`, `AGENTS.md`.
+- **Decisions:**
+  - Based on `origin/main` (`98837347`) with independent verification from `@vader` and `@daneel`; documented `art/visual-redesign` (`219991d9`) in `docs/DESIGN.md` as the approved design direction while leaving behavioral law edits (`briefing.md`, `knowledge-and-learning.md`) on `art/visual-redesign` to avoid merge conflicts.
+  - Preserved all existing law IDs and behavioral guarantees (`C18` stays vacant; duplicate `P31` -> `P34` and duplicate `S13` -> `S18`).
+  - Documented verified live vs optional vs retired providers/models (keeping ElevenLabs `eleven_flash_v2_5` for `audio_episode_tts` and `TWITTER_AUTH_TOKEN` as live X bearer fallback) and recorded 4 verified pre-existing security gaps honestly in `docs/SECURITY.md` (open Apple Sign-In registration, unthrottled public `/admin` password login, E2B/chat public-internet egress, and same-origin Learning Deck inline JS without CSP `sandbox`).
+- **Validation:** `scripts/architecture_guard.sh` and `git diff --check origin/main..HEAD` run on the worktree.
+- **Remaining:** Willem's review of the consolidated docs, the 3 pending redesign-vs-law reconciliations (`C17`, `C25`, `K15`), and the 4 tracked security gaps.
+- **Commits:** Uncommitted on `art/docs-consolidation`.
+
 ### 2026-12-21 — `art/openrouter-images` — Retire Runware & move image generation to OpenRouter
 
 - **Status:** Complete; pushed to `main` and deploying.
