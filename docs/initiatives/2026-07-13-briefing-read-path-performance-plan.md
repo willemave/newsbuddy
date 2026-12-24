@@ -7,9 +7,9 @@ real-device acceptance metrics pending deployment
 
 Related plans:
 
-- `docs/agent-plans/2026-07-11-briefing-refresh-reliability-plan.md`
-- `docs/agent-plans/2026-07-13-briefing-lens-scroll-read-mark-plan.md`
-- `docs/agent-plans/2026-07-13-briefing-timeline-read-threshold-plan.md`
+- `docs/initiatives/2026-07-11-briefing-refresh-reliability-plan.md`
+- `docs/initiatives/2026-07-13-briefing-lens-scroll-read-mark-plan.md`
+- `docs/initiatives/2026-07-13-briefing-timeline-read-threshold-plan.md`
 
 ## Outcome
 
