@@ -215,6 +215,85 @@ final class BriefingStoryRowTests: XCTestCase {
         )
     }
 
+    func testStoryGroupDayHeadersAndRowAgeFollowBriefedTimeNotBackdatedPublishDate() throws {
+        let dec22Late = ISO8601DateFormatter().date(from: "2026-12-22T13:00:00Z")!
+        let dec22Mid = ISO8601DateFormatter().date(from: "2026-12-22T12:30:00Z")!
+        let dec22Early = ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z")!
+        let dec17Published = ISO8601DateFormatter().date(from: "2026-12-17T12:00:00Z")!
+
+        let s1 = makeNewsSource(id: 101, title: "Fresh post", publisher: "oneusefulthing.org", aggregator: "hackernews")
+        let s2 = makeNewsSource(id: 102, title: "Older arXiv paper surfaced today", publisher: "arxiv.org", aggregator: "hfpapers")
+        let s3 = makeNewsSource(id: 103, title: "Another fresh post", publisher: "gradiated.com", aggregator: "hackernews")
+
+        let seg1 = APIBriefingSegment(
+            id: 1,
+            createdAt: dec22Late,
+            status: "active",
+            kind: .story_group,
+            storyGroup: APIBriefingStoryGroup(
+                leadSourceKey: "news:101",
+                relatedSourceKeys: [],
+                sourceCount: 1,
+                newestPublishedAt: dec22Late
+            ),
+            narrationText: s1.title,
+            blocks: [],
+            sourceKeys: ["news:101"]
+        )
+        let seg2 = APIBriefingSegment(
+            id: 2,
+            createdAt: dec22Mid,
+            status: "active",
+            kind: .story_group,
+            storyGroup: APIBriefingStoryGroup(
+                leadSourceKey: "news:102",
+                relatedSourceKeys: [],
+                sourceCount: 1,
+                newestPublishedAt: dec17Published
+            ),
+            narrationText: s2.title,
+            blocks: [],
+            sourceKeys: ["news:102"]
+        )
+        let seg3 = APIBriefingSegment(
+            id: 3,
+            createdAt: dec22Early,
+            status: "active",
+            kind: .story_group,
+            storyGroup: APIBriefingStoryGroup(
+                leadSourceKey: "news:103",
+                relatedSourceKeys: [],
+                sourceCount: 1,
+                newestPublishedAt: dec22Early
+            ),
+            narrationText: s3.title,
+            blocks: [],
+            sourceKeys: ["news:103"]
+        )
+
+        let summary = APIBriefingLensSummary(
+            key: "ai", tier: .news, title: "AI in Practice", deck: "", position: 0,
+            segmentCount: 3, unreadSourceCount: 3
+        )
+        let renderModel = BriefingLensRenderModel(
+            lens: APIBriefingLensResponse(
+                version: 1,
+                lens: summary,
+                segments: [seg1, seg2, seg3],
+                sources: [s1, s2, s3],
+                nextCursor: nil,
+                hasMore: false,
+                readingExperience: .stories
+            )
+        )
+
+        // All three segments entered the Briefing on Dec 22, so the backdated Dec 17 paper
+        // must not split the day into Dec 22 -> Dec 17 -> Dec 22.
+        XCTAssertEqual(renderModel.timelineSeparatorSegmentIDs, [1])
+        let middleRow = try XCTUnwrap(renderModel.segments[1].storyRow)
+        XCTAssertEqual(middleRow.briefedAt, dec22Mid)
+    }
+
     func testLensRenderModelRebuildsStoryGroupWhenRelatedL1SourceIsRead() {
         let published = Date(timeIntervalSince1970: 1_800_000_000)
         let lead = makeNewsSource(id: 10, title: "Lead", publisher: "The Verge", aggregator: "techmeme")

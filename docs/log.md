@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-24 — `art/news-timeline-dates` — Align News Stories day dividers and row ages with Briefed time (`segment.createdAt`)
+
+- **Status:** Complete; running release gates for push to `main` and deployment.
+- **Scope:** `client/newsly/newsly/Views/Briefing/BriefingLensContentViews.swift`, `client/newsly/newsly/Views/Briefing/BriefingStoryRowView.swift`, `client/newsly/newslyTests/BriefingStoryRowTests.swift`, `docs/laws/briefing.md`.
+- **Decisions:**
+  - News lenses sort and paginate strictly by `briefing_segments.created_at DESC, id DESC` (and bump `created_at` when a cluster merges). Driving Stories day dividers and row ages from `storyGroup.newestPublishedAt` caused date ping-pong (`Dec 22 -> Dec 17 -> Dec 22`) whenever `hfpapers` or HN surfaced backdated arXiv papers/posts.
+  - Switched Stories day dividers and row ages to `segment.createdAt` (matching Briefing prose mode and backend sort order) while keeping original publication dates on the News detail view; no backend or contract change required.
+- **Changes:** Updated `BriefingLensRenderModel` day-header calculation, `BriefingLensContentViews` separator date, and `BriefingStoryRowModel.briefedAt`; added timezone-safe regression test in `BriefingStoryRowTests`; clarified B5 in `docs/laws/briefing.md`.
+- **Validation:** `BriefingStoryRowTests` (including negative check), full canonical `scripts/release_gate.sh` + `actionlint`, and live production verification.
+- **Remaining:** Push tested SHA to `main` and verify `Docker Deploy`.
+- **Commits:** This commit on `art/news-timeline-dates`.
+
 ### 2026-12-23 — `art/provider-cleanup` — Upgrade active lab models and retire unused provider paths
 
 - **Status:** Complete.

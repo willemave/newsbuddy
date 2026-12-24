@@ -8,7 +8,7 @@ struct BriefingStoryRowModel {
     let leadSource: APIBriefingSource
     let relatedSources: [APIBriefingSource]
     let sourceCount: Int
-    let newestPublishedAt: Date
+    let briefedAt: Date
     let allSourceKeys: [String]
     let leadMark: String
     let leadFaviconURL: URL?
@@ -39,7 +39,7 @@ struct BriefingStoryRowModel {
         self.leadSource = lead
         self.relatedSources = related
         self.sourceCount = resolvedSourceCount
-        self.newestPublishedAt = group.newestPublishedAt
+        self.briefedAt = segment.createdAt
         self.allSourceKeys = uniqueBriefingSourceKeys(combinedKeys)
         self.leadMark = Self.sourceMark(for: lead)
         self.leadFaviconURL = Self.faviconURL(for: lead)
@@ -238,7 +238,7 @@ struct BriefingStoryRowModel {
         if let publisher {
             parts.append(publisher)
         }
-        parts.append(ContentTimestampFormatter.compactRelativeText(from: newestPublishedAt))
+        parts.append(ContentTimestampFormatter.compactRelativeText(from: briefedAt))
         if let sourceCountLabel {
             parts.append(sourceCountLabel)
         }
@@ -338,7 +338,7 @@ struct BriefingStoryRowView: View {
     private var leadKey: String { story.leadSource.sourceKey }
     private var isSaved: Bool { savedSources?.isSaved(leadKey) ?? false }
     private var isSaving: Bool { savedSources?.isPending(leadKey) ?? false }
-    private var age: String { BriefingStoryRowModel.columnAge(from: story.newestPublishedAt) }
+    private var age: String { BriefingStoryRowModel.columnAge(from: story.briefedAt) }
 
     var body: some View {
         SwipeActionRow(

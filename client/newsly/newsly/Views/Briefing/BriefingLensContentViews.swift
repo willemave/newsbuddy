@@ -128,7 +128,7 @@ final class BriefingLensRenderModel {
             separatorIndices = []
         } else if usesStoryGroups {
             separatorIndices = BriefingTimelineSeparatorPolicy.dayHeaderIndices(
-                for: lens.segments.map { $0.storyGroup?.newestPublishedAt ?? $0.createdAt }
+                for: lens.segments.map(\.createdAt)
             )
         } else {
             separatorIndices = BriefingTimelineSeparatorPolicy.separatorIndices(
@@ -584,9 +584,8 @@ struct BriefingLensPageView: View, Equatable {
         let segment = segmentModel.segment
         return VStack(alignment: .leading, spacing: renderModel.usesStoryGroups ? 0 : 16) {
             if renderModel.timelineSeparatorSegmentIDs.contains(segment.id) {
-                let separatorDate = segment.storyGroup?.newestPublishedAt ?? segment.createdAt
                 BriefingTimelineSeparator(
-                    date: separatorDate,
+                    date: segment.createdAt,
                     showsTime: !renderModel.usesStoryGroups
                 )
                 .padding(.horizontal, renderModel.usesStoryGroups ? Spacing.appHorizontalMargin : 0)
