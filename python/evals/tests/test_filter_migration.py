@@ -146,7 +146,7 @@ def test_main_migration_preserves_source_pairs_jobs_and_gold(tmp_path: Path) -> 
     for previous, new in zip(old["jobs"], migrated["jobs"], strict=True):
         assert previous["input_hash"] != new["input_hash"]
         assert new["request"]["provider"] == OPENROUTER_PROVIDER
-        assert new["request"]["model"] == "typesafe/jev-1.14"
+        assert new["request"]["model"] == "typesafe/jev-1.16"
     root, reference, provenance = resolve_reference_source(migrated, output)
     assert root == source and reference == old
     assert provenance is not None and provenance["primary_labels"] == 24
@@ -258,7 +258,7 @@ def test_migrated_scoring_reuses_original_gold_and_human_owner(
     (output / "human-labels.jsonl").write_text("not the reference owner's annotations\n")
     initialize_ledger(output, manifest, 4.99, 8384)
     for index, job in enumerate(manifest["jobs"]):
-        usage = {"input_tokens": 100, "output_tokens": 0, "cost": 100 * 0.042 / 1_000_000}
+        usage = {"input_tokens": 100, "output_tokens": 0, "cost": 100 * 0.021 / 1_000_000}
         raw = {
             "model": OPENROUTER_ROUTE["response_model"],
             "provider": "TypeSafe",
@@ -277,7 +277,7 @@ def test_migrated_scoring_reuses_original_gold_and_human_owner(
             "job_id": job["job_id"],
             "input_hash": job["input_hash"],
             "reserved_tokens": 1000,
-            "reserved_cost": 1000 * (0.042 / 1_000_000),
+            "reserved_cost": 1000 * (0.021 / 1_000_000),
             "status": "reserved",
             "number": 0,
         }

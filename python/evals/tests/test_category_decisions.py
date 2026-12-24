@@ -33,7 +33,7 @@ def response(index: int = 1) -> dict[str, Any]:
         "id": f"gen-{index}",
         "model": OPENROUTER_ROUTE["response_model"],
         "provider": "TypeSafe",
-        "usage": {"input_tokens": 100, "output_tokens": 2, "cost": 0.0000042},
+        "usage": {"input_tokens": 100, "output_tokens": 2, "cost": 0.0000021},
         "answers": {
             "category": {
                 "type": "choice",
@@ -124,7 +124,7 @@ def test_resume_counts_failures_and_never_retries(tmp_path: Path, monkeypatch: A
         async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
             first = await runner.run(path, output, 4, client=client)
             assert first["attempts"] == 4 and first["failed"] == 1
-            assert first["cost_or_reserved_usd"] == pytest.approx(4 * 0.0000042)
+            assert first["cost_or_reserved_usd"] == pytest.approx(4 * 0.0000021)
             resumed = await runner.run(path, output, 300, 4, client=client)
             assert resumed["attempts"] == 5 and resumed["completed"] == 4
             await runner.run(path, output, 300, 4, client=client)
@@ -171,9 +171,9 @@ def test_failure_retention_and_billing(
     assert result["failed"] >= 1
     assert calls == result["attempts"]
     if failure in {"unknown_cost", "transport"}:
-        assert result["cost_or_reserved_usd"] > 0.0000042
+        assert result["cost_or_reserved_usd"] > 0.0000021
     else:
-        assert result["cost_or_reserved_usd"] == pytest.approx(calls * 0.0000042)
+        assert result["cost_or_reserved_usd"] == pytest.approx(calls * 0.0000021)
     if failure != "transport":
         assert len(list((output / "raw").glob("*.json"))) == calls
 
@@ -192,7 +192,7 @@ def test_pending_is_reserved_and_skipped(tmp_path: Path, monkeypatch: Any) -> No
             ledger.write_text(ledger.read_text().splitlines()[0] + "\n")
             result = await runner.run(path, output, client=client)
             assert result["pending"] == 1 and result["completed"] == 0
-            assert result["cost_or_reserved_usd"] > 0.0000042
+            assert result["cost_or_reserved_usd"] > 0.0000021
 
     asyncio.run(exercise())
 
@@ -299,7 +299,7 @@ def test_route_mismatch_halts_and_remains_billed(
             result = await runner.run(path, output, client=client)
             assert result["attempts"] == result["failed"] == 1
             assert result["halted"]
-            assert result["cost_or_reserved_usd"] == pytest.approx(0.0000042)
+            assert result["cost_or_reserved_usd"] == pytest.approx(0.0000021)
             resumed = await runner.run(path, output, client=client)
             assert resumed == pytest.approx(result)
 

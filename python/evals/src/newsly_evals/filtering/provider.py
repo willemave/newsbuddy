@@ -17,7 +17,7 @@ from .artifacts import LABELS
 from .ledger import append_event, initialize_ledger, persist_raw
 from .transport import OPENROUTER_ROUTE, reported_cost, validate_transport
 
-INPUT_RATE = 0.042 / 1_000_000
+INPUT_RATE = float(OPENROUTER_ROUTE["input_rate_usd"])
 ENDPOINT = str(OPENROUTER_ROUTE["endpoint"])
 RESPONSE_VALIDATOR_VERSION = "choice-cent-rounding-v2"
 

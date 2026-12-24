@@ -27,6 +27,19 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-23 — `art/provider-cleanup` — Upgrade active lab models and retire unused provider paths
+
+- **Status:** Complete.
+- **Scope:** `rust/crates/newsly-db/migrations/20261223000001_provider_model_updates.sql`, `newsly-providers`, `newsly-domain`, `newsly-db`, `newsly-api`, `newsly-worker`, `contracts/openapi/public.openapi.json`, `client/newsly/`, `python/evals/`, `.env.example`, `README.md`, `docs/architecture.md`, `docs/operations/vendor-costs.md`.
+- **Decisions:**
+  - Verified live catalogs and smoke-tested every upgraded model: `openai:gpt-6.2-sol` (`/v1/responses`, `$2/$10` unchanged), `typesafe/jev-1.16` (`typesafe/jev-1.16-20261216`) on `https://openrouter.ai/api/v1/decisions` (`$0.021/M`, 50% cheaper than Jev 1.14, ZDR verified), and ElevenLabs `eleven_v4_turbo` (`$0.04/1k` unchanged, 100k char limit, 90+ languages). Confirmed `gpt-6-luna`, `gpt-transcribe`, `qwen/qwen3-embedding-8b`, `anthropic/claude-sonnet-5.6`, `meta/muse-image-2`, `recraft/recraft-v4.1-flash-v2`, Exa `/search` (`auto`), and Firecrawl `/v2/scrape` are already on current offerings.
+  - Consolidated all LLM execution on two providers (`ModelProvider::OpenAi` and `ModelProvider::OpenRouter`) and removed dead/unused provider paths: direct Google (`ModelProvider::Google`, `rig_core::providers::gemini`, `GOOGLE_API_KEY`/`GEMINI_API_KEY`), direct Anthropic (`ModelProvider::Anthropic`, `rig_core::providers::anthropic`, `ANTHROPIC_API_KEY` — routing Claude chat/tweets/evals through OpenRouter `anthropic/claude-opus-5.6` and `anthropic/claude-sonnet-5.6` with ZDR and exact `provider_reported` billing), OpenRouter DeepSeek (`deepseek/deepseek-v4-flash`), and unused `ContentMiscGateway::synthesize_narration_mp3`.
+  - Preserved installed-client wire contracts (`LlmProvider`, `UserLlmProvider`) and historical chat readability (`google` / direct `anthropic` sessions stay readable in history, reject new messages/assistant turns/worker executions with `provider_retired`, are skipped by `dig_deeper` reuse, and can be switched to an active provider via session update or the iOS model menu).
+- **Changes:** Added forward migration for `gpt-6.2-sol`, `gpt-6.3-astra`, `eleven_v4_turbo`, `eleven_v4`, and `jev-1.16-20261216` SQL filter functions; updated Rust crates, regenerated `public.openapi.json`, updated iOS chat model labels/menu/tests, `python/evals`, `.env.example`, `README.md`, `docs/architecture.md`, and `docs/operations/vendor-costs.md`.
+- **Validation:** Live API smoke tests (`gpt-6.2-sol`, `typesafe/jev-1.16` v1 decisions, `eleven_v4_turbo`), `scripts/architecture_guard.sh`, `SQLX_OFFLINE=true cargo check --workspace --all-targets --locked`, `cargo sqlx prepare --check --workspace -- --all-targets`, full `cargo test --workspace --locked`, isolated Python islands (`document_extractor` + `evals`), native iOS `newslyTests`, and clean-context strict code review (9 findings fixed).
+- **Remaining:** None.
+- **Commits:** Rebased onto `origin/main` for release.
+
 ### 2026-12-23 — `art/visual-redesign` — Full visual redesign integration, DeckKit alignment, and editorial interest scoring
 
 - **Status:** Complete; running release gates for merge to `main` and production deployment.
@@ -57,7 +70,6 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Validation:** `newslyTests` 871 passed; `BriefingSourceActionsUITests` 4 passed; design-token, wire-boundary, and module-size guards pass. Inverting the wide-spacing, wider-side, hash, and truncated-headline rules each failed a test. Run against a private copy of the local database on iPhone SE (375 pt), 17 Pro Max, and Duo closed and open, light and dark: tap, back, long press, scroll-past read, tab switch, and scroll-to-top. An independent review found tabs overprinting text on reopened pages, an inert sourcing line, stale UI tests, and no saved mark; all fixed.
 - **Remaining:** Unused `ListRowMetrics` eyebrow, mark, related, and summary members, `faviconDarkRescueSurface`, and the text builder's `bodyStyle` belong to the token work on `art/visual-redesign`. `editorialInterest` is not yet wired to the API's `interest_score`. On the open foldable, News categories still scroll beneath the floating clock.
 - **Commits:** This commit.
-
 ### 2026-12-23 — `art/docs-consolidation` — Add PRODUCT/DESIGN/SECURITY principles, provider inventory, and docs consolidation
 
 - **Status:** Complete on branch; awaiting Willem's review before merge.

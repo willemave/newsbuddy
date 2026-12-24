@@ -59,8 +59,8 @@ class ChatClient:
 
     def set_model(self, session_id: int, model: str) -> None:
         provider, separator, _ = model.partition(":")
-        if not separator or provider not in {"openai", "anthropic", "openrouter"}:
-            raise ValueError("model must be provider:model, e.g. openai:gpt-5.6-terra")
+        if not separator or provider not in {"openai", "openrouter"}:
+            raise ValueError("model must be provider:model, e.g. openai:gpt-6.2-sol")
         self.request(
             "PATCH",
             f"/api/content/chat/sessions/{session_id}",

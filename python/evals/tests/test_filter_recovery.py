@@ -27,7 +27,7 @@ def failed_run(output: Path, raw: dict[str, Any] | None = None) -> dict[str, Any
         "job_id": job["job_id"],
         "input_hash": job["input_hash"],
         "reserved_tokens": 4096,
-        "reserved_cost": 4096 * 0.042 / 1_000_000,
+        "reserved_cost": 4096 * 0.021 / 1_000_000,
         "status": "reserved",
     }
     append_event(output, {"event": "reserve", "attempt_index": 0, "attempt": attempt})
@@ -60,7 +60,7 @@ def test_recovery_is_additive_preserves_usage_raw_and_failed_history(tmp_path: P
     state = read_jev_state(tmp_path, manifest)
     attempt = state["attempts"][0]
     assert attempt["revalidation"]["original_rejection"]["halt"] is True
-    assert attempt["actual_cost"] == 0.0000042
+    assert attempt["actual_cost"] == 0.0000021
     assert state["results"]["0"]["probabilities"]["match"] == 0.89
     assert state["results"]["0"]["latency_seconds"] == 1.234
     with pytest.raises(ValueError, match="original halted"):
@@ -129,7 +129,7 @@ def test_duplicate_generation_rejected_before_append(tmp_path: Path) -> None:
     result = {**validate_response(raw, manifest["model"]), "input_hash": attempt["input_hash"]}
     outcome = {
         "status": "complete",
-        "actual_cost": 0.0000042,
+        "actual_cost": 0.0000021,
         **persist_raw(tmp_path, attempt, raw),
     }
     append_event(
@@ -168,7 +168,7 @@ def test_original_failure_and_usage_limits_are_required(tmp_path: Path, change: 
     raw = raw_response()
     raw["answers"]["filter"]["probabilities"]["match"] = 0.89
     if change == "tokens":
-        raw["usage"].update(input_tokens=5000, cost=5000 * 0.042 / 1_000_000)
+        raw["usage"].update(input_tokens=5000, cost=5000 * 0.021 / 1_000_000)
     manifest = failed_run(tmp_path, raw)
     attempt = read_jev_state(tmp_path, manifest)["attempts"][0]
     if change == "status":
@@ -197,7 +197,7 @@ def test_acknowledgment_keeps_failure_and_cost_without_accepting_result(tmp_path
     state = read_jev_state(tmp_path, manifest)
     attempt = state["attempts"][0]
     assert attempt["status"] == "invalid_response"
-    assert attempt["actual_cost"] == 0.0000042
+    assert attempt["actual_cost"] == 0.0000021
     assert attempt["protocol_acknowledgement"]["original_rejection"]["halt"]
     assert not state["results"]
     with pytest.raises(ValueError):
@@ -267,7 +267,7 @@ def test_automatic_invalid_choice_ledger_contract(tmp_path: Path) -> None:
     events[-1]["outcome"].update(
         status="invalid_choice",
         halt=False,
-        actual_cost=0.0000042,
+        actual_cost=0.0000021,
         error_code="choice_probability_mismatch",
     )
     path.write_text("".join(json.dumps(event) + "\n" for event in events))

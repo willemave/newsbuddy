@@ -573,8 +573,6 @@ impl AudioEpisodeWorkerProcessConfig {
         {
             return Err(WorkerConfigError::Missing(match parsed_model.provider {
                 ModelProvider::OpenAi => "OPENAI_API_KEY",
-                ModelProvider::Anthropic => "ANTHROPIC_API_KEY",
-                ModelProvider::Google => "GOOGLE_API_KEY",
                 ModelProvider::OpenRouter => "OPENROUTER_API_KEY",
             }));
         }
@@ -600,7 +598,7 @@ impl AudioEpisodeWorkerProcessConfig {
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| host_voice_id.clone());
         let tts_model = env::var("ELEVENLABS_NARRATION_TTS_MODEL")
-            .unwrap_or_else(|_| "eleven_flash_v2_5".to_owned());
+            .unwrap_or_else(|_| "eleven_v4_turbo".to_owned());
         let output_format = env::var("ELEVENLABS_NARRATION_TTS_OUTPUT_FORMAT")
             .unwrap_or_else(|_| "mp3_44100_128".to_owned());
         let voice_speed = parse_f32("ELEVENLABS_NARRATION_TTS_SPEED", 1.0)?;

@@ -1,3 +1,5 @@
+use newsly_contracts::LlmProvider;
+
 use super::*;
 
 #[test]
@@ -85,24 +87,92 @@ async fn historical_research_models_reject_session_writes_with_stable_error() {
     reject_retired_session(
         "openai",
         Some("knowledge_chat"),
-        "openai:gpt-6.1-sol",
+        "openai:gpt-6.2-sol",
         "request",
     )
     .unwrap();
 }
 
 #[test]
-fn openai_chat_defaults_to_sol_and_preserves_explicit_selection() {
+fn openai_chat_defaults_to_sol_and_routes_claude_through_openrouter() {
     assert_eq!(
         resolve_model(None, None),
-        ("openai", "openai:gpt-6.1-sol".to_owned())
+        ("openai", "openai:gpt-6.2-sol".to_owned())
     );
     assert_eq!(
-        resolve_model(Some(LlmProvider::Openai), Some("openai:gpt-5.6-terra")),
-        ("openai", "openai:gpt-5.6-terra".to_owned())
+        resolve_model(Some(LlmProvider::Openai), Some("openai:gpt-6-luna")),
+        ("openai", "openai:gpt-6-luna".to_owned())
     );
     assert_eq!(
         resolve_model(Some(LlmProvider::Anthropic), None),
-        ("anthropic", "anthropic:claude-opus-4-6".to_owned())
+        (
+            "anthropic",
+            "openrouter:anthropic/claude-opus-5.6".to_owned()
+        )
     );
+    assert_eq!(
+        resolve_model(Some(LlmProvider::Openrouter), None),
+        (
+            "openrouter",
+            "openrouter:anthropic/claude-sonnet-5.6".to_owned()
+        )
+    );
+}
+
+#[test]
+fn retired_direct_google_and_anthropic_hints_and_sessions_are_rejected() {
+    for hint in [
+        "google:gemini-3-pro",
+        "google-gla:gemini-3-pro-preview",
+        "gemini-3-pro",
+        "anthropic:claude-opus-4-6",
+        "claude-sonnet-4-5",
+    ] {
+        assert!(reject_retired_model_hint(None, Some(hint), "request").is_err());
+    }
+    reject_retired_model_hint(
+        None,
+        Some("  openrouter:anthropic/claude-opus-5.6  "),
+        "request",
+    )
+    .unwrap();
+    reject_retired_model_hint(Some(LlmProvider::Anthropic), Some("   "), "request").unwrap();
+    assert_eq!(
+        resolve_model(Some(LlmProvider::Anthropic), Some("   ")),
+        (
+            "anthropic",
+            "openrouter:anthropic/claude-opus-5.6".to_owned()
+        )
+    );
+    assert_eq!(
+        resolve_model(
+            Some(LlmProvider::Anthropic),
+            Some("anthropic/claude-sonnet-5.6"),
+        ),
+        (
+            "anthropic",
+            "openrouter:anthropic/claude-sonnet-5.6".to_owned()
+        )
+    );
+    assert_eq!(
+        resolve_model(None, Some("  openrouter:anthropic/claude-opus-5.6  ")),
+        (
+            "openrouter",
+            "openrouter:anthropic/claude-opus-5.6".to_owned()
+        )
+    );
+    assert!(
+        reject_retired_direct_session("google", "google-gla:gemini-3-pro-preview", "request")
+            .is_err()
+    );
+    assert!(
+        reject_retired_direct_session("anthropic", "anthropic:claude-opus-4-5-20251101", "request")
+            .is_err()
+    );
+    reject_retired_direct_session(
+        "anthropic",
+        "openrouter:anthropic/claude-opus-5.6",
+        "request",
+    )
+    .unwrap();
 }

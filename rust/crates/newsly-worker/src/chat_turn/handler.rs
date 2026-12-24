@@ -18,6 +18,8 @@ use super::finalizer::{ChatFailureFinalizer, ChatSuccessFinalizer};
 const CHAT_FAILURE_MESSAGE: &str = "This chat turn could not be completed. Please retry.";
 const DEEP_RESEARCH_FAILURE_MESSAGE: &str =
     "Dedicated Deep Research has been retired. Use regular chat.";
+const RETIRED_PROVIDER_FAILURE_MESSAGE: &str =
+    "This session uses a retired model provider. Switch the session provider or start a new chat.";
 const DIG_DEEPER_FAILURE_MESSAGE: &str = "Dig-deeper chat turn failed";
 
 #[derive(Debug, Clone)]
@@ -225,6 +227,11 @@ impl ChatPartitionHandler {
         cancellation: CancellationToken,
         claim: newsly_queue::ClaimedTask,
     ) -> Result<CompletedChatWork, ChatExecutionError> {
+        if retired_direct_provider(snapshot) {
+            return Err(ChatExecutionError::Terminal(
+                RETIRED_PROVIDER_FAILURE_MESSAGE.to_owned(),
+            ));
+        }
         let kind = match (retired_research(snapshot), snapshot.context.kind) {
             (false, newsly_db::ChatTurnKind::Assistant) => ChatAgentRunKind::Assistant,
             (false, newsly_db::ChatTurnKind::Article) => ChatAgentRunKind::Article,
@@ -317,6 +324,8 @@ fn rejection_for_snapshot(
 ) -> ChatTaskRejection {
     let public_message = if retired_research(snapshot) {
         DEEP_RESEARCH_FAILURE_MESSAGE
+    } else if retired_direct_provider(snapshot) {
+        RETIRED_PROVIDER_FAILURE_MESSAGE
     } else if kind == QueuedChatTaskKind::DigDeeper {
         DIG_DEEPER_FAILURE_MESSAGE
     } else {
@@ -336,6 +345,13 @@ fn rejection_for_snapshot(
 
 fn failure(message: impl Into<String>, retryable: bool) -> HandlerExecution {
     HandlerExecution::from_result(TaskResult::fail(Some(message.into()), retryable))
+}
+
+fn retired_direct_provider(snapshot: &ChatTaskSnapshot) -> bool {
+    newsly_domain::is_retired_direct_chat_model(
+        Some(&snapshot.context.session.provider),
+        Some(&snapshot.context.session.model),
+    )
 }
 
 fn retired_research(snapshot: &ChatTaskSnapshot) -> bool {

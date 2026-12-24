@@ -8,12 +8,12 @@ use reqwest::{Client, StatusCode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 
-pub(crate) const JEV_REQUEST_MODEL: &str = "typesafe/jev-1.14";
-pub(crate) const JEV_RESPONSE_MODEL: &str = "typesafe/jev-1.14-20261014";
-pub(crate) const DECISIONS_ENDPOINT: &str = "https://openrouter.ai/api/alpha/decisions";
+pub(crate) const JEV_REQUEST_MODEL: &str = "typesafe/jev-1.16";
+pub(crate) const JEV_RESPONSE_MODEL: &str = "typesafe/jev-1.16-20261216";
+pub(crate) const DECISIONS_ENDPOINT: &str = "https://openrouter.ai/api/v1/decisions";
 pub(crate) const DECISIONS_DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) const MAX_DECISIONS_BYTES: usize = 64 * 1024;
-const INPUT_RATE_USD: f64 = 0.042 / 1_000_000.0;
+const INPUT_RATE_USD: f64 = 0.021 / 1_000_000.0;
 
 #[derive(Serialize)]
 pub(crate) struct Evidence<'a> {

@@ -5,25 +5,19 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use newsly_agent_runtime::{AgentEventSink, AgentRuntimeError, ProviderUsage};
-use reqwest::{StatusCode, Url};
+use reqwest::Url;
 use rig_core::schemars::{JsonSchema, schema_for};
-use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::{ModelSpec, ProviderCredentials, RigAgentEngine};
 
-use crate::elevenlabs::{
-    ElevenLabsSynthesisError, ElevenLabsSynthesisRequest, is_standard_api_base, synthesize,
-};
-use crate::provider_env::{ProviderEnvError, clean_env, secret_env, u64_from_env};
+use crate::provider_env::{ProviderEnvError, u64_from_env};
 
 const DEFAULT_ITUNES_SEARCH_URL: &str = "https://itunes.apple.com/search";
-const DEFAULT_ELEVENLABS_API_BASE: &str = "https://api.elevenlabs.io";
-const MAX_NARRATION_AUDIO_BYTES: usize = 30_000_000;
 const DEFAULT_TWEET_MODEL: &str = "openai:gpt-6-luna";
-const DEFAULT_ANTHROPIC_TWEET_MODEL: &str = "anthropic:claude-sonnet-4-5";
+const DEFAULT_ANTHROPIC_TWEET_MODEL: &str = "openrouter:anthropic/claude-sonnet-5.6";
 const DEFAULT_DISCUSSION_MODEL: &str = "openai:gpt-6-luna";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -223,15 +217,6 @@ pub struct GeneratedTweetSuggestions {
     pub suggestions: Vec<GeneratedTweetSuggestion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SynthesizedNarration {
-    pub audio: Vec<u8>,
-    pub model: String,
-    pub request_count: u32,
-    pub text_chars: u64,
-    pub standard_pricing: bool,
-}
-
 #[derive(Debug, Clone)]
 pub struct ContentMiscGateway {
     client: reqwest::Client,
@@ -240,12 +225,6 @@ pub struct ContentMiscGateway {
     tweet_model: ModelSpec,
     anthropic_tweet_model: ModelSpec,
     discussion_model: ModelSpec,
-    elevenlabs_api_base: Url,
-    elevenlabs_api_key: Option<SecretString>,
-    elevenlabs_voice_id: Option<String>,
-    elevenlabs_model: String,
-    elevenlabs_output_format: String,
-    elevenlabs_speed: f32,
 }
 
 impl ContentMiscGateway {
@@ -269,11 +248,6 @@ impl ContentMiscGateway {
                 .unwrap_or_else(|_| DEFAULT_ITUNES_SEARCH_URL.to_owned()),
         )
         .map_err(|error| ContentMiscGatewayError::Url(error.to_string()))?;
-        let elevenlabs_api_base = Url::parse(
-            &env::var("ELEVENLABS_API_BASE_URL")
-                .unwrap_or_else(|_| DEFAULT_ELEVENLABS_API_BASE.to_owned()),
-        )
-        .map_err(|error| ContentMiscGatewayError::Url(error.to_string()))?;
         let agent_engine = RigAgentEngine::new(ProviderCredentials::from_env());
         Ok(Self {
             client,
@@ -291,18 +265,6 @@ impl ContentMiscGateway {
                 &env::var("DISCUSSION_SUMMARY_MODEL")
                     .unwrap_or_else(|_| DEFAULT_DISCUSSION_MODEL.to_owned()),
             )?,
-            elevenlabs_api_base,
-            elevenlabs_api_key: secret_env("ELEVENLABS_API_KEY"),
-            elevenlabs_voice_id: clean_env("ELEVENLABS_TTS_VOICE_ID"),
-            elevenlabs_model: env::var("ELEVENLABS_NARRATION_TTS_MODEL")
-                .unwrap_or_else(|_| "eleven_flash_v2_5".to_owned()),
-            elevenlabs_output_format: env::var("ELEVENLABS_NARRATION_TTS_OUTPUT_FORMAT")
-                .unwrap_or_else(|_| "mp3_44100_128".to_owned()),
-            elevenlabs_speed: env::var("ELEVENLABS_NARRATION_TTS_SPEED")
-                .ok()
-                .and_then(|value| value.parse::<f32>().ok())
-                .filter(|value| (0.5..=2.0).contains(value))
-                .unwrap_or(1.0),
         })
     }
 
@@ -569,61 +531,6 @@ impl ContentMiscGateway {
             provider_response_id: outcome.provider_response_id,
         })
     }
-
-    /// Synthesizes a narration as an MP3 payload.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when narration input is invalid or the synthesis provider fails.
-    pub async fn synthesize_narration_mp3(
-        &self,
-        narration_text: &str,
-    ) -> Result<SynthesizedNarration, ContentMiscGatewayError> {
-        let api_key = self
-            .elevenlabs_api_key
-            .as_ref()
-            .ok_or(ContentMiscGatewayError::NarrationUnavailable)?;
-        let voice_id = self
-            .elevenlabs_voice_id
-            .as_deref()
-            .ok_or(ContentMiscGatewayError::NarrationUnavailable)?;
-        let audio = synthesize(
-            &self.client,
-            ElevenLabsSynthesisRequest {
-                api_base: &self.elevenlabs_api_base,
-                api_key,
-                voice_id,
-                model_id: &self.elevenlabs_model,
-                output_format: &self.elevenlabs_output_format,
-                speed: self.elevenlabs_speed,
-                text: narration_text,
-                max_response_bytes: MAX_NARRATION_AUDIO_BYTES,
-            },
-        )
-        .await
-        .map_err(content_misc_synthesis_error)?;
-        Ok(SynthesizedNarration {
-            audio,
-            model: self.elevenlabs_model.clone(),
-            request_count: 1,
-            text_chars: u64::try_from(narration_text.chars().count()).unwrap_or(u64::MAX),
-            standard_pricing: is_standard_api_base(&self.elevenlabs_api_base),
-        })
-    }
-}
-
-fn content_misc_synthesis_error(error: ElevenLabsSynthesisError) -> ContentMiscGatewayError {
-    match error {
-        ElevenLabsSynthesisError::InvalidApiBase => ContentMiscGatewayError::NarrationUnavailable,
-        ElevenLabsSynthesisError::Http(error) => ContentMiscGatewayError::Http(error),
-        ElevenLabsSynthesisError::Status { status, detail } => {
-            ContentMiscGatewayError::NarrationStatus { status, detail }
-        }
-        ElevenLabsSynthesisError::EmptyAudio => ContentMiscGatewayError::EmptyNarrationAudio,
-        ElevenLabsSynthesisError::AudioTooLarge => ContentMiscGatewayError::NarrationTooLarge {
-            limit: MAX_NARRATION_AUDIO_BYTES,
-        },
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -725,14 +632,6 @@ pub enum ContentMiscGatewayError {
     DiscussionGeneration(#[source] AgentRuntimeError),
     #[error("discussion summary output is invalid: {0}")]
     InvalidDiscussionSummary(String),
-    #[error("narration TTS is not configured")]
-    NarrationUnavailable,
-    #[error("narration provider returned empty audio")]
-    EmptyNarrationAudio,
-    #[error("narration provider returned HTTP {status}: {detail}")]
-    NarrationStatus { status: StatusCode, detail: String },
-    #[error("narration provider response exceeded the {limit}-byte limit")]
-    NarrationTooLarge { limit: usize },
 }
 
 impl ContentMiscGatewayError {
@@ -761,11 +660,7 @@ impl ContentMiscGatewayError {
             | Self::Url(_)
             | Self::Model(_)
             | Self::TweetGeneration(_)
-            | Self::InvalidTweetOutput(_)
-            | Self::NarrationUnavailable
-            | Self::NarrationStatus { .. }
-            | Self::NarrationTooLarge { .. }
-            | Self::EmptyNarrationAudio => false,
+            | Self::InvalidTweetOutput(_) => false,
         }
     }
 }

@@ -80,7 +80,7 @@ fn budget(tokens: u64) -> ChatBudget {
 #[tokio::test]
 async fn openrouter_claude_keeps_reasoning_and_serial_tool_policy_through_the_loop() {
     let mut request = request(3);
-    request.model_spec = "openrouter:anthropic/claude-sonnet-5.5".into();
+    request.model_spec = "openrouter:anthropic/claude-sonnet-5.6".into();
     request.tool_policy.require_tool = false;
     request
         .provider_parameters
@@ -247,8 +247,6 @@ async fn run_observed(
     };
     let engine = RigAgentEngine::new(ProviderCredentials {
         openai: None,
-        anthropic: None,
-        google: None,
         openrouter: None,
     });
     let result = engine

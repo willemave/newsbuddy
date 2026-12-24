@@ -1,8 +1,8 @@
 # News filter text ablation
 
 The current inference run compares four equivalent filter structures with
-`typesafe/jev-1.14` through OpenRouter's `https://openrouter.ai/api/alpha/decisions` endpoint.
-Every response must identify `typesafe/jev-1.14-20261014` and provider `TypeSafe`.
+`typesafe/jev-1.16` through OpenRouter's `https://openrouter.ai/api/v1/decisions` endpoint.
+Every response must identify `typesafe/jev-1.16-20261216` and provider `TypeSafe`.
 The original `jev-1.13.0` manifests preserve the initial experiment plan and completed Opus
 reference labels; direct TypeSafe inference on those schema-1 manifests is disabled.
 
@@ -75,7 +75,7 @@ uv run --project python/evals python python/evals/scripts/run_filter_eval.py run
 ```
 
 `--limit N` bounds new jobs for one invocation; removing it resumes the same ledger. Every
-attempt reserves a conservative UTF-8-byte bound plus overhead at $0.042/M input tokens before
+attempt reserves a conservative UTF-8-byte bound plus overhead at $0.021/M input tokens before
 network dispatch. Successful `usage.cost` replaces that reservation only after validation
 against the frozen rate, zero output charge and non-BYOK billing. Missing cost, drift,
 identity mismatch, malformed responses, insufficient credits or unsatisfied routing halt the

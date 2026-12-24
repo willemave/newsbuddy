@@ -25,7 +25,7 @@ fn input() -> NewsCategoryInput {
 fn response() -> Value {
     json!({"id":"gen-123","model":NEWS_CATEGORY_RESPONSE_MODEL,"provider":"TypeSafe",
         "answers":{"category":{"type":"choice","choice":"news-ai-industry","probabilities":{"news-ai-industry":0.9,"news-space":0.05,"other":0.05}}},
-        "usage":{"input_tokens":1000,"output_tokens":0,"cost":0.000_042}})
+        "usage":{"input_tokens":1000,"output_tokens":0,"cost":0.000_021}})
 }
 fn validate(raw: &Value) -> Result<NewsCategoryDecision, NewsCategoryGatewayError> {
     validate_response(raw, &input(), 10_000)
@@ -104,7 +104,7 @@ fn malformed_route_answers_and_price_preserve_billing() {
     raw["error"] = json!({"message": "provider rejected request"});
     let error = validate(&raw).unwrap_err();
     assert_eq!(error.code(), "provider_error");
-    assert_eq!(error.observed_cost_usd(), Some(0.000_042));
+    assert_eq!(error.observed_cost_usd(), Some(0.000_021));
     let mut raw = response();
     raw["usage"]["cost"] = json!(-1);
     assert!(validate(&raw).unwrap_err().observed_usage().is_none());

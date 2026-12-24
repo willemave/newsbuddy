@@ -5,7 +5,7 @@
 mod aggregators;
 pub use aggregators::{AGGREGATOR_KEY_NAMES, AggregatorKey};
 mod chat;
-pub use chat::is_retired_deep_research;
+pub use chat::{is_retired_deep_research, is_retired_direct_chat_model};
 mod ids;
 mod narration;
 pub use narration::{

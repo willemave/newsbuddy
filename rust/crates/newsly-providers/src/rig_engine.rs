@@ -15,7 +15,7 @@ use rig_core::completion::{
     Message, ToolDefinition as RigToolDefinition,
 };
 use rig_core::message::{ToolChoice, ToolResultContent, UserContent};
-use rig_core::providers::{anthropic, gemini, openai, openrouter};
+use rig_core::providers::{openai, openrouter};
 use secrecy::ExposeSecret;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -224,7 +224,7 @@ impl RigAgentEngine {
                         .model
                         .clone()
                         .unwrap_or_else(|| model_spec.model.clone()),
-                    endpoint: provider_endpoint(model_spec.provider, &model_spec.model),
+                    endpoint: provider_endpoint(model_spec.provider),
                     response_id: response.response_id.clone(),
                     provider_request_id: response.provider_request_id.clone(),
                     requested_service_tier: request
@@ -522,18 +522,6 @@ impl RigAgentEngine {
                     model: spec.model.clone(),
                 })
                 .map_err(|error| AgentRuntimeError::Provider(error.to_string())),
-            ModelProvider::Anthropic => anthropic::Client::builder()
-                .api_key(key)
-                .http_client(self.http.clone())
-                .build()
-                .map(|client| RigModel::Anthropic(client.completion_model(spec.model.clone())))
-                .map_err(|error| AgentRuntimeError::Provider(error.to_string())),
-            ModelProvider::Google => gemini::Client::builder()
-                .api_key(key)
-                .http_client(self.http.clone())
-                .build()
-                .map(|client| RigModel::Google(client.completion_model(spec.model.clone())))
-                .map_err(|error| AgentRuntimeError::Provider(error.to_string())),
             ModelProvider::OpenRouter => openrouter::Client::builder()
                 .api_key(key)
                 .http_client(self.http.clone())
@@ -549,10 +537,9 @@ impl RigAgentEngine {
         allow_parallel_calls: bool,
     ) -> Option<Value> {
         let mut parameters = requested.clone();
-        if matches!(
-            model.provider,
-            ModelProvider::OpenAi | ModelProvider::OpenRouter
-        ) {
+        let is_openrouter_claude =
+            model.provider == ModelProvider::OpenRouter && model.model.starts_with("anthropic/");
+        if !is_openrouter_claude {
             parameters.insert(
                 "parallel_tool_calls".to_owned(),
                 Value::Bool(allow_parallel_calls),
@@ -566,7 +553,7 @@ impl RigAgentEngine {
                     parameters.insert(key, value);
                 }
             }
-            if model.model.starts_with("anthropic/") {
+            if is_openrouter_claude {
                 // Claude endpoints reject this OpenAI parameter when require_parameters is
                 // enabled. The tool policy still rejects multiple calls before execution.
                 parameters.remove("parallel_tool_calls");
@@ -626,33 +613,18 @@ enum RigModel {
         client: openai::Client,
         model: String,
     },
-    Anthropic(anthropic::completion::CompletionModel),
-    Google(gemini::completion::CompletionModel),
     OpenRouter(openrouter::CompletionModel),
 }
 
-fn provider_endpoint(provider: ModelProvider, model: &str) -> String {
+fn provider_endpoint(provider: ModelProvider) -> String {
     match provider {
         ModelProvider::OpenAi => "https://api.openai.com/v1/responses".to_owned(),
-        ModelProvider::Anthropic => "https://api.anthropic.com/v1/messages".to_owned(),
-        ModelProvider::Google => format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        ),
         ModelProvider::OpenRouter => "https://openrouter.ai/api/v1/chat/completions".to_owned(),
     }
 }
 
 fn response_reports_usage(response: &CompletionResponse) -> bool {
     match response.provider.as_str() {
-        "anthropic" => response
-            .raw
-            .get("usage")
-            .is_some_and(|usage| has_u64_fields(usage, &["input_tokens", "output_tokens"])),
-        "google" | "gemini" => response
-            .raw
-            .get("usageMetadata")
-            .or_else(|| response.raw.get("usage_metadata"))
-            .is_some_and(|usage| has_u64_fields(usage, &["promptTokenCount", "totalTokenCount"])),
         "openrouter" => response
             .raw
             .get("usage")
@@ -702,8 +674,6 @@ impl RigModel {
             Self::OpenAi { client, model } => {
                 return openai_response::complete(client, model, request).await;
             }
-            Self::Anthropic(model) => model.completion(request).await,
-            Self::Google(model) => model.completion(request).await,
             Self::OpenRouter(model) => model.completion(request).await,
         };
         response.map_err(|error| AgentRuntimeError::Provider(error.to_string()))
@@ -711,20 +681,9 @@ impl RigModel {
 }
 
 fn provider_usage(response: &CompletionResponse) -> ProviderUsage {
-    // Rig reports Anthropic cache reads/writes separately from input_tokens,
-    // while OpenAI includes them. The Newsly ledger always stores inclusive input.
-    let input_tokens = if response.provider == "anthropic" {
-        response
-            .usage
-            .input_tokens
-            .saturating_add(response.usage.cached_input_tokens)
-            .saturating_add(response.usage.cache_creation_input_tokens)
-    } else {
-        response.usage.input_tokens
-    };
     ProviderUsage {
         request_count: 1,
-        input_tokens,
+        input_tokens: response.usage.input_tokens,
         output_tokens: response.usage.output_tokens,
         cached_input_tokens: response.usage.cached_input_tokens,
         cache_write_tokens: provider_cache_write_tokens(response),

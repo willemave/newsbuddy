@@ -5,12 +5,12 @@ from typing import Any
 
 OPENROUTER_ROUTE: dict[str, Any] = {
     "name": "openrouter",
-    "endpoint": "https://openrouter.ai/api/alpha/decisions",
+    "endpoint": "https://openrouter.ai/api/v1/decisions",
     "key_env": "OPENROUTER_API_KEY",
-    "request_model": "typesafe/jev-1.14",
-    "response_model": "typesafe/jev-1.14-20261014",
+    "request_model": "typesafe/jev-1.16",
+    "response_model": "typesafe/jev-1.16-20261216",
     "provider": "TypeSafe",
-    "input_rate_usd": 0.042 / 1_000_000,
+    "input_rate_usd": 0.021 / 1_000_000,
     "output_rate_usd": 0.0,
     "billing": "reported_usage_cost",
 }

@@ -297,8 +297,6 @@ impl ChatAgentRuntime {
         let key = SecretString::from(cipher.decrypt(encrypted)?);
         match ModelSpec::parse(&snapshot.context.session.model)?.provider {
             ModelProvider::OpenAi => credentials.openai = Some(key),
-            ModelProvider::Anthropic => credentials.anthropic = Some(key),
-            ModelProvider::Google => credentials.google = Some(key),
             ModelProvider::OpenRouter => credentials.openrouter = Some(key),
         }
         Ok(credentials)

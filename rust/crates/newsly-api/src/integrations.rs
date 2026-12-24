@@ -430,6 +430,12 @@ pub(super) async fn put_llm_integration(
 ) -> Result<Json<UserLlmIntegrationResponse>, ApiError> {
     let request_id = request_id_from_headers(&headers);
     let provider = parse_provider(path, &request_id)?;
+    if provider == UserLlmProvider::Anthropic {
+        return Err(validation_error(
+            "Direct Anthropic API keys are retired; Claude requests route through OpenRouter",
+            &request_id,
+        ));
+    }
     let Json(payload) = decode_json(payload, &request_id)?;
     validate_api_key(&payload.api_key, &request_id)?;
     let encrypted_api_key = state
@@ -518,6 +524,12 @@ pub(super) async fn test_llm_integration(
 ) -> Result<Json<UserLlmIntegrationTestResponse>, ApiError> {
     let request_id = request_id_from_headers(&headers);
     let provider = parse_provider(path, &request_id)?;
+    if provider == UserLlmProvider::Anthropic {
+        return Ok(Json(UserLlmIntegrationTestResponse {
+            provider,
+            ok: false,
+        }));
+    }
     let ok =
         user_llm_integration_configured(state.database.pool(), current_user.id, provider.as_str())
             .await

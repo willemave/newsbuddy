@@ -9,7 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use newsly_contracts::{
     AssistantTurnRequest, AssistantTurnResponse, ChatSessionDetailDto, ChatSessionListResponse,
-    ChatSessionSummaryDto, CreateChatSessionRequest, CreateChatSessionResponse, LlmProvider,
+    ChatSessionSummaryDto, CreateChatSessionRequest, CreateChatSessionResponse,
     MessageProcessingStatus, MessageStatusResponse, PaginationMetadata, SendChatMessageRequest,
     SendMessageResponse, UpdateChatSessionRequest,
 };
@@ -413,7 +413,7 @@ pub(super) async fn send_message(
     let session_id = positive_path(path, "session_id", &request_id)?;
     let Json(payload) = decode_json(payload, &request_id)?;
     validate_message(&payload.message, &request_id)?;
-    require_writable_session(&state, current_user.id, session_id, &request_id).await?;
+    require_message_session(&state, current_user.id, session_id, &request_id).await?;
     let mut transaction =
         crate::write_support::begin_fenced(state.database.pool(), &stamp, &request_id).await?;
     let outcome = stage_chat_message(
@@ -473,7 +473,7 @@ pub(super) async fn create_assistant_turn(
     let Json(mut payload) = decode_json(payload, &request_id)?;
     normalize_and_validate_assistant(&mut payload, &request_id)?;
     if let Some(session_id) = payload.session_id {
-        require_writable_session(&state, current_user.id, session_id, &request_id).await?;
+        require_message_session(&state, current_user.id, session_id, &request_id).await?;
     }
     let context = payload.screen_context;
     let screen_context = AssistantScreenContext {
@@ -628,7 +628,11 @@ fn validate_create_request(
         payload.llm_model_hint.as_deref(),
         request_id,
     )?;
-    reject_google_model(payload.llm_model_hint.as_deref(), request_id)
+    reject_retired_model_hint(
+        payload.llm_provider,
+        payload.llm_model_hint.as_deref(),
+        request_id,
+    )
 }
 
 fn validate_update_request(
@@ -646,7 +650,11 @@ fn validate_update_request(
         payload.llm_model_hint.as_deref(),
         request_id,
     )?;
-    reject_google_model(payload.llm_model_hint.as_deref(), request_id)
+    reject_retired_model_hint(
+        payload.llm_provider,
+        payload.llm_model_hint.as_deref(),
+        request_id,
+    )
 }
 
 fn validate_message(message: &str, request_id: &str) -> Result<(), ApiError> {
@@ -754,70 +762,6 @@ fn validate_len(value: &str, max: usize, field: &str, request_id: &str) -> Resul
     }
 }
 
-fn reject_retired_research(
-    provider: Option<LlmProvider>,
-    model_hint: Option<&str>,
-    request_id: &str,
-) -> Result<(), ApiError> {
-    if provider == Some(LlmProvider::DeepResearch)
-        || newsly_domain::is_retired_deep_research(None, None, model_hint)
-    {
-        return Err(retired_research(request_id));
-    }
-    Ok(())
-}
-
-fn retired_research(request_id: &str) -> ApiError {
-    ApiError::new(
-        StatusCode::BAD_REQUEST,
-        "deep_research_retired",
-        "Deep Research has been retired. Start a regular chat to research a topic.",
-        request_id,
-    )
-}
-
-fn reject_google_model(model_hint: Option<&str>, request_id: &str) -> Result<(), ApiError> {
-    let is_google = model_hint.is_some_and(|value| {
-        let normalized = value.trim().to_ascii_lowercase();
-        normalized.starts_with("google:")
-            || normalized.starts_with("google-gla:")
-            || normalized.starts_with("gemini")
-    });
-    if is_google {
-        Err(validation_error(
-            "Google models are not available for chat sessions",
-            request_id,
-        ))
-    } else {
-        Ok(())
-    }
-}
-
-fn resolve_model(
-    provider: Option<LlmProvider>,
-    model_hint: Option<&str>,
-) -> (&'static str, String) {
-    let provider = provider.unwrap_or(LlmProvider::Openai).as_str();
-    if let Some(model_hint) = model_hint {
-        if let Some((prefix, _)) = model_hint.split_once(':') {
-            let resolved_provider = match prefix {
-                "openai" => "openai",
-                "anthropic" => "anthropic",
-                "openrouter" => "openrouter",
-                _ => provider,
-            };
-            return (resolved_provider, model_hint.to_owned());
-        }
-        return (provider, format!("{provider}:{model_hint}"));
-    }
-    let model = match provider {
-        "anthropic" => "anthropic:claude-opus-4-6",
-        "openrouter" => "openrouter:deepseek/deepseek-v4-flash",
-        _ => newsly_db::DEFAULT_CHAT_MODEL,
-    };
-    (provider, model.to_owned())
-}
-
 async fn enqueue_chat_turn(
     state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -883,16 +827,20 @@ async fn require_writable_session(
     )
 }
 
-fn reject_retired_session(
-    provider: &str,
-    session_type: Option<&str>,
-    model: &str,
+async fn require_message_session(
+    state: &AppState,
+    user_id: i64,
+    session_id: i64,
     request_id: &str,
 ) -> Result<(), ApiError> {
-    if newsly_domain::is_retired_deep_research(Some(provider), session_type, Some(model)) {
-        return Err(retired_research(request_id));
-    }
-    Ok(())
+    let session = require_session_summary(state, user_id, session_id, request_id).await?;
+    reject_retired_session(
+        &session.llm_provider,
+        session.session_type.as_deref(),
+        &session.llm_model,
+        request_id,
+    )?;
+    reject_retired_direct_session(&session.llm_provider, &session.llm_model, request_id)
 }
 
 async fn require_session_summary(
@@ -964,6 +912,12 @@ fn queue_error(error: QueueError, request_id: &str) -> ApiError {
         other => internal_error(other, request_id),
     }
 }
+
+mod model_selection;
+use model_selection::{
+    reject_retired_direct_session, reject_retired_model_hint, reject_retired_research,
+    reject_retired_session, resolve_model,
+};
 
 #[cfg(test)]
 mod model_selection_tests;

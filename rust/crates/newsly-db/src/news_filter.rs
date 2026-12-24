@@ -6,7 +6,8 @@ use uuid::Uuid;
 use crate::news_filter_preferences::{NewsFilterPreferenceRecord, load_current};
 use crate::news_visibility::{SUBSCRIBED_AGGREGATORS_CTE, visible_news_predicate};
 
-pub const EVALUATOR_VERSION: &str = "jev-1.14-20261014-prose-choice-v1-p90";
+pub const EVALUATOR_VERSION: &str = "jev-1.16-20261216-prose-choice-v1-p90";
+const EVALUATOR_MODEL: &str = "jev-1.16-20261216";
 pub const CANDIDATE_LIMIT: usize = 128;
 
 #[derive(Debug, Clone, FromRow)]
@@ -371,8 +372,9 @@ pub async fn record_usage(
     let tokens = |value: u64| i32::try_from(value).unwrap_or(i32::MAX);
     sqlx::query(r"INSERT INTO vendor_usage_records(provider,model,feature,operation,source,request_id,task_id,user_id,
         request_count,input_tokens,output_tokens,total_tokens,currency,cost_usd,cost_basis,metadata,created_at)
-        VALUES('typesafe','jev-1.14-20261014','news_filter',$1,$2,$3,$4::bigint::integer,(SELECT id FROM users WHERE id=$5::bigint FOR KEY SHARE),
-        1,$6,$7,$8,'USD',$9,CASE WHEN $9::numeric IS NULL THEN NULL ELSE 'provider_reported' END,$10,timezone('UTC',now()))")
+        VALUES('typesafe',$1,'news_filter',$2,$3,$4,$5::bigint::integer,(SELECT id FROM users WHERE id=$6::bigint FOR KEY SHARE),
+        1,$7,$8,$9,'USD',$10,CASE WHEN $10::numeric IS NULL THEN NULL ELSE 'provider_reported' END,$11,timezone('UTC',now()))")
+        .bind(EVALUATOR_MODEL)
         .bind(if task_id.is_some(){"admission"}else{"preview"})
         .bind(if task_id.is_some(){"queue"}else{"api"}).bind(&usage.generation_id).bind(task_id).bind(user_id)
         .bind(tokens(usage.input_tokens)).bind(tokens(usage.output_tokens)).bind(tokens(usage.input_tokens.saturating_add(usage.output_tokens)))

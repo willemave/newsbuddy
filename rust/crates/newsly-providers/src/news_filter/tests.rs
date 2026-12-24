@@ -15,7 +15,7 @@ fn response() -> Value {
         "id": "generation-123", "model": NEWS_FILTER_RESPONSE_MODEL, "provider": "TypeSafe",
         "answers": {"filter": {"type": "choice", "choice": "no_match",
             "probabilities": {"match": 0.05, "no_match": 0.9, "insufficient_evidence": 0.05}}},
-        "usage": {"input_tokens": 1000, "output_tokens": 0, "cost": 0.000_042}
+        "usage": {"input_tokens": 1000, "output_tokens": 0, "cost": 0.000_021}
     })
 }
 
@@ -89,7 +89,7 @@ fn inconsistent_choices_are_unavailable_and_never_rewritten() {
     ));
     assert_eq!(
         error.metered_usage().unwrap().cost_usd.to_bits(),
-        0.000_042_f64.to_bits()
+        0.000_021_f64.to_bits()
     );
     assert_eq!(error.generation_id(), Some("generation-123"));
 }
@@ -265,6 +265,6 @@ async fn metered_http_failure_preserves_usage_without_accepting_decision() {
     assert_eq!(error.generation_id(), Some("generation-123"));
     let usage = error.metered_usage().unwrap();
     assert_eq!(usage.input_tokens, 1000);
-    assert_eq!(usage.cost_usd.to_bits(), 0.000_042_f64.to_bits());
+    assert_eq!(usage.cost_usd.to_bits(), 0.000_021_f64.to_bits());
     server.await.unwrap();
 }

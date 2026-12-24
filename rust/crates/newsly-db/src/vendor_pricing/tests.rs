@@ -109,6 +109,16 @@ async fn measured_transcription_and_standard_tts_use_catalog(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert!((flash.cost_usd - 0.08).abs() < 1e-12);
+    let v4_turbo = elevenlabs_tts_cost(&mut connection, "eleven_v4_turbo", 2_000, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((v4_turbo.cost_usd - 0.08).abs() < 1e-12);
+    let v4 = elevenlabs_tts_cost(&mut connection, "eleven_v4", 1_000, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((v4.cost_usd - 0.08).abs() < 1e-12);
     assert!(
         elevenlabs_tts_cost(&mut connection, "custom-model", 2000, true)
             .await
@@ -198,4 +208,25 @@ async fn missing_usage_does_not_infer_cost_from_default_counters(pool: PgPool) {
     .fetch_one(&pool).await.unwrap();
     assert!(row.0.is_none());
     assert_eq!(row.1["cost_reason"], "missing_provider_usage");
+}
+
+#[sqlx::test]
+async fn gpt_62_sol_and_gpt_63_astra_catalog_rates_price_observations(pool: PgPool) {
+    let sol: (Option<f64>, Option<String>) = sqlx::query_as(
+        "INSERT INTO vendor_usage_records (provider,model,feature,operation,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,request_count,metadata,created_at) VALUES ('openai','gpt-6.2-sol','chat','chat.turn',1000,500,100,50,1,$1,timezone('UTC',clock_timestamp())) RETURNING cost_usd,cost_basis",
+    )
+    .bind(json!({"model_request_sequence":1,"endpoint":"https://api.openai.com/v1/responses","service_tier":"default"}))
+    .fetch_one(&pool).await.unwrap();
+    // (850 * 2.00 + 100 * 0.10 + 50 * 2.50 + 500 * 10.00) / 1_000_000 = 0.006835
+    assert!((sol.0.unwrap() - 0.006_835).abs() < 1e-12);
+    assert_eq!(sol.1.as_deref(), Some("public_list_estimate"));
+
+    let astra: (Option<f64>, Option<String>) = sqlx::query_as(
+        "INSERT INTO vendor_usage_records (provider,model,feature,operation,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,request_count,metadata,created_at) VALUES ('openai','gpt-6.3-astra','admin_evals','admin_evals.summarize',1000,500,0,0,1,$1,timezone('UTC',clock_timestamp())) RETURNING cost_usd,cost_basis",
+    )
+    .bind(json!({"model_request_sequence":1,"endpoint":"https://api.openai.com/v1/responses","service_tier":"default"}))
+    .fetch_one(&pool).await.unwrap();
+    // (1000 * 8.00 + 500 * 40.00) / 1_000_000 = 0.028
+    assert!((astra.0.unwrap() - 0.028).abs() < 1e-12);
+    assert_eq!(astra.1.as_deref(), Some("public_list_estimate"));
 }

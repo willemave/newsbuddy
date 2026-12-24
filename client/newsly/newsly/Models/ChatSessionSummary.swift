@@ -168,8 +168,10 @@ struct ChatSessionSummary: Identifiable, Hashable {
         switch llmProvider.lowercased() {
         case "openai":
             switch llmModel {
-            case "openai:gpt-6.1-sol":
+            case "openai:gpt-6.2-sol":
                 return ChatModelProvider.openai.chatDisplayName
+            case "openai:gpt-6.1-sol":
+                return "GPT-6.1 Sol"
             case "openai:gpt-6-sol":
                 return "GPT-6 Sol"
             case "openai:gpt-5.6-sol":
@@ -183,7 +185,12 @@ struct ChatSessionSummary: Identifiable, Hashable {
             }
         case "anthropic":
             return "Claude"
-        case "google":
+        case "openrouter":
+            if llmModel.lowercased().contains("anthropic/") {
+                return "Claude"
+            }
+            return "OpenRouter"
+        case "google", "google-gla":
             return "Gemini"
         case "deep_research":
             return "Deep Research"
@@ -199,13 +206,29 @@ struct ChatSessionSummary: Identifiable, Hashable {
             return "brain.head.profile"
         case "anthropic":
             return "cpu"
-        case "google":
+        case "openrouter":
+            return "cpu"
+        case "google", "google-gla":
             return "diamond"
         case "deep_research":
             return "magnifyingglass.circle.fill"
         default:
             return "cpu"
         }
+    }
+
+    /// Historical Google or direct-Anthropic sessions must switch provider before sending.
+    var isRetiredDirectModel: Bool {
+        let normalizedProvider = llmProvider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedModel = llmModel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedProvider == "google"
+            || normalizedProvider == "google-gla"
+            || normalizedModel.hasPrefix("google:")
+            || normalizedModel.hasPrefix("google-gla:")
+            || normalizedModel.hasPrefix("gemini-")
+            || normalizedModel == "gemini"
+            || normalizedModel.hasPrefix("anthropic:")
+            || normalizedModel.hasPrefix("claude-")
     }
 
     /// Historical Deep Research transcripts remain readable after retirement.

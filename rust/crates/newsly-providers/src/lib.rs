@@ -101,7 +101,7 @@ pub use content_misc::{
     DiscussionRefreshResult, DiscussionSummaryArtifact, DiscussionSummaryComment,
     DiscussionSummaryLink, DiscussionSummaryTopic, DiscussionThreadHit, FeedDiscoveryHit,
     GeneratedDiscussionSummary, GeneratedTweetSuggestion, GeneratedTweetSuggestions,
-    PodcastEpisodeHit, SynthesizedNarration,
+    PodcastEpisodeHit,
 };
 pub use discussion_fetch::{
     hacker_news_discussion_id, infer_discussion_platform, normalize_discussion_external_id,

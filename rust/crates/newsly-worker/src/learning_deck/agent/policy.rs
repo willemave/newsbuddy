@@ -86,10 +86,7 @@ mod tests {
             assert!(parameters["reasoning"].get("exclude").is_none());
             assert_eq!(parameters["cache_control"], json!({"type": "ephemeral"}));
         }
-        for model in [
-            "anthropic:claude-sonnet-5-5",
-            "openrouter:deepseek/deepseek-v4-flash",
-        ] {
+        for model in ["openai:gpt-6.2-sol", "openrouter:openai/gpt-6.2-sol"] {
             assert!(learning_deck_model_parameters(&ModelSpec::parse(model).unwrap()).is_empty());
         }
     }

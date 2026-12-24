@@ -30,7 +30,7 @@ def initialize_ledger(
         "manifest_hash": manifest["manifest_hash"],
         "dollar_cap": dollar_cap,
         "request_cap": request_cap,
-        "input_rate_usd": 0.042 / 1_000_000,
+        "input_rate_usd": float(OPENROUTER_ROUTE["input_rate_usd"]),
     }
     if manifest["schema_version"] == 2:
         validate_transport(manifest)

@@ -28,15 +28,15 @@ fn usage_is_observed_only_for_complete_provider_counters() {
         .with_raw(json!({"usage": {"input_tokens": 10, "output_tokens": 2, "total_tokens": 12}}));
     let empty = CompletionResponse::new(Vec::new(), Usage::default(), "openai")
         .with_raw(json!({"usage": {}}));
-    let malformed = CompletionResponse::new(Vec::new(), Usage::default(), "anthropic")
-        .with_raw(json!({"usage": {"input_tokens": "10", "output_tokens": 2}}));
-    let google = CompletionResponse::new(Vec::new(), Usage::default(), "gemini")
-        .with_raw(json!({"usageMetadata": {"promptTokenCount": 10, "totalTokenCount": 10}}));
+    let openrouter = CompletionResponse::new(Vec::new(), Usage::default(), "openrouter")
+        .with_raw(json!({"usage": {"prompt_tokens": 10, "total_tokens": 12}}));
+    let malformed = CompletionResponse::new(Vec::new(), Usage::default(), "openrouter")
+        .with_raw(json!({"usage": {"prompt_tokens": "10", "total_tokens": 12}}));
 
     assert!(response_reports_usage(&valid));
     assert!(!response_reports_usage(&empty));
+    assert!(response_reports_usage(&openrouter));
     assert!(!response_reports_usage(&malformed));
-    assert!(response_reports_usage(&google));
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn openrouter_account_charge_is_captured_only_when_finite_and_nonnegative() {
 
 #[test]
 fn openrouter_claude_preserves_requested_thinking_and_enforces_privacy() {
-    let model = crate::ModelSpec::parse("openrouter:anthropic/claude-sonnet-5.5").unwrap();
+    let model = crate::ModelSpec::parse("openrouter:anthropic/claude-sonnet-5.6").unwrap();
     let requested = json!({
         "reasoning": {"enabled": true},
         "provider": {"allow_fallbacks": true, "zdr": false},
@@ -78,10 +78,7 @@ fn openrouter_claude_preserves_requested_thinking_and_enforces_privacy() {
 fn other_model_routes_keep_their_reasoning_and_parallel_call_defaults() {
     let requested = serde_json::Map::new();
     for allow_parallel in [false, true] {
-        for model in [
-            "openai:gpt-6.1-sol",
-            "openrouter:deepseek/deepseek-v4-flash",
-        ] {
+        for model in ["openai:gpt-6.2-sol", "openrouter:openai/gpt-6.2-sol"] {
             let model = crate::ModelSpec::parse(model).unwrap();
             let parameters =
                 super::RigAgentEngine::provider_parameters(&model, &requested, allow_parallel)
@@ -98,8 +95,6 @@ fn other_model_routes_keep_their_reasoning_and_parallel_call_defaults() {
             }
         }
     }
-    let direct = crate::ModelSpec::parse("anthropic:claude-sonnet-5-5").unwrap();
-    assert!(super::RigAgentEngine::provider_parameters(&direct, &requested, false).is_none());
 }
 
 #[test]

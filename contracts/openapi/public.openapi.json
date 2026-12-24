@@ -11351,8 +11351,9 @@
             "default": [
               "cheap",
               "smart_openai",
+              "flagship_openai",
               "smart_claude",
-              "openrouter_deepseek_flash"
+              "claude_sonnet"
             ]
           },
           "recent_pool_size": {

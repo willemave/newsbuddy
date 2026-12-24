@@ -46,16 +46,49 @@ final class ChatModelProviderTests: XCTestCase {
         )
     }
 
-    func testOpenAIDefaultLabelUsesSol61() {
-        XCTAssertEqual(ChatModelProvider.openai.chatDisplayName, "GPT-6.1 Sol")
-        XCTAssertEqual(makeSession(model: "openai:gpt-6.1-sol").providerDisplayName, "GPT-6.1 Sol")
+    func testOpenAIDefaultLabelUsesSol62() {
+        XCTAssertEqual(ChatModelProvider.openai.chatDisplayName, "GPT-6.2 Sol")
+        XCTAssertEqual(makeSession(model: "openai:gpt-6.2-sol").providerDisplayName, "GPT-6.2 Sol")
     }
 
     func testOpenAISessionLabelsPreserveLegacyModels() {
+        XCTAssertEqual(makeSession(model: "openai:gpt-6.1-sol").providerDisplayName, "GPT-6.1 Sol")
         XCTAssertEqual(makeSession(model: "openai:gpt-6-sol").providerDisplayName, "GPT-6 Sol")
         XCTAssertEqual(makeSession(model: "openai:gpt-5.6-sol").providerDisplayName, "GPT-5.6 Sol")
         XCTAssertEqual(makeSession(model: "openai:gpt-5.6-terra").providerDisplayName, "GPT-5.6 Terra")
         XCTAssertEqual(makeSession(model: "openai:gpt-5.5").providerDisplayName, "GPT-5.5")
+    }
+
+    func testOpenRouterClaudeSessionsDisplayAsClaude() {
+        let anthropicProviderSession = ChatSessionSummary.fixture(
+            llmProvider: "anthropic",
+            llmModel: "openrouter:anthropic/claude-opus-5.6"
+        )
+        let openRouterProviderSession = ChatSessionSummary.fixture(
+            llmProvider: "openrouter",
+            llmModel: "openrouter:anthropic/claude-sonnet-5.6"
+        )
+        XCTAssertEqual(anthropicProviderSession.providerDisplayName, "Claude")
+        XCTAssertEqual(anthropicProviderSession.providerIconFallback, "cpu")
+        XCTAssertFalse(anthropicProviderSession.isRetiredDirectModel)
+        XCTAssertEqual(openRouterProviderSession.providerDisplayName, "Claude")
+        XCTAssertEqual(openRouterProviderSession.providerIconFallback, "cpu")
+        XCTAssertFalse(openRouterProviderSession.isRetiredDirectModel)
+    }
+
+    func testHistoricalDirectSessionsExposeDisplayLabelsAndAllowProviderSwitch() {
+        let legacyAnthropic = ChatSessionSummary.fixture(
+            llmProvider: "anthropic",
+            llmModel: "anthropic:claude-opus-4-5-20251101"
+        )
+        let legacyGoogle = ChatSessionSummary.fixture(
+            llmProvider: "google-gla",
+            llmModel: "google-gla:gemini-3-pro-preview"
+        )
+        XCTAssertTrue(legacyAnthropic.isRetiredDirectModel)
+        XCTAssertTrue(legacyGoogle.isRetiredDirectModel)
+        XCTAssertEqual(legacyGoogle.providerDisplayName, "Gemini")
+        XCTAssertEqual(legacyGoogle.providerIconFallback, "diamond")
     }
 
     @MainActor

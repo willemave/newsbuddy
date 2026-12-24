@@ -93,7 +93,7 @@ struct ChatComposerDock: View {
                         } label: {
                             Label(provider.chatDisplayName, systemImage: provider.iconName)
                         }
-                        .disabled(provider.rawValue == session.llmProvider)
+                        .disabled(provider.rawValue == session.llmProvider && !session.isRetiredDirectModel)
                     }
                 }
             }

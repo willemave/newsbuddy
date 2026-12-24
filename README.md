@@ -297,9 +297,8 @@ the iOS helper, for example
 | `ADMIN_PASSWORD` | Yes | Admin panel access |
 | `DOCUMENT_EXTRACTOR_SHARED_SECRET` | Yes | Separate shared secret for the Rust-to-extractor boundary |
 | `E2B_API_KEY` | | Agent sandbox control and command streaming |
-| `ANTHROPIC_API_KEY` | | Provider operations configured for Anthropic |
 | `OPENAI_API_KEY` | | Provider operations configured for OpenAI |
-| `GOOGLE_API_KEY` | | Provider operations configured for Google |
+| `OPENROUTER_API_KEY` | | Provider operations configured for OpenRouter (Claude, embeddings, Jev decisions, images) |
 | `EXA_API_KEY` | | Web search in chat |
 
 See [`.env.example`](.env.example) for the full non-secret template.
@@ -412,7 +411,7 @@ flowchart LR
   Queue --> Workers["Async workers"]
   Workers --> Extractor["Python Crawl4AI<br/>database-free"]
   Workers --> Pipeline["Transcribe · Summarize<br/>Illustrate · Agent work"]
-  Pipeline --> Providers["OpenAI · Claude · Gemini<br/>Whisper · Exa"]
+  Pipeline --> Providers["OpenAI · OpenRouter<br/>ElevenLabs · Exa"]
   Workers --> DB
 ```
 
@@ -426,7 +425,7 @@ A few of the engineering decisions that make Newsbuddy interesting:
 
 - **One contract authority, three clients.** Utoipa types in the Rust API are the source of truth for public OpenAPI. A fail-closed generator emits the reviewed iOS app and Share Extension wire types, while the Rust CLI consumes `newsly-contracts` directly. Contract checks byte-diff the checked-in schema and generated native-client artifacts.
 
-- **Content-aware model routing.** Each piece of content picks its own model — cheap-and-fast for short news, stronger models for long-form articles and podcasts — across OpenAI, Anthropic, Google Gemini, OpenRouter, and DeepSeek. Provider errors and context-limit overflows fall back automatically, and users can bring their own (encrypted) API keys.
+- **Content-aware model routing.** Each piece of content picks its own model — `gpt-6-luna` for high-volume summaries and news, `gpt-6.2-sol` for interactive chat, and OpenRouter (`anthropic/claude-sonnet-5.6`, `anthropic/claude-opus-5.6`, `typesafe/jev-1.16`, `qwen/qwen3-embedding-8b`, `meta/muse-image-2`, `recraft/recraft-v4.1-flash-v2`) for Learning Decks, Claude chat, decisions, embeddings, and artwork. Users can also configure encrypted OpenAI BYOK keys.
 
 - **Structured outputs, never string-scraping.** Newsly-owned Serde/Schemars contracts validate model and tool boundaries before typed domain values can be persisted. Rig and provider SDK objects remain transient adapter details.
 
@@ -452,7 +451,7 @@ See **[docs/architecture.md](docs/architecture.md)** for the full system referen
 |-------|-------------|
 | **Backend** | Rust 1.94, Axum, Tokio, Tower, Serde, Utoipa |
 | **Database & queue** | PostgreSQL, SQLx migrations/queries, `SKIP LOCKED`, `LISTEN`/`NOTIFY`, leases |
-| **AI / LLM** | Rig, typed provider HTTP/SDK adapters, OpenAI, Anthropic, Google, OpenRouter, Exa |
+| **AI / LLM** | Rig, typed provider HTTP/SDK adapters, OpenAI, OpenRouter, ElevenLabs, Exa |
 | **Ingestion & media** | Rust workers, isolated Python Crawl4AI extractor, yt-dlp, ffmpeg |
 | **CLI** | Rust, Clap, reqwest, shared `newsly-contracts`, `newsbuddy` binary |
 | **iOS** | SwiftUI, Apple Sign In, Share Extension |

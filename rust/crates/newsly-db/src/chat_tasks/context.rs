@@ -106,7 +106,7 @@ pub(super) async fn load_user_provider_key(
     user_id: i64,
     provider: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    if !matches!(provider, "openai" | "anthropic") {
+    if provider != "openai" {
         return Ok(None);
     }
     sqlx::query_scalar::<_, String>(
@@ -157,6 +157,15 @@ pub(super) async fn get_or_create_dig_deeper_session(
         SELECT id::bigint
         FROM chat_sessions
         WHERE content_id = $1::bigint AND user_id = $2::bigint AND is_archived = FALSE
+          AND lower(btrim(llm_provider)) NOT IN ('deep_research', 'google', 'google-gla')
+          AND lower(btrim(llm_model)) NOT LIKE 'deep_research:%'
+          AND lower(btrim(llm_model)) NOT LIKE '%deep-research%'
+          AND lower(btrim(llm_model)) NOT LIKE 'google:%'
+          AND lower(btrim(llm_model)) NOT LIKE 'google-gla:%'
+          AND lower(btrim(llm_model)) NOT LIKE 'gemini-%'
+          AND lower(btrim(llm_model)) <> 'gemini'
+          AND lower(btrim(llm_model)) NOT LIKE 'anthropic:%'
+          AND lower(btrim(llm_model)) NOT LIKE 'claude-%'
         ORDER BY id
         LIMIT 1
         FOR UPDATE

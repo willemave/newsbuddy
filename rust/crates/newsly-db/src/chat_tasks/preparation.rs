@@ -621,19 +621,8 @@ pub(super) fn canonical_provider<'a>(model: &'a str, fallback: &'a str) -> &'a s
     model
         .split_once(':')
         .map(|(provider, _)| provider)
-        .filter(|provider| {
-            matches!(
-                *provider,
-                "openai" | "anthropic" | "google" | "google-gla" | "openrouter"
-            )
-        })
-        .map_or(fallback, |provider| {
-            if provider == "google-gla" {
-                "google"
-            } else {
-                provider
-            }
-        })
+        .filter(|provider| matches!(*provider, "openai" | "openrouter"))
+        .unwrap_or(fallback)
 }
 
 pub(super) fn fallback_nonempty(value: &str, fallback: &str) -> String {

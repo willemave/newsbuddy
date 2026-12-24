@@ -51,7 +51,7 @@ fn call(index: u32, name: &str) -> AssistantContent {
 fn request() -> AgentRequest {
     AgentRequest {
         feature: "learning_deck_generation".into(),
-        model_spec: "openrouter:anthropic/claude-sonnet-5.5".into(),
+        model_spec: "openrouter:anthropic/claude-sonnet-5.6".into(),
         system_prompt: "Deck".into(),
         user_prompt: "Build".into(),
         transcript: NewslyTranscript::default(),
@@ -98,8 +98,6 @@ async fn tool_images_follow_every_tool_result_of_the_batch_and_replay_identicall
     };
     let engine = RigAgentEngine::new(ProviderCredentials {
         openai: None,
-        anthropic: None,
-        google: None,
         openrouter: None,
     });
     let outcome = engine

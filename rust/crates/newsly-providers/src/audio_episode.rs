@@ -25,7 +25,7 @@ use crate::elevenlabs::{
 };
 
 const SCRIPT_SYSTEM_PROMPT: &str = "You write concise, natural podcast scripts for Newsly. Create spoken dialogue, not an essay. The format should feel like a smart tech and business podcast roundtable: quick context, clear stakes, grounded analysis, and a brisk close. Do not mention or imitate any specific real podcast, host, or brand. Do not invent facts outside the supplied source material. Do not emit stage directions, music cues, sponsor reads, or markdown.";
-const ELEVENLABS_FLASH_MAX_INPUT_CHARS: usize = 40_000;
+const ELEVENLABS_MAX_INPUT_CHARS: usize = 40_000;
 const TTS_CHUNK_TARGET_CHARS: usize = 36_000;
 const ELEVENLABS_TTS_ENDPOINT: &str = "POST /v1/text-to-speech/{voice_id}";
 
@@ -540,7 +540,7 @@ fn normalize_tts_chunks(
 }
 
 fn split_tts_text(text: &str) -> Vec<String> {
-    if text.chars().count() <= ELEVENLABS_FLASH_MAX_INPUT_CHARS {
+    if text.chars().count() <= ELEVENLABS_MAX_INPUT_CHARS {
         return vec![text.to_owned()];
     }
     let mut remaining = text;
@@ -716,7 +716,7 @@ mod tests {
         observe_tts_chunk_usage(
             Arc::clone(&observer) as Arc<dyn AudioEpisodeTtsUsageObserver>,
             0,
-            "eleven_flash_v2_5",
+            "eleven_v4_turbo",
             "first chunk",
             true,
         )
@@ -725,7 +725,7 @@ mod tests {
         observe_tts_chunk_usage(
             Arc::clone(&observer) as Arc<dyn AudioEpisodeTtsUsageObserver>,
             1,
-            "eleven_flash_v2_5",
+            "eleven_v4_turbo",
             "second chunk",
             true,
         )
@@ -738,7 +738,7 @@ mod tests {
         assert!(later_failure.is_err());
         let observations = observer.observations.lock().unwrap();
         assert_eq!(observations.len(), 2);
-        assert_eq!(observations[0].model, "eleven_flash_v2_5");
+        assert_eq!(observations[0].model, "eleven_v4_turbo");
         assert_eq!(
             observations[0].endpoint,
             "POST /v1/text-to-speech/{voice_id}"

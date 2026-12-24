@@ -26,7 +26,7 @@ def raw_response() -> dict[str, Any]:
                 "probabilities": {"match": 0.9, "no_match": 0.08, "insufficient_evidence": 0.02},
             }
         },
-        "usage": {"input_tokens": 100, "output_tokens": 3, "cost": 0.0000042},
+        "usage": {"input_tokens": 100, "output_tokens": 3, "cost": 0.0000021},
     }
 
 
@@ -56,8 +56,8 @@ def fixture_run(output: Path) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("model", "typesafe/jev-1.14"),
-        ("model", "typesafe/jev-1.15-20261020"),
+        ("model", "typesafe/jev-1.16"),
+        ("model", "typesafe/jev-1.17-20261220"),
         ("provider", "Other"),
         ("id", ""),
         ("id", None),
@@ -204,7 +204,7 @@ def test_choice_mismatch_retries_are_bounded_and_billed(
     assert not result["halted"]
     assert result["attempts"] == (6 if always_invalid else 3)
     assert result["completed"] == (0 if always_invalid else 2)
-    assert result["cost_or_reserved_usd"] == pytest.approx(calls * 0.0000042)
+    assert result["cost_or_reserved_usd"] == pytest.approx(calls * 0.0000021)
     state = read_jev_state(tmp_path, manifest)
     assert state["attempts"][0]["status"] == "invalid_choice"
     assert len(list((tmp_path / "jev-raw").glob("*.json"))) == calls
@@ -240,7 +240,7 @@ def test_unsafe_mismatch_halts_but_remains_readable(
         if failure == "over_reservation":
             raw["answers"]["filter"]["choice"] = "no_match"
             raw["usage"]["input_tokens"] = 1_000_000
-            raw["usage"]["cost"] = 0.042
+            raw["usage"]["cost"] = 0.021
         elif calls > 1:
             raw["answers"]["filter"]["choice"] = "no_match"
         return httpx.Response(200, json=raw)

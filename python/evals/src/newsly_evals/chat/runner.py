@@ -188,11 +188,10 @@ def run_suite(
     provider = model.partition(":")[0]
     hosts = {
         "openai": {"api.openai.com"},
-        "anthropic": {"api.anthropic.com"},
         "openrouter": {"openrouter.ai"},
     }.get(provider)
     if not hosts:
-        raise ValueError("candidate model needs openai:, anthropic:, or openrouter: prefix")
+        raise ValueError("candidate model needs openai: or openrouter: prefix")
     environment = load_environment(env_file)
     if not environment.get(provider.upper() + "_API_KEY"):
         raise ValueError(f"{provider.upper()}_API_KEY is required for the selected candidate")

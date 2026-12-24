@@ -28,29 +28,35 @@ use crate::{AppState, request_id_from_headers};
 const EVAL_CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_EVAL_INPUT_CHARS: usize = 120_000;
 
-const MODELS: [EvalModel; 4] = [
+const MODELS: [EvalModel; 5] = [
     EvalModel {
         alias: "cheap",
-        label: "Cheap",
-        model_spec: "openai:gpt-5.6-luna",
+        label: "Cheap (GPT-6 Luna)",
+        model_spec: "openai:gpt-6-luna",
         credential_env: "OPENAI_API_KEY",
     },
     EvalModel {
         alias: "smart_openai",
-        label: "Smart OpenAI",
-        model_spec: "openai:gpt-5.6-terra",
+        label: "Smart OpenAI (GPT-6.2 Sol)",
+        model_spec: "openai:gpt-6.2-sol",
+        credential_env: "OPENAI_API_KEY",
+    },
+    EvalModel {
+        alias: "flagship_openai",
+        label: "Flagship OpenAI (GPT-6.3 Astra)",
+        model_spec: "openai:gpt-6.3-astra",
         credential_env: "OPENAI_API_KEY",
     },
     EvalModel {
         alias: "smart_claude",
-        label: "Smart Claude",
-        model_spec: "anthropic:claude-opus-4-6",
-        credential_env: "ANTHROPIC_API_KEY",
+        label: "Smart Claude (Opus 5.6 via OpenRouter)",
+        model_spec: "openrouter:anthropic/claude-opus-5.6",
+        credential_env: "OPENROUTER_API_KEY",
     },
     EvalModel {
-        alias: "openrouter_deepseek_flash",
-        label: "OpenRouter DeepSeek V4 Flash",
-        model_spec: "openrouter:deepseek/deepseek-v4-flash",
+        alias: "claude_sonnet",
+        label: "Claude Sonnet 5.6 (via OpenRouter)",
+        model_spec: "openrouter:anthropic/claude-sonnet-5.6",
         credential_env: "OPENROUTER_API_KEY",
     },
 ];
