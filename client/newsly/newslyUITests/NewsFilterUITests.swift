@@ -50,7 +50,7 @@ final class NewsFilterUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.swipeUp()
-        app.buttons["Filtered Out"].tap()
+        app.buttons["Filtered out"].tap()
         XCTAssertTrue(app.staticTexts["No News is currently filtered out."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Edit News Filter"].exists)
     }
