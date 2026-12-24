@@ -11,14 +11,14 @@ final class ContentDetailTests: XCTestCase {
     @MainActor
     func testEditorialAgeOmitsMissingDatesAndKeepsShortUnits() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(EditorialColumnLabel.age(nil, now: now), "")
-        XCTAssertEqual(EditorialColumnLabel.age(.distantPast, now: now), "")
-        XCTAssertEqual(EditorialColumnLabel.age(now, now: now), "now")
-        XCTAssertEqual(EditorialColumnLabel.age(now.addingTimeInterval(-300), now: now), "5m")
-        XCTAssertEqual(EditorialColumnLabel.age(now.addingTimeInterval(-21600), now: now), "6h")
-        XCTAssertEqual(EditorialColumnLabel.age(now.addingTimeInterval(-86_400), now: now), "1d")
-        XCTAssertEqual(EditorialColumnLabel.age(now.addingTimeInterval(-14 * 86_400), now: now), "2w")
-        XCTAssertEqual(EditorialColumnLabel.age(now.addingTimeInterval(-730 * 86_400), now: now), "2y")
+        XCTAssertEqual(EditorialAgeFormatter.age(nil, now: now), "")
+        XCTAssertEqual(EditorialAgeFormatter.age(.distantPast, now: now), "")
+        XCTAssertEqual(EditorialAgeFormatter.age(now, now: now), "now")
+        XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-300), now: now), "5m")
+        XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-21600), now: now), "6h")
+        XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-86_400), now: now), "1d")
+        XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-14 * 86_400), now: now), "2w")
+        XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-730 * 86_400), now: now), "2y")
     }
 
     func testDetailSwipeUsesLeftEdgeForBackAndRightEdgeForForward() {

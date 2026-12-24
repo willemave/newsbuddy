@@ -27,7 +27,7 @@ struct InterleavedSummaryV2View: View {
                 ReaderSectionHeader("Key points")
                 VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
                     ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
-                        numberedRow(index: index + 1, text: point.text)
+                        EditorialKeyPointRow(number: index + 1, text: point.text)
                     }
                 }
             }
@@ -52,7 +52,7 @@ struct InterleavedSummaryV2View: View {
 
                             VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
                                 ForEach(Array(topic.bullets.enumerated()), id: \.offset) { index, bullet in
-                                    numberedRow(index: index + 1, text: bullet.text)
+                                    EditorialKeyPointRow(number: index + 1, text: bullet.text)
                                 }
                             }
                         }
@@ -68,21 +68,6 @@ struct InterleavedSummaryV2View: View {
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func numberedRow(index: Int, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-            Text("\(index)")
-                .font(.editorialTimeColumn)
-                .foregroundColor(Color.onSurfaceTertiary)
-                .frame(width: LayoutMetrics.timeColumnWidth, alignment: .leading)
-            Text(text)
-                .font(.editorialReadingBody)
-                .foregroundColor(Color.readerBodyText)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -28,20 +28,7 @@ extension ReaderSectionHeader where Accessory == EmptyView {
     }
 }
 
-struct EditorialColumnLabel: View {
-    let text: String
-    @ScaledMetric(relativeTo: .caption) private var scaledWidth = LayoutMetrics.timeColumnWidth
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        Text(text)
-            .font(.editorialTimeColumn)
-            .foregroundStyle(Color.onSurfaceTertiary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.68)
-            .frame(width: typeSize.isAccessibilitySize ? scaledWidth : LayoutMetrics.timeColumnWidth, alignment: .leading)
-    }
-
+enum EditorialAgeFormatter {
     static func age(_ date: Date?, now: Date = AppClock.now) -> String {
         guard let date, date != .distantPast else { return "" }
         let days = Int(now.timeIntervalSince(date) / 86_400)
@@ -55,10 +42,16 @@ struct EditorialColumnLabel: View {
 struct EditorialKeyPointRow: View {
     let number: Int
     let text: String
+    @ScaledMetric(relativeTo: .footnote) private var numberWidth = LayoutMetrics.keyPointNumberWidth
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-            EditorialColumnLabel(text: String(number))
+        HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.keyPointNumberGap) {
+            Text(String(number))
+                .font(.appFootnote.weight(.medium))
+                .foregroundStyle(Color.onSurfaceTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: numberWidth, alignment: .leading)
             Text(text)
                 .font(.editorialReadingBody)
                 .lineSpacing(6)

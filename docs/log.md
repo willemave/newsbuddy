@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-24 — `art/keypoint-spacing` — Tighten key-point number column and flush-left More coverage rows
+
+- **Status:** Complete; awaiting `@design` screenshot review and Willem's go-ahead to ship.
+- **Scope:** `client/newsly/newsly/Views/Shared/LayoutTokens.swift`, `client/newsly/newsly/Views/Shared/ReaderSectionHeader.swift`, `client/newsly/newsly/Views/Components/InterleavedSummaryV2View.swift`, `client/newsly/newsly/Views/Components/NewsItemDetailView.swift`, `client/newsly/newslyTests/ContentDetailTests.swift`.
+- **Decisions:**
+  - Removed the legacy 38 pt left time column + 12 pt gap (`timeColumnWidth` / `timeColumnGap` / `EditorialColumnLabel`) that produced a 50 pt indent on narrow screens like closed iPhone Duo.
+  - Replaced with `keyPointNumberWidth` (`16`, scaled via `@ScaledMetric(relativeTo: .footnote)`) + `keyPointNumberGap` (`8`) and stepped key-point numbers up to `.appFootnote.weight(.medium)` in `Color.onSurfaceTertiary` aligned on `.firstTextBaseline`.
+  - Unified `InterleavedSummaryV2View` (`keyPoints` and `topics` bullets) onto `EditorialKeyPointRow` and deleted its duplicate `numberedRow` helper.
+  - Updated `NewsItemDetailView.relatedCoverageRow` to flush-left title with `"publisher · age"` (`EditorialAgeFormatter.age`) in `.appFootnote` / `Color.onSurfaceSecondary` underneath.
+- **Changes:** Replaced layout constants, refactored `EditorialKeyPointRow` + `EditorialAgeFormatter`, unified `InterleavedSummaryV2View`, updated `NewsItemDetailView` More coverage rows, and updated `ContentDetailTests`.
+- **Validation:** Guardrails (`check_ios_design_tokens.sh`, `check_ios_wire_boundaries.sh`, `check_module_size_guardrails.sh`, `check_public_contracts.sh`), full `newslyTests`, Release `generic/platform=iOS` device build, and live simulator screenshots (dark & light) across Closed iPhone Duo, iPhone 17e, and iPhone 18 Pro.
+- **Remaining:** `@design` review and Willem's approval to push/deploy.
+- **Commits:** This commit on `art/keypoint-spacing`.
+
 ### 2026-12-24 — `art/news-timeline-dates` — Align News Stories day dividers and row ages with Briefed time (`segment.createdAt`)
 
 - **Status:** Complete; running release gates for push to `main` and deployment.

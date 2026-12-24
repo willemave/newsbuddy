@@ -13,10 +13,10 @@ enum LayoutMetrics {
     /// Single maximum width (including horizontal margins) for all reading
     /// columns, story lists, cards, chat timelines, and settings stacks.
     static let readingWidth: CGFloat = 640
-    /// Shared leading column for compact ages, durations, and key-point indices.
-    static let timeColumnWidth: CGFloat = 38
-    /// Gutter between the leading time/index column and body content.
-    static let timeColumnGap: CGFloat = 12
+    /// Narrow leading marker column for numbered key points (two digits wide).
+    static let keyPointNumberWidth: CGFloat = 16
+    /// Gutter between a key-point number and its text.
+    static let keyPointNumberGap: CGFloat = 8
 }
 
 extension View {

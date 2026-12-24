@@ -86,19 +86,22 @@ struct NewsItemDetailView: View {
     private func relatedCoverageRow(_ item: APINewsRelatedCoverageItem) -> some View {
         let trimmedPublisher = item.publisher?.trimmingCharacters(in: .whitespacesAndNewlines)
         let publisher = (trimmedPublisher?.isEmpty == false ? trimmedPublisher : nil)
+            .map(BriefingStoryRowModel.displayPublisher)
             ?? BriefingStoryRowModel.aggregatorDisplayName(for: item.aggregator)
-        return HStack(alignment: .firstTextBaseline, spacing: LayoutMetrics.timeColumnGap) {
-            EditorialColumnLabel(text: EditorialColumnLabel.age(item.publishedAt))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.appSubheadline.weight(.medium))
-                    .foregroundStyle(Color.onSurface)
-                    .multilineTextAlignment(.leading)
-                if let publisher {
-                    Text(publisher)
-                        .font(.editorialRelatedPublisher)
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                }
+        let age = EditorialAgeFormatter.age(item.publishedAt)
+        let metadata = [publisher, age.isEmpty ? nil : age]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(item.title)
+                .font(.appSubheadline.weight(.medium))
+                .foregroundStyle(Color.onSurface)
+                .multilineTextAlignment(.leading)
+            if !metadata.isEmpty {
+                Text(metadata)
+                    .font(.appFootnote)
+                    .foregroundStyle(Color.onSurfaceSecondary)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
