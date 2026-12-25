@@ -15,7 +15,7 @@ struct CommunityDiscussionSummarySection: View {
                 summaryHeader(summary: summary)
 
                 if !summary.topics.isEmpty {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 16) {
                         ForEach(Array(summary.topics.prefix(4))) { topic in
                             topicRow(topic)
                         }
@@ -47,25 +47,44 @@ struct CommunityDiscussionSummarySection: View {
     }
 
     private func topicRow(_ topic: DiscussionSummaryTopic) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let stance = topic.stance {
-                Text(stance)
-                    .font(.appFootnote.weight(.medium))
-                    .lineSpacing(2)
-                    .foregroundColor(Color.onSurfaceSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        let trimmedSummary = topic.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formattedLabel = Self.runInLabel(for: topic.stance)
 
-            Text(topic.summary)
+        return topicText(label: formattedLabel, summary: trimmedSummary)
+            .lineSpacing(6)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("content.comments.topic")
+    }
+
+    private func topicText(label: String?, summary: String) -> Text {
+        if let label {
+            let leadText = Text(summary.isEmpty ? label : "\(label) ")
+                .font(.editorialReadingBodySemibold)
+                .foregroundStyle(Color.onSurface)
+            if summary.isEmpty {
+                return leadText
+            }
+            let bodyText = Text(summary)
                 .font(.editorialReadingBody)
-                .lineSpacing(6)
-                .foregroundColor(Color.readerBodyText)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(Color.readerBodyText)
+            return Text("\(leadText)\(bodyText)")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("content.comments.topic")
+
+        return Text(summary)
+            .font(.editorialReadingBody)
+            .foregroundStyle(Color.readerBodyText)
+    }
+
+    static func runInLabel(for rawStance: String?) -> String? {
+        guard let trimmed = rawStance?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        if let last = trimmed.last, ".!?".contains(last) {
+            return trimmed
+        }
+        return "\(trimmed)."
     }
 
     private func discussionSummaryURL(summary: DiscussionSummary) -> URL? {

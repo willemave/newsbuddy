@@ -257,6 +257,7 @@ extension Font {
     static let editorialGridWideTitle = Font.appSans(size: 19, relativeTo: .title3, weight: .bold)
     static let editorialGridTileTitle = Font.appSans(size: 15, relativeTo: .subheadline, weight: .semibold)
     static let editorialReadingBody = Font.appSerif(size: 17.5, relativeTo: .body, weight: .regular)
+    static let editorialReadingBodySemibold = Font.appSerif(size: 17.5, relativeTo: .body, weight: .semibold)
     static let editorialReadingBodyItalic = Font.appSerifItalic(size: 17, relativeTo: .body, weight: .regular)
     static let editorialSummaryDeck = Font.appSerif(size: 16, relativeTo: .callout, weight: .regular)
     static let editorialCompactDeck = Font.appSerif(size: 14.5, relativeTo: .subheadline, weight: .regular)

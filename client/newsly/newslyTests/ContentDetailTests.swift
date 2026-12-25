@@ -750,6 +750,27 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertNil(summary.savedSource)
     }
 
+    func testCommunityDiscussionRunInLabelNormalizesPunctuation() {
+        XCTAssertNil(CommunityDiscussionSummarySection.runInLabel(for: nil))
+        XCTAssertNil(CommunityDiscussionSummarySection.runInLabel(for: "   \n  "))
+        XCTAssertEqual(
+            CommunityDiscussionSummarySection.runInLabel(for: "Calls for clarification."),
+            "Calls for clarification."
+        )
+        XCTAssertEqual(
+            CommunityDiscussionSummarySection.runInLabel(for: "  Calls for clarification  "),
+            "Calls for clarification."
+        )
+        XCTAssertEqual(
+            CommunityDiscussionSummarySection.runInLabel(for: "Is it enforceable?"),
+            "Is it enforceable?"
+        )
+        XCTAssertEqual(
+            CommunityDiscussionSummarySection.runInLabel(for: "Strong pushback!"),
+            "Strong pushback!"
+        )
+    }
+
     private func decodeDetail(from json: String) throws -> ContentDetail {
         let data = Data(json.utf8)
         return ContentDetail(api: try decodeAPIContentDetailFixture(from: data))
