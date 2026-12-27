@@ -66,6 +66,7 @@ final class BriefingSourceActionsUITests: XCTestCase {
             .withOffset(CGVector(dx: 160, dy: 40)).press(forDuration: 1)
         let digDeeper = app.descendants(matching: .any)["Dig Deeper"].firstMatch
         XCTAssertTrue(digDeeper.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Copy"].firstMatch.exists)
         digDeeper.tap()
         XCTAssertEqual(app.staticTexts["briefing.source_actions.result"].label, "Dig Deeper")
     }

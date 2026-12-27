@@ -27,6 +27,15 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `vader/pending-merges` — UIKit text drag crash
+
+- **Status:** Complete; merged to `main`.
+- **Scope:** `DigDeeperTextView`, the shared selectable rich text used by Briefing passages and Markdown readers.
+- **Evidence:** TestFlight build 252 aborted inside UIKit while preparing text drag items on iOS 27.2 (Nov 15 crash report; originating screen unknown). The fix sat uncommitted in a detached Codex worktree since then.
+- **Changes:** Disable UIKit's text drag interaction when the text view enters a window. Selection, Copy and Dig Deeper are unaffected.
+- **Validation:** iPhone 18 Pro Simulator, iOS 27.2: `DigDeeperTextViewTests` plus four `BriefingSourceActionsUITests` passed, including a new Copy menu assertion. Removing the fix line makes the unit test fail.
+- **Remaining:** Confirm on an iOS 27.2 device in the next TestFlight build.
+
 ### 2026-12-27 — `art/detail-2d` — Detail option 2D section headings, section hairlines, and item dividers
 
 - **Status:** Built and verified locally; awaiting `@design` screenshot sign-off before running full release gate and shipping to `main`.

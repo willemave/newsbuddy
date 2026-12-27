@@ -17,6 +17,12 @@ class DigDeeperTextView: UITextView {
         resignFirstResponder()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // UIKit can abort while preparing drag items for attributed text (iOS 27.2).
+        textDragInteraction?.isEnabled = false
+    }
+
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard onDigDeeper != nil, selectedTextForDigDeeper != nil else { return }
