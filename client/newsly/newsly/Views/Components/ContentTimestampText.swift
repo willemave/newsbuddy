@@ -7,7 +7,9 @@ import Foundation
 import SwiftUI
 
 enum ContentTimestampFormatter {
-    private static let minimumSaneYear = 1990
+    /// 1990-01-01T00:00:00Z — fixed epoch bound so calendar choice (e.g. Japanese,
+    /// Hijri, ROC) never rejects valid modern publication dates.
+    private static let minimumSaneDate = Date(timeIntervalSince1970: 631_152_000)
     private static let maximumFutureLeadSeconds: TimeInterval = 2 * 365 * 24 * 60 * 60
 
     private static let relativeShortFormatter: RelativeDateTimeFormatter = {
@@ -24,11 +26,9 @@ enum ContentTimestampFormatter {
     /// so bad metadata never reaches the reading surface.
     static func isSaneDate(
         _ date: Date,
-        now: Date = AppClock.now,
-        calendar: Calendar = .current
+        now: Date = AppClock.now
     ) -> Bool {
-        let year = calendar.component(.year, from: date)
-        guard year >= minimumSaneYear else { return false }
+        guard date >= minimumSaneDate else { return false }
         return date.timeIntervalSince(now) <= maximumFutureLeadSeconds
     }
 
@@ -61,6 +61,57 @@ enum ContentTimestampFormatter {
             ? "dMMM"
             : "dMMMyyyy"
         return localizedDate(from: date, template: template, calendar: calendar, locale: locale)
+    }
+
+    /// Compact publication label for detail headers ("Pub. Dec 27, 2026").
+    static func publishedDateLabel(
+        from date: Date,
+        now: Date = AppClock.now,
+        calendar: Calendar = .current,
+        locale: Locale = .autoupdatingCurrent
+    ) -> String? {
+        guard let formatted = publishedDate(
+            from: date,
+            now: now,
+            calendar: calendar,
+            locale: locale
+        ) else {
+            return nil
+        }
+        return "Pub. \(formatted)"
+    }
+
+    /// Spoken publication label for assistive technologies ("Published Dec 27, 2026").
+    static func publishedDateAccessibilityLabel(
+        from date: Date,
+        now: Date = AppClock.now,
+        calendar: Calendar = .current,
+        locale: Locale = .autoupdatingCurrent
+    ) -> String? {
+        guard let formatted = publishedDate(
+            from: date,
+            now: now,
+            calendar: calendar,
+            locale: locale
+        ) else {
+            return nil
+        }
+        return "Published \(formatted)"
+    }
+
+    private static func publishedDate(
+        from date: Date,
+        now: Date,
+        calendar: Calendar,
+        locale: Locale
+    ) -> String? {
+        guard isSaneDate(date, now: now) else { return nil }
+        return localizedDate(
+            from: date,
+            template: "dMMMyyyy",
+            calendar: calendar,
+            locale: locale
+        )
     }
 
     /// Compact 24-hour clock time ("9:40", "19:05") for the 38 pt column under day dividers.

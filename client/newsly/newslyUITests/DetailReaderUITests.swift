@@ -110,6 +110,56 @@ final class DetailReaderUITests: XCTestCase {
         XCTAssertTrue(deck.isHittable)
     }
 
+    func testDetailHeadersShowPublishedDateAndLeftEdgeSwipeReturnsToPreviousScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-newslyE2EEnabled", "YES",
+            "-newslyE2EVisualState", "detail-header-swipe"
+        ]
+        app.launch()
+
+        let openButton = app.buttons["e2e.detail_swipe.open"]
+        XCTAssertTrue(openButton.waitForExistence(timeout: 5))
+        openButton.tap()
+
+        let articleTitle = app.staticTexts["content.detail.title.102"]
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+
+        let metadataTexts = app.staticTexts.matching(identifier: "content.detail.screen")
+            .allElementsBoundByIndex
+            .map(\.label)
+        XCTAssertTrue(metadataTexts.contains { $0.contains("The Verge") && $0.contains("Published") })
+        XCTAssertTrue(metadataTexts.contains { $0.contains("Stratechery") && $0.contains("Published") })
+        XCTAssertTrue(metadataTexts.contains { $0.contains("Acquired") && $0.contains("Published") })
+        XCTAssertTrue(metadataTexts.contains { $0.contains("Example Press") && !$0.contains("Published") })
+        attachScreenshot(app, named: "detail-headers-published-dates")
+
+        // Interior horizontal drag must not accidentally dismiss detail.
+        let centerStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50))
+        let centerEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.50))
+        centerStart.press(forDuration: 0.02, thenDragTo: centerEnd)
+        XCTAssertTrue(articleTitle.exists)
+
+        // Left-to-right swipe from the leading screen edge returns to the previous screen.
+        let edgeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.50))
+        let edgeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.50))
+        edgeStart.press(forDuration: 0.02, thenDragTo: edgeEnd)
+        XCTAssertTrue(openButton.waitForExistence(timeout: 5))
+        attachScreenshot(app, named: "detail-after-left-edge-swipe-back")
+
+        // Open Duo upright simulation: detail sits right of the 52 pt leading rail.
+        // Swiping from the detail pane's own leading edge (past the rail) returns to the list.
+        let openRailButton = app.buttons["e2e.detail_swipe.open_rail"]
+        XCTAssertTrue(openRailButton.waitForExistence(timeout: 5))
+        openRailButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+
+        let railEdgeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.50))
+        let railEdgeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.50))
+        railEdgeStart.press(forDuration: 0.02, thenDragTo: railEdgeEnd)
+        XCTAssertTrue(openRailButton.waitForExistence(timeout: 5))
+    }
+
     private func launchDetailActionBars() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [

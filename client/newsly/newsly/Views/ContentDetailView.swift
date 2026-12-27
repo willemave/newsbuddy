@@ -117,8 +117,7 @@ private struct ContentDetailContentView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentIndex: Int
     // Navigation skipping state
-    @State private var didTriggerNavigation: Bool = false
-    @State private var navigationDirection: Int = 0 // +1 next, -1 previous
+    @State private var didTriggerNextNavigation: Bool = false
     // Convert button state
     @State private var isConverting: Bool = false
     // Modal presentation state
@@ -139,6 +138,13 @@ private struct ContentDetailContentView: View {
 
     private var showsSolidTopBar: Bool {
         statusGutter == nil && (!isDetailPaneRoot || uprightPaneActions != nil)
+    }
+
+    private var detailDismissAction: (() -> Void)? {
+        if !isDetailPaneRoot {
+            return { dismiss() }
+        }
+        return uprightPaneActions?.back
     }
 
     init(
@@ -176,10 +182,8 @@ private struct ContentDetailContentView: View {
             contentIds: allContentIds,
             surfaceName: navigationSurfaceName,
             edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
-            topHitExclusionHeight: DetailDesign.edgeNavigationTopExclusionHeight,
-            onDismiss: isDetailPaneRoot ? nil : { dismiss() },
-            onNext: navigateToNext,
-            onPrevious: navigateToPrevious
+            onDismiss: detailDismissAction,
+            onNext: navigateToNext
         ) {
             VStack(spacing: 0) {
                 if showsSolidTopBar {
@@ -358,27 +362,25 @@ private struct ContentDetailContentView: View {
                 }
             }
         }
-        // If user is navigating (chevrons or swipe), skip items that were already read.
+        // If user swipes forward to the next podcast, skip items that were already read.
         // Keyed on the loaded content id rather than `wasAlreadyReadWhenLoaded`: two
         // consecutive already-read podcasts leave the read flag true->true, which emits
         // no onChange, so the cascade would otherwise stall on the first read item.
         .onChange(of: viewModel.content?.id) { _, newId in
             guard newId != nil else { return }
-            guard didTriggerNavigation, viewModel.content?.contentType == .podcast else { return }
+            guard didTriggerNextNavigation, viewModel.content?.contentType == .podcast else { return }
             if viewModel.wasAlreadyReadWhenLoaded {
-                let nextIndex = currentIndex + navigationDirection
-                guard nextIndex >= 0 && nextIndex < allContentIds.count else {
+                let nextIndex = currentIndex + 1
+                guard nextIndex < allContentIds.count else {
                     // Reached the end; stop skipping further
-                    didTriggerNavigation = false
-                    navigationDirection = 0
+                    didTriggerNextNavigation = false
                     return
                 }
                 currentIndex = nextIndex
-                // Keep didTriggerNavigation/navigationDirection to allow cascading skips
+                // Keep didTriggerNextNavigation to allow cascading skips
             } else {
-                // Landed on an unread item; reset navigation flags
-                didTriggerNavigation = false
-                navigationDirection = 0
+                // Landed on an unread item; reset navigation flag
+                didTriggerNextNavigation = false
             }
         }
         .onDisappear {
@@ -901,25 +903,8 @@ private struct ContentDetailContentView: View {
         detailLogger.info(
             "[DetailNavigation] navigateNext surface=\(navigationSurfaceName, privacy: .public) fromIndex=\(currentIndex, privacy: .public) toIndex=\(currentIndex + 1, privacy: .public) fromContentId=\(fromContentId, privacy: .public) toContentId=\(toContentId, privacy: .public)"
         )
-        didTriggerNavigation = true
-        navigationDirection = 1
+        didTriggerNextNavigation = true
         currentIndex += 1
-    }
-    
-    private func navigateToPrevious() {
-        guard currentIndex > 0 else {
-            return
-        }
-        guard let fromContentId = contentId(at: currentIndex, context: "navigate_previous_from"),
-              let toContentId = contentId(at: currentIndex - 1, context: "navigate_previous_to") else {
-            return
-        }
-        detailLogger.info(
-            "[DetailNavigation] navigatePrevious surface=\(navigationSurfaceName, privacy: .public) fromIndex=\(currentIndex, privacy: .public) toIndex=\(currentIndex - 1, privacy: .public) fromContentId=\(fromContentId, privacy: .public) toContentId=\(toContentId, privacy: .public)"
-        )
-        didTriggerNavigation = true
-        navigationDirection = -1
-        currentIndex -= 1
     }
 
 }

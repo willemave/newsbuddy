@@ -50,6 +50,8 @@ struct E2EVisualStateView: View {
             .background(Color.surfacePrimary)
         case "detail-action-bar":
             E2EDetailActionBarVisualState()
+        case "detail-header-swipe":
+            E2EDetailHeaderSwipeVisualState()
         case "briefing-player":
             E2EBriefingPlayerVisualState()
         case "knowledge-processing":
@@ -672,6 +674,211 @@ private struct E2EBriefingDigMarkdownVisualState: View {
             .navigationTitle("Dig Deeper")
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+/// Real pushed detail headers (News, Article, Podcast, and undated) wrapped in
+/// `ContentDetailSwipeContainer` with `currentIndex = 1` so UI tests verify
+/// published dates and left-edge swipe back end-to-end.
+private struct E2EDetailHeaderSwipeVisualState: View {
+    @State private var path: [Int] = []
+    @State private var showsRailOffsetDetail = false
+
+    var body: some View {
+        ZStack {
+            if showsRailOffsetDetail {
+                HStack(spacing: 0) {
+                    Color.surfaceSecondary
+                        .frame(width: OpenDisplayMetrics.railWidth)
+                    Rectangle()
+                        .fill(Color.borderSubtle)
+                        .frame(width: 1)
+                    E2EDetailHeaderSwipeDestination {
+                        showsRailOffsetDetail = false
+                    }
+                }
+                .ignoresSafeArea()
+            } else {
+                NavigationStack(path: $path) {
+                    VStack(spacing: 16) {
+                        Button("Open detail") {
+                            path.append(102)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("e2e.detail_swipe.open")
+
+                        Button("Open rail-offset detail") {
+                            showsRailOffsetDetail = true
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("e2e.detail_swipe.open_rail")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surfacePrimary.ignoresSafeArea())
+                    .navigationDestination(for: Int.self) { _ in
+                        E2EDetailHeaderSwipeDestination {
+                            if !path.isEmpty {
+                                path.removeLast()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct E2EDetailHeaderSwipeDestination: View {
+    let onDismiss: () -> Void
+
+    private static let newsItem = makeSample(
+        id: 101,
+        type: .news,
+        source: "The Verge",
+        title: "Open-source robotics stack reaches sub-millisecond control loop",
+        publishedAt: ServerDate.parse("2026-12-27T12:00:00Z")
+    )
+    private static let articleItem = makeSample(
+        id: 102,
+        type: .article,
+        source: "Stratechery",
+        title: "The vertical integration of inference silicon and cloud compilers",
+        publishedAt: ServerDate.parse("2026-12-24T14:00:00Z")
+    )
+    private static let podcastItem = makeSample(
+        id: 103,
+        type: .podcast,
+        source: "Acquired",
+        title: "How TSMC built an insurmountable lead in leading-edge lithography",
+        publishedAt: ServerDate.parse("2026-12-18T08:00:00Z")
+    )
+    private static let undatedItem = makeSample(
+        id: 104,
+        type: .article,
+        source: "Example Press",
+        title: "An essay without an upstream publication timestamp",
+        publishedAt: nil
+    )
+
+    var body: some View {
+        ContentDetailSwipeContainer(
+            currentIndex: 1,
+            contentIds: [101, 102, 103],
+            surfaceName: "e2e_detail_swipe",
+            edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
+            onDismiss: onDismiss
+        ) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    FloatingBackButton(style: .surface, action: onDismiss)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 4)
+                .background(Color.surfacePrimary.ignoresSafeArea(edges: .top))
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        headerCard(Self.newsItem, tag: "News")
+                        headerCard(Self.articleItem, tag: "Article")
+                        headerCard(Self.podcastItem, tag: "Podcast")
+                        headerCard(Self.undatedItem, tag: "Undated")
+                    }
+                    .padding(.bottom, 32)
+                }
+            }
+        }
+        .background(Color.surfacePrimary.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func headerCard(_ item: ContentDetail, tag: String) -> some View {
+        DetailHeroHeader(
+            content: item,
+            showsPodcastPlaybackControls: false,
+            trailingInset: 0,
+            topPadding: 8
+        ) {
+            DetailActionBar(
+                content: item,
+                externalURL: URL(string: item.url),
+                canShowReader: true,
+                isLoadingReaderBody: false,
+                isConverting: false,
+                supportsPodcastAudio: item.contentType == .podcast,
+                isPodcastAudioLoading: false,
+                isPodcastAudioActive: false,
+                podcastAudioAccessibilityLabel: "Play episode",
+                onShare: {},
+                readerTransitionNamespace: nil,
+                onOpenReader: {},
+                onDownloadMore: {},
+                onConvertLinkedArticle: {},
+                onToggleKnowledgeSave: {},
+                isLookingUpDeck: false,
+                onDeck: {},
+                onPodcastAudio: {},
+                onPodcastAudioSpeed: { _ in },
+                onOpenKnowledgeActions: {}
+            )
+        } podcastPlaybackControls: {
+            EmptyView()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("e2e.detail_header.\(tag.lowercased())")
+    }
+
+    private static func makeSample(
+        id: Int,
+        type: APIContentType,
+        source: String,
+        title: String,
+        publishedAt: Date?
+    ) -> ContentDetail {
+        ContentDetail(
+            api: APIContentDetailResponse(
+                id: id,
+                contentType: type,
+                url: "https://example.com/\(id)",
+                sourceUrl: nil,
+                discussionUrl: nil,
+                title: title,
+                displayTitle: title,
+                source: source,
+                status: .completed,
+                errorMessage: nil,
+                retryCount: 0,
+                metadata: [:],
+                createdAt: ServerDate.parse("2026-12-27T16:00:00Z")!,
+                updatedAt: nil,
+                processedAt: ServerDate.parse("2026-12-27T16:05:00Z")!,
+                checkedOutBy: nil,
+                checkedOutAt: nil,
+                publicationDate: publishedAt,
+                summary: nil,
+                shortSummary: nil,
+                summaryKind: nil,
+                summaryVersion: nil,
+                structuredSummary: nil,
+                longformArtifact: nil,
+                feedPreview: nil,
+                artifactType: nil,
+                previewBullets: nil,
+                reasonToRead: nil,
+                fullMarkdown: nil,
+                bodyKind: nil,
+                bodyFormat: nil,
+                newsArticleUrl: nil,
+                newsDiscussionUrl: nil,
+                newsKeyPoints: nil,
+                newsSummary: nil,
+                imageUrl: nil,
+                thumbnailUrl: nil,
+                detectedFeed: nil
+            )
+        )
     }
 }
 #endif

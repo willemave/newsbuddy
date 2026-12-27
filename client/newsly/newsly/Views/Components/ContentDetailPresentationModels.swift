@@ -32,6 +32,5 @@ enum DetailDesign {
     static let sectionSpacing: CGFloat = 20
     static let floatingBackButtonSize: CGFloat = 44
     static let textOnlyBackButtonTopPadding: CGFloat = 8
-    static let edgeNavigationSwipeWidth: CGFloat = 44
-    static let edgeNavigationTopExclusionHeight: CGFloat = 120
+    static let edgeNavigationSwipeWidth: CGFloat = 32
 }

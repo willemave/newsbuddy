@@ -380,6 +380,66 @@ struct ContentDetail: Identifiable {
         publicationDate ?? processedAt ?? createdAt
     }
 
+    /// Explicit publication date for News, Article, and Podcast detail headers,
+    /// matching the backend's `content_publication_date` rules (Law B5):
+    /// - News uses `publicationDate` (`news_items.published_at`).
+    /// - X status URLs use tweet timestamps only (never SQL import time).
+    /// - Other articles/podcasts prefer `metadata.publication_date`, falling back
+    ///   to `publicationDate` only when it differs from `createdAt`.
+    func resolvedPublishedDate(now: Date = AppClock.now) -> Date? {
+        if contentType == .news {
+            return Self.validPublishedDate(publicationDate, now: now)
+        }
+        if Self.isXStatusURL(url) {
+            let tweetSnapshot = metadata["tweet_snapshot"]?.value as? [String: Any]
+            return Self.validPublishedDate(metadata["tweet_created_at"]?.value as? String, now: now)
+                ?? Self.validPublishedDate(tweetSnapshot?["created_at"] as? String, now: now)
+        }
+        if let metadataDate = Self.validPublishedDate(
+            metadata["publication_date"]?.value as? String,
+            now: now
+        ) {
+            return metadataDate
+        }
+        guard let columnDate = Self.validPublishedDate(publicationDate, now: now) else {
+            return nil
+        }
+        if let createdDate = ContentTimestampFormatter.parse(createdAt), columnDate == createdDate {
+            return nil
+        }
+        return columnDate
+    }
+
+    var publishedDate: Date? {
+        resolvedPublishedDate()
+    }
+
+    private static func validPublishedDate(_ raw: String?, now: Date) -> Date? {
+        guard let parsed = ContentTimestampFormatter.parse(raw),
+              ContentTimestampFormatter.isSaneDate(parsed, now: now) else {
+            return nil
+        }
+        return parsed
+    }
+
+    private static func isXStatusURL(_ raw: String) -> Bool {
+        guard let parsed = URL(string: raw),
+              let host = parsed.host?.lowercased(),
+              ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"].contains(host) else {
+            return false
+        }
+        let segments = parsed.pathComponents.filter { $0 != "/" }
+        for index in 0..<max(segments.count - 1, 0) {
+            if segments[index] == "status",
+               !segments[index + 1].isEmpty,
+               segments[index + 1].allSatisfy(\.isASCII),
+               segments[index + 1].allSatisfy(\.isNumber) {
+                return true
+            }
+        }
+        return false
+    }
+
     var detailTypeLabel: String {
         if contentType == .news,
            let name = newsMetadata?.aggregator?.name,

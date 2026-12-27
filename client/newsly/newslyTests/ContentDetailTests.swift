@@ -4,6 +4,7 @@
 //
 
 import CoreGraphics
+import SwiftUI
 import XCTest
 @testable import newsly
 
@@ -21,21 +22,68 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertEqual(EditorialAgeFormatter.age(now.addingTimeInterval(-730 * 86_400), now: now), "2y")
     }
 
-    func testDetailSwipeUsesLeftEdgeForBackAndRightEdgeForForward() {
+    func testDetailSwipeUsesLeftEdgeForDismissAndRightEdgeForForward() {
+        // Left-to-right swipe from leading edge always returns to previous screen,
+        // even when viewing an item in the middle of a list.
         XCTAssertEqual(
             DetailSwipePolicy.endAction(
                 origin: .leadingEdge,
-                translation: CGSize(width: 120, height: 6),
+                translationX: 120,
                 currentIndex: 1,
                 itemCount: 3
             ),
-            .previous
+            .dismiss
         )
 
+        // Fast flick from the left edge commits dismiss without needing full travel.
+        XCTAssertEqual(
+            DetailSwipePolicy.endAction(
+                origin: .leadingEdge,
+                translationX: 36,
+                velocityX: 600,
+                currentIndex: 2,
+                itemCount: 5
+            ),
+            .dismiss
+        )
+
+        // Short slow drag or reverse flick cancels dismiss.
+        XCTAssertEqual(
+            DetailSwipePolicy.endAction(
+                origin: .leadingEdge,
+                translationX: 40,
+                velocityX: 50,
+                currentIndex: 1,
+                itemCount: 3
+            ),
+            .ignore
+        )
+        XCTAssertEqual(
+            DetailSwipePolicy.endAction(
+                origin: .leadingEdge,
+                translationX: 120,
+                velocityX: -600,
+                currentIndex: 1,
+                itemCount: 3
+            ),
+            .ignore
+        )
+        XCTAssertEqual(
+            DetailSwipePolicy.endAction(
+                origin: .leadingEdge,
+                translationX: 140,
+                currentIndex: 1,
+                itemCount: 3,
+                cancelled: true
+            ),
+            .ignore
+        )
+
+        // Trailing edge still advances to the next item.
         XCTAssertEqual(
             DetailSwipePolicy.endAction(
                 origin: .trailingEdge,
-                translation: CGSize(width: -120, height: 6),
+                translationX: -120,
                 currentIndex: 1,
                 itemCount: 3
             ),
@@ -45,7 +93,7 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertEqual(
             DetailSwipePolicy.endAction(
                 origin: .trailingEdge,
-                translation: CGSize(width: 120, height: 6),
+                translationX: 120,
                 currentIndex: 1,
                 itemCount: 3
             ),
@@ -55,7 +103,7 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertEqual(
             DetailSwipePolicy.endAction(
                 origin: .leadingEdge,
-                translation: CGSize(width: 120, height: 6),
+                translationX: 120,
                 currentIndex: 0,
                 itemCount: 1
             ),
@@ -63,12 +111,86 @@ final class ContentDetailTests: XCTestCase {
         )
     }
 
+    func testDetailSwipeOriginAndDirectionGateInteriorAndVerticalGestures() {
+        XCTAssertNil(
+            DetailSwipePolicy.origin(
+                startX: -12,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: true,
+                canGoNext: true
+            )
+        )
+        XCTAssertEqual(
+            DetailSwipePolicy.origin(
+                startX: 18,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: true,
+                canGoNext: true
+            ),
+            .leadingEdge
+        )
+        XCTAssertNil(
+            DetailSwipePolicy.origin(
+                startX: 180,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: true,
+                canGoNext: true
+            )
+        )
+        XCTAssertEqual(
+            DetailSwipePolicy.origin(
+                startX: 370,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: true,
+                canGoNext: true
+            ),
+            .trailingEdge
+        )
+
+        XCTAssertTrue(
+            DetailSwipePolicy.shouldBeginPan(
+                origin: .leadingEdge,
+                velocity: CGPoint(x: 320, y: 40),
+                canDismiss: true,
+                canGoNext: false
+            )
+        )
+        XCTAssertFalse(
+            DetailSwipePolicy.shouldBeginPan(
+                origin: .leadingEdge,
+                velocity: CGPoint(x: 120, y: 300),
+                canDismiss: true,
+                canGoNext: false
+            )
+        )
+        XCTAssertFalse(
+            DetailSwipePolicy.shouldBeginPan(
+                origin: .leadingEdge,
+                velocity: CGPoint(x: -320, y: 10),
+                canDismiss: true,
+                canGoNext: false
+            )
+        )
+    }
+
     func testPaneRootDetailIgnoresLeadingEdgeDismiss() {
-        let translation = CGSize(width: 120, height: 6)
+        XCTAssertNil(
+            DetailSwipePolicy.origin(
+                startX: 12,
+                viewportWidth: 390,
+                edgeWidth: 44,
+                canDismiss: false,
+                canGoNext: false
+            )
+        )
         XCTAssertEqual(
             DetailSwipePolicy.endAction(
                 origin: .leadingEdge,
-                translation: translation,
+                translationX: 120,
                 currentIndex: 0,
                 itemCount: 1,
                 canDismiss: false
@@ -78,11 +200,341 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertNil(
             DetailSwipePolicy.dragOffset(
                 origin: .leadingEdge,
-                translation: translation,
+                translationX: 120,
                 currentIndex: 0,
                 itemCount: 1,
                 canDismiss: false
             )
+        )
+    }
+
+    func testDetailHeroMetadataShowsPublishedDateForNewsArticleAndPodcast() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let locale = Locale(identifier: "en_US_POSIX")
+        let now = ServerDate.parse("2026-12-27T18:00:00Z")!
+
+        let article = try decodeDetail(
+            from: """
+            {
+              "id": 201,
+              "content_type": "article",
+              "url": "https://stratechery.com/2026/example",
+              "title": "Article title",
+              "display_title": "Article title",
+              "source": "Stratechery",
+              "status": "completed",
+              "error_message": null,
+              "retry_count": 0,
+              "metadata": {},
+              "created_at": "2026-12-27T10:00:00Z",
+              "updated_at": null,
+              "processed_at": "2026-12-27T10:05:00Z",
+              "checked_out_by": null,
+              "checked_out_at": null,
+              "publication_date": "2026-12-24T14:00:00Z",
+              "is_read": false,
+              "is_saved_to_knowledge": false,
+              "summary": null,
+              "short_summary": null,
+              "summary_kind": null,
+              "summary_version": null,
+              "structured_summary": null,
+              "bullet_points": [],
+              "quotes": [],
+              "topics": [],
+              "full_markdown": null,
+              "body_available": false,
+              "body_kind": null,
+              "body_format": null,
+              "news_article_url": null,
+              "news_discussion_url": null,
+              "news_key_points": [],
+              "news_summary": null,
+              "image_url": null,
+              "thumbnail_url": null,
+              "detected_feed": null,
+              "can_subscribe": false
+            }
+            """
+        )
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: article,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["Stratechery", "Pub. Dec 24, 2026"]
+        )
+
+        let podcast = try decodeDetail(
+            from: """
+            {
+              "id": 202,
+              "content_type": "podcast",
+              "url": "https://acquired.fm/episodes/example",
+              "title": "Podcast title",
+              "display_title": "Podcast title",
+              "source": "Acquired",
+              "status": "completed",
+              "error_message": null,
+              "retry_count": 0,
+              "metadata": {},
+              "created_at": "2026-12-27T10:00:00Z",
+              "updated_at": null,
+              "processed_at": "2026-12-27T10:05:00Z",
+              "checked_out_by": null,
+              "checked_out_at": null,
+              "publication_date": "2026-12-18T08:00:00Z",
+              "is_read": false,
+              "is_saved_to_knowledge": false,
+              "summary": null,
+              "short_summary": null,
+              "summary_kind": null,
+              "summary_version": null,
+              "structured_summary": null,
+              "bullet_points": [],
+              "quotes": [],
+              "topics": [],
+              "full_markdown": null,
+              "body_available": false,
+              "body_kind": null,
+              "body_format": null,
+              "news_article_url": null,
+              "news_discussion_url": null,
+              "news_key_points": [],
+              "news_summary": null,
+              "image_url": null,
+              "thumbnail_url": null,
+              "detected_feed": null,
+              "can_subscribe": false
+            }
+            """
+        )
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: podcast,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["Acquired", "Pub. Dec 18, 2026"]
+        )
+
+        let newsJSON = """
+        {
+          "id": 203,
+          "content_type": "news",
+          "url": "https://www.theverge.com/2026/12/27/example",
+          "source_url": "https://www.theverge.com/2026/12/27/example",
+          "discussion_url": null,
+          "title": "News title",
+          "display_title": "News title",
+          "source": "The Verge",
+          "status": "completed",
+          "retry_count": 0,
+          "metadata": {},
+          "created_at": "2026-12-27T16:00:00Z",
+          "updated_at": null,
+          "processed_at": "2026-12-27T16:05:00Z",
+          "publication_date": "2026-12-27T12:00:00Z",
+          "is_read": false,
+          "is_saved_to_knowledge": false,
+          "summary": "News summary",
+          "short_summary": "News summary",
+          "body_available": false,
+          "body_kind": null,
+          "body_format": null,
+          "news_article_url": "https://www.theverge.com/2026/12/27/example",
+          "news_discussion_url": null,
+          "news_key_points": [],
+          "news_summary": "News summary",
+          "related_coverage": [],
+          "related_coverage_total": 0,
+          "can_subscribe": false
+        }
+        """
+        let newsWire = try JSONDecoder().decode(
+            APINewsItemDetailResponse.self,
+            from: Data(newsJSON.utf8)
+        )
+        let news = ContentDetail(api: newsWire)
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: news,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["The Verge", "Pub. Dec 27, 2026"]
+        )
+
+        // Unknown publication date stays absent rather than showing processed/created time.
+        let undated = try decodeDetail(
+            from: """
+            {
+              "id": 204,
+              "content_type": "article",
+              "url": "https://example.com/undated",
+              "title": "Undated essay",
+              "display_title": "Undated essay",
+              "source": "Example Press",
+              "status": "completed",
+              "error_message": null,
+              "retry_count": 0,
+              "metadata": {},
+              "created_at": "2026-12-27T10:00:00Z",
+              "updated_at": null,
+              "processed_at": "2026-12-27T10:05:00Z",
+              "checked_out_by": null,
+              "checked_out_at": null,
+              "publication_date": null,
+              "is_read": false,
+              "is_saved_to_knowledge": false,
+              "summary": null,
+              "short_summary": null,
+              "summary_kind": null,
+              "summary_version": null,
+              "structured_summary": null,
+              "bullet_points": [],
+              "quotes": [],
+              "topics": [],
+              "full_markdown": null,
+              "body_available": false,
+              "body_kind": null,
+              "body_format": null,
+              "news_article_url": null,
+              "news_discussion_url": null,
+              "news_key_points": [],
+              "news_summary": null,
+              "image_url": null,
+              "thumbnail_url": null,
+              "detected_feed": null,
+              "can_subscribe": false
+            }
+            """
+        )
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: undated,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["Example Press"]
+        )
+
+        // Legacy rows where SQL publication_date copied created_at do not fabricate a published date.
+        let importFallback = try decodeDetail(
+            from: """
+            {
+              "id": 205,
+              "content_type": "article",
+              "url": "https://example.com/legacy-import",
+              "title": "Legacy import",
+              "display_title": "Legacy import",
+              "source": "Example Press",
+              "status": "completed",
+              "error_message": null,
+              "retry_count": 0,
+              "metadata": {},
+              "created_at": "2026-12-27T10:00:00Z",
+              "updated_at": null,
+              "processed_at": "2026-12-27T10:05:00Z",
+              "checked_out_by": null,
+              "checked_out_at": null,
+              "publication_date": "2026-12-27T10:00:00Z",
+              "is_read": false,
+              "is_saved_to_knowledge": false,
+              "summary": null,
+              "short_summary": null,
+              "summary_kind": null,
+              "summary_version": null,
+              "structured_summary": null,
+              "bullet_points": [],
+              "quotes": [],
+              "topics": [],
+              "full_markdown": null,
+              "body_available": false,
+              "body_kind": null,
+              "body_format": null,
+              "news_article_url": null,
+              "news_discussion_url": null,
+              "news_key_points": [],
+              "news_summary": null,
+              "image_url": null,
+              "thumbnail_url": null,
+              "detected_feed": null,
+              "can_subscribe": false
+            }
+            """
+        )
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: importFallback,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["Example Press"]
+        )
+
+        // X status URLs ignore SQL import-time publication_date and use tweet_created_at.
+        let xPost = try decodeDetail(
+            from: """
+            {
+              "id": 206,
+              "content_type": "article",
+              "url": "https://x.com/example/status/1234567890",
+              "title": "X thread",
+              "display_title": "X thread",
+              "source": "Example (@example)",
+              "status": "completed",
+              "error_message": null,
+              "retry_count": 0,
+              "metadata": {
+                "tweet_created_at": "2026-12-20T09:15:00Z"
+              },
+              "created_at": "2026-12-27T10:00:00Z",
+              "updated_at": null,
+              "processed_at": "2026-12-27T10:05:00Z",
+              "checked_out_by": null,
+              "checked_out_at": null,
+              "publication_date": "2026-12-27T09:00:00Z",
+              "is_read": false,
+              "is_saved_to_knowledge": false,
+              "summary": null,
+              "short_summary": null,
+              "summary_kind": null,
+              "summary_version": null,
+              "structured_summary": null,
+              "bullet_points": [],
+              "quotes": [],
+              "topics": [],
+              "full_markdown": null,
+              "body_available": false,
+              "body_kind": null,
+              "body_format": null,
+              "news_article_url": null,
+              "news_discussion_url": null,
+              "news_key_points": [],
+              "news_summary": null,
+              "image_url": null,
+              "thumbnail_url": null,
+              "detected_feed": null,
+              "can_subscribe": false
+            }
+            """
+        )
+        XCTAssertEqual(
+            DetailHeroHeader<EmptyView, EmptyView>.metadataParts(
+                for: xPost,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            ),
+            ["Example (@example)", "Pub. Dec 20, 2026"]
         )
     }
 

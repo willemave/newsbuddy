@@ -39,6 +39,71 @@ final class ContentTimestampFormatterTests: XCTestCase {
         XCTAssertNotNil(ContentTimestampFormatter.detailMetaText(from: "2026-11-17T00:00:00Z", now: now))
     }
 
+    func testPublishedDateLabelShowsCalendarDateEvenWithinSevenDays() {
+        let now = makeDate("2026-12-27T18:00:00Z")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let usLocale = Locale(identifier: "en_US_POSIX")
+        let gbLocale = Locale(identifier: "en_GB")
+
+        let recentDate = makeDate("2026-12-27T15:00:00Z")
+        XCTAssertEqual(
+            ContentTimestampFormatter.publishedDateLabel(
+                from: recentDate,
+                now: now,
+                calendar: calendar,
+                locale: usLocale
+            ),
+            "Pub. Dec 27, 2026"
+        )
+        XCTAssertEqual(
+            ContentTimestampFormatter.publishedDateLabel(
+                from: recentDate,
+                now: now,
+                calendar: calendar,
+                locale: gbLocale
+            ),
+            "Pub. 27 Dec 2026"
+        )
+        XCTAssertEqual(
+            ContentTimestampFormatter.publishedDateAccessibilityLabel(
+                from: recentDate,
+                now: now,
+                calendar: calendar,
+                locale: usLocale
+            ),
+            "Published Dec 27, 2026"
+        )
+
+        XCTAssertNil(
+            ContentTimestampFormatter.publishedDateLabel(
+                from: makeDate("9487-01-09T00:00:00Z"),
+                now: now,
+                calendar: calendar,
+                locale: usLocale
+            )
+        )
+        XCTAssertNil(
+            ContentTimestampFormatter.publishedDateLabel(
+                from: makeDate("1800-01-01T00:00:00Z"),
+                now: now,
+                calendar: calendar,
+                locale: usLocale
+            )
+        )
+
+        var japaneseCalendar = Calendar(identifier: .japanese)
+        japaneseCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        XCTAssertNotNil(
+            ContentTimestampFormatter.publishedDateLabel(
+                from: recentDate,
+                now: now,
+                calendar: japaneseCalendar,
+                locale: usLocale
+            )
+        )
+    }
+
     private func makeDate(_ rawValue: String) -> Date {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]

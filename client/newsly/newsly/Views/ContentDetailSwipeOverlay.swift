@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 import os.log
 
 enum DetailSwipeOrigin: String {
@@ -14,30 +15,80 @@ enum DetailSwipeOrigin: String {
 enum DetailSwipeAction: Equatable {
     case ignore
     case dismiss
-    case previous
     case next
 }
 
 enum DetailSwipePolicy {
-    private static let previewThreshold: CGFloat = 30
-    private static let actionThreshold: CGFloat = 80
+    static let horizontalToVerticalRatio: CGFloat = 1.25
+    private static let trailingPreviewThreshold: CGFloat = 20
+    private static let dismissMinDistanceThreshold: CGFloat = 72
+    private static let dismissMaxDistanceThreshold: CGFloat = 100
+    private static let dismissWidthFraction: CGFloat = 0.30
+    private static let nextDistanceThreshold: CGFloat = 80
+    private static let flickVelocityThreshold: CGFloat = 450
+    private static let flickMinimumTravel: CGFloat = 24
+
+    static func origin(
+        startX: CGFloat,
+        viewportWidth: CGFloat,
+        edgeWidth: CGFloat,
+        canDismiss: Bool,
+        canGoNext: Bool
+    ) -> DetailSwipeOrigin? {
+        guard viewportWidth > 0, startX >= 0, startX <= viewportWidth else { return nil }
+        if canDismiss && startX <= edgeWidth {
+            return .leadingEdge
+        }
+        if canGoNext && startX >= viewportWidth - edgeWidth {
+            return .trailingEdge
+        }
+        return nil
+    }
+
+    static func shouldBeginPan(
+        origin: DetailSwipeOrigin,
+        velocity: CGPoint,
+        canDismiss: Bool,
+        canGoNext: Bool
+    ) -> Bool {
+        guard abs(velocity.x) > abs(velocity.y) * horizontalToVerticalRatio else {
+            return false
+        }
+        switch origin {
+        case .leadingEdge:
+            return canDismiss && velocity.x > 0
+        case .trailingEdge:
+            return canGoNext && velocity.x < 0
+        }
+    }
+
+    static func commitDistanceThreshold(
+        origin: DetailSwipeOrigin,
+        viewportWidth: CGFloat
+    ) -> CGFloat {
+        switch origin {
+        case .leadingEdge:
+            return min(
+                max(viewportWidth * dismissWidthFraction, dismissMinDistanceThreshold),
+                dismissMaxDistanceThreshold
+            )
+        case .trailingEdge:
+            return nextDistanceThreshold
+        }
+    }
 
     static func dragOffset(
         origin: DetailSwipeOrigin,
-        translation: CGSize,
+        translationX: CGFloat,
         currentIndex: Int,
         itemCount: Int,
         canDismiss: Bool = true
     ) -> CGFloat? {
-        guard isHorizontalSwipe(translation, threshold: previewThreshold) else {
-            return nil
-        }
-
         switch origin {
-        case .leadingEdge where translation.width > previewThreshold && (currentIndex > 0 || canDismiss):
-            return translation.width * 0.6
-        case .trailingEdge where translation.width < -previewThreshold && currentIndex < itemCount - 1:
-            return translation.width * 0.6
+        case .leadingEdge where canDismiss && translationX > 0:
+            return translationX
+        case .trailingEdge where currentIndex < itemCount - 1 && translationX < -trailingPreviewThreshold:
+            return translationX * 0.6
         default:
             return nil
         }
@@ -45,285 +96,243 @@ enum DetailSwipePolicy {
 
     static func endAction(
         origin: DetailSwipeOrigin,
-        translation: CGSize,
+        translationX: CGFloat,
+        velocityX: CGFloat = 0,
+        viewportWidth: CGFloat = 390,
         currentIndex: Int,
         itemCount: Int,
-        canDismiss: Bool = true
+        canDismiss: Bool = true,
+        cancelled: Bool = false
     ) -> DetailSwipeAction {
-        guard isHorizontalSwipe(translation, threshold: actionThreshold) else {
-            return .ignore
-        }
+        guard !cancelled else { return .ignore }
 
+        let distanceThreshold = commitDistanceThreshold(origin: origin, viewportWidth: viewportWidth)
         switch origin {
-        case .leadingEdge
-            where translation.width > actionThreshold
-                && currentIndex > 0:
-            return .previous
-        case .leadingEdge where translation.width > actionThreshold && canDismiss:
-            return .dismiss
-        case .trailingEdge where translation.width < -actionThreshold && currentIndex < itemCount - 1:
-            return .next
+        case .leadingEdge where canDismiss:
+            let isDistanceCommit = translationX >= distanceThreshold && velocityX >= -flickVelocityThreshold
+            let isVelocityCommit = velocityX >= flickVelocityThreshold && translationX >= flickMinimumTravel
+            return (isDistanceCommit || isVelocityCommit) ? .dismiss : .ignore
+        case .trailingEdge where currentIndex < itemCount - 1:
+            let isDistanceCommit = translationX <= -distanceThreshold && velocityX <= flickVelocityThreshold
+            let isVelocityCommit = velocityX <= -flickVelocityThreshold && translationX <= -flickMinimumTravel
+            return (isDistanceCommit || isVelocityCommit) ? .next : .ignore
         default:
             return .ignore
         }
     }
-
-    private static func isHorizontalSwipe(_ translation: CGSize, threshold: CGFloat) -> Bool {
-        let horizontalAmount = abs(translation.width)
-        let verticalAmount = abs(translation.height)
-        return horizontalAmount > verticalAmount * 2 && horizontalAmount > threshold
-    }
 }
 
 struct ContentDetailSwipeContainer<Content: View>: View {
-    private struct SwipeDragState: Equatable {
-        var offset: CGFloat = 0
-        var isLeadingEdgeActive = false
-    }
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let currentIndex: Int
     let contentIds: [Int]
     let surfaceName: String
     let edgeWidth: CGFloat
-    let topHitExclusionHeight: CGFloat
     /// Nil where the detail has nothing to return to (the open display's
-    /// pane root), so a leading-edge swipe does nothing there.
+    /// side-by-side pane root), so a leading-edge swipe does nothing there.
     let onDismiss: (() -> Void)?
     let onNext: () -> Void
-    let onPrevious: () -> Void
     let content: Content
 
-    @GestureState private var dragState = SwipeDragState()
-    @State private var exitOffset: CGFloat = 0
+    @State private var viewportWidth: CGFloat = 0
+    @State private var offsetX: CGFloat = 0
+    @State private var isCompletingSwipe = false
     @State private var didTriggerHaptic = false
     @State private var thresholdFeedbackTrigger = 0
     @State private var completionFeedbackTrigger = 0
+
+    private var canDismiss: Bool { onDismiss != nil }
+    private var canGoNext: Bool { currentIndex < contentIds.count - 1 }
 
     init(
         currentIndex: Int,
         contentIds: [Int],
         surfaceName: String,
         edgeWidth: CGFloat,
-        topHitExclusionHeight: CGFloat = 0,
         onDismiss: (() -> Void)?,
-        onNext: @escaping () -> Void,
-        onPrevious: @escaping () -> Void,
+        onNext: @escaping () -> Void = {},
         @ViewBuilder content: () -> Content
     ) {
         self.currentIndex = currentIndex
         self.contentIds = contentIds
         self.surfaceName = surfaceName
         self.edgeWidth = edgeWidth
-        self.topHitExclusionHeight = topHitExclusionHeight
         self.onDismiss = onDismiss
         self.onNext = onNext
-        self.onPrevious = onPrevious
         self.content = content()
     }
 
     var body: some View {
-        GeometryReader { proxy in
+        // Stationary outer container owns geometry and gesture recognition so
+        // `.local` coordinates stay fixed while the inner content slides.
+        ZStack {
             content
-                .overlay(alignment: .leading) {
-                    if dragState.offset > 30 && (currentIndex > 0 || dragState.isLeadingEdgeActive) {
-                        swipeIndicator(direction: .previous, progress: min(1.0, dragState.offset / 100))
-                    }
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.surfacePrimary.ignoresSafeArea())
                 .overlay(alignment: .trailing) {
-                    if dragState.offset < -30 && currentIndex < contentIds.count - 1 {
-                        swipeIndicator(direction: .next, progress: min(1.0, abs(dragState.offset) / 100))
+                    if !isCompletingSwipe && offsetX < -30 && canGoNext {
+                        nextSwipeIndicator(progress: min(1.0, abs(offsetX) / 100))
                     }
                 }
-                .simultaneousGesture(swipeGesture(viewportWidth: proxy.size.width))
-                .offset(x: dragState.offset)
-                .animation(
-                    dragState.offset == 0
-                        ? AppMotion.respectingReduceMotion(
-                            reduceMotion,
-                            exitOffset != 0 ? AppMotion.subtle : AppMotion.press
-                        )
-                        : nil,
-                    value: dragState.offset
+                .shadow(
+                    color: Color.black.opacity(offsetX > 0 ? 0.08 : 0),
+                    radius: 12,
+                    x: -4,
+                    y: 0
                 )
-                .offset(x: exitOffset)
-                .onChange(of: dragState.offset) { _, newOffset in
-                    handleDragOffsetChange(newOffset)
-                }
-                .sensoryFeedback(.impact(weight: .light), trigger: thresholdFeedbackTrigger)
-                .sensoryFeedback(.impact(weight: .medium), trigger: completionFeedbackTrigger)
+                .offset(x: offsetX)
+                .allowsHitTesting(!isCompletingSwipe)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            viewportWidth = width
+        }
+        .gesture(
+            DetailEdgePanGesture(
+                edgeWidth: edgeWidth,
+                viewportWidth: viewportWidth,
+                canDismiss: canDismiss && !isCompletingSwipe,
+                canGoNext: canGoNext && !isCompletingSwipe,
+                onBegan: handleDragBegan,
+                onChanged: handleDragChanged,
+                onEnded: handleDragEnded
+            )
+        )
+        .onDisappear {
+            resetSwipeStateWithoutAnimation()
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: thresholdFeedbackTrigger)
+        .sensoryFeedback(.impact(weight: .medium), trigger: completionFeedbackTrigger)
     }
 
-    private func handleDragOffsetChange(_ newOffset: CGFloat) {
+    private func handleDragBegan() {
+        guard !isCompletingSwipe else { return }
+        didTriggerHaptic = false
+    }
+
+    private func handleDragChanged(_ origin: DetailSwipeOrigin, translation: CGPoint) {
+        guard !isCompletingSwipe else { return }
+        let newOffset = DetailSwipePolicy.dragOffset(
+            origin: origin,
+            translationX: translation.x,
+            currentIndex: currentIndex,
+            itemCount: contentIds.count,
+            canDismiss: canDismiss
+        ) ?? 0
+        offsetX = newOffset
+
+        let hapticThreshold = DetailSwipePolicy.commitDistanceThreshold(
+            origin: origin,
+            viewportWidth: effectiveViewportWidth
+        )
         if newOffset == 0 {
             didTriggerHaptic = false
-        } else if abs(newOffset) > 80 && !didTriggerHaptic {
+        } else if abs(translation.x) >= hapticThreshold && !didTriggerHaptic {
             thresholdFeedbackTrigger += 1
             didTriggerHaptic = true
         }
     }
 
-    /// Edge swipes are recognized by where the touch STARTS rather than via
-    /// hit-testable edge strips overlaid on the content: an overlaid strip
-    /// swallows plain taps, making buttons under it (e.g. the trailing
-    /// action-bar icon) untappable.
-    private func swipeOrigin(
-        startLocation: CGPoint,
-        viewportWidth: CGFloat
-    ) -> DetailSwipeOrigin? {
-        guard startLocation.y >= topHitExclusionHeight else { return nil }
-        if startLocation.x <= edgeWidth {
-            return .leadingEdge
-        }
-        if startLocation.x >= viewportWidth - edgeWidth {
-            return .trailingEdge
-        }
-        return nil
-    }
-
-    private func swipeGesture(viewportWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 50, coordinateSpace: .local)
-            .updating($dragState) { value, state, _ in
-                guard let origin = swipeOrigin(
-                    startLocation: value.startLocation,
-                    viewportWidth: viewportWidth
-                ),
-                let newOffset = DetailSwipePolicy.dragOffset(
-                    origin: origin,
-                    translation: value.translation,
-                    currentIndex: currentIndex,
-                    itemCount: contentIds.count,
-                    canDismiss: onDismiss != nil
-                ) else {
-                    state = SwipeDragState()
-                    return
-                }
-
-                state = SwipeDragState(
-                    offset: newOffset,
-                    isLeadingEdgeActive: origin == .leadingEdge && newOffset > 0
-                )
-            }
-            .onEnded { value in
-                guard let origin = swipeOrigin(
-                    startLocation: value.startLocation,
-                    viewportWidth: viewportWidth
-                ) else {
-                    return
-                }
-
-                let action = DetailSwipePolicy.endAction(
-                    origin: origin,
-                    translation: value.translation,
-                    currentIndex: currentIndex,
-                    itemCount: contentIds.count,
-                    canDismiss: onDismiss != nil
-                )
-
-                switch action {
-                case .dismiss:
-                    completeDismissSwipe(origin: origin, value: value, viewportWidth: viewportWidth)
-                case .next:
-                    completeNextSwipe(origin: origin, value: value, viewportWidth: viewportWidth)
-                case .previous:
-                    completePreviousSwipe(origin: origin, value: value, viewportWidth: viewportWidth)
-                case .ignore:
-                    logIgnoredSwipeIfNeeded(origin: origin, value: value)
-                }
-            }
-    }
-
-    private func completeDismissSwipe(
-        origin: DetailSwipeOrigin,
-        value: DragGesture.Value,
-        viewportWidth: CGFloat
+    private func handleDragEnded(
+        _ origin: DetailSwipeOrigin,
+        translation: CGPoint,
+        velocity: CGPoint,
+        cancelled: Bool
     ) {
-        logSwipeDecision("dismiss", origin: origin, value: value)
-        triggerCompletionHaptic()
-        withAnimation(
-            AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
-            completionCriteria: .logicallyComplete
-        ) {
-            exitOffset = viewportWidth
-        } completion: {
-            onDismiss?()
-            var reset = Transaction()
-            reset.disablesAnimations = true
-            withTransaction(reset) {
-                exitOffset = 0
-            }
-        }
-    }
+        guard !isCompletingSwipe else { return }
 
-    private func completeNextSwipe(
-        origin: DetailSwipeOrigin,
-        value: DragGesture.Value,
-        viewportWidth: CGFloat
-    ) {
-        logSwipeDecision("next", origin: origin, value: value)
-        triggerCompletionHaptic()
-        withAnimation(
-            AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
-            completionCriteria: .logicallyComplete
-        ) {
-            exitOffset = -viewportWidth
-        } completion: {
-            resetExitOffsetWithoutAnimation()
-            onNext()
-        }
-    }
-
-    private func completePreviousSwipe(
-        origin: DetailSwipeOrigin,
-        value: DragGesture.Value,
-        viewportWidth: CGFloat
-    ) {
-        logSwipeDecision("previous", origin: origin, value: value)
-        triggerCompletionHaptic()
-        withAnimation(
-            AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
-            completionCriteria: .logicallyComplete
-        ) {
-            exitOffset = viewportWidth
-        } completion: {
-            resetExitOffsetWithoutAnimation()
-            onPrevious()
-        }
-    }
-
-    private func logIgnoredSwipeIfNeeded(origin: DetailSwipeOrigin, value: DragGesture.Value) {
-        if DetailSwipePolicy.dragOffset(
+        let width = effectiveViewportWidth
+        let action = DetailSwipePolicy.endAction(
             origin: origin,
-            translation: value.translation,
+            translationX: translation.x,
+            velocityX: velocity.x,
+            viewportWidth: width,
             currentIndex: currentIndex,
             itemCount: contentIds.count,
-            canDismiss: onDismiss != nil
-        ) != nil {
-            logSwipeDecision("snap_back", origin: origin, value: value)
+            canDismiss: canDismiss,
+            cancelled: cancelled
+        )
+
+        switch action {
+        case .dismiss:
+            completeSwipe(
+                decision: "dismiss",
+                origin: origin,
+                translation: translation,
+                targetOffset: width,
+                resetsAfterCompletion: false
+            ) {
+                onDismiss?()
+            }
+        case .next:
+            completeSwipe(
+                decision: "next",
+                origin: origin,
+                translation: translation,
+                targetOffset: -width,
+                resetsAfterCompletion: true
+            ) {
+                onNext()
+            }
+        case .ignore:
+            if offsetX != 0 {
+                logSwipeDecision("snap_back", origin: origin, translation: translation)
+            }
+            didTriggerHaptic = false
+            withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.press)) {
+                offsetX = 0
+            }
         }
     }
 
-    private func triggerCompletionHaptic() {
-        completionFeedbackTrigger += 1
+    private var effectiveViewportWidth: CGFloat {
+        viewportWidth > 0 ? viewportWidth : 390
     }
 
-    private func resetExitOffsetWithoutAnimation() {
+    private func completeSwipe(
+        decision: String,
+        origin: DetailSwipeOrigin,
+        translation: CGPoint,
+        targetOffset: CGFloat,
+        resetsAfterCompletion: Bool,
+        action: @escaping () -> Void
+    ) {
+        logSwipeDecision(decision, origin: origin, translation: translation)
+        completionFeedbackTrigger += 1
+        isCompletingSwipe = true
+        didTriggerHaptic = false
+
+        withAnimation(
+            AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
+            completionCriteria: .logicallyComplete
+        ) {
+            offsetX = targetOffset
+        } completion: {
+            action()
+            if resetsAfterCompletion {
+                resetSwipeStateWithoutAnimation()
+            }
+        }
+    }
+
+    private func resetSwipeStateWithoutAnimation() {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            exitOffset = 0
+            isCompletingSwipe = false
+            offsetX = 0
+            didTriggerHaptic = false
         }
     }
 
     private func logSwipeDecision(
         _ decision: String,
         origin: DetailSwipeOrigin,
-        value: DragGesture.Value
+        translation: CGPoint
     ) {
         detailSwipeLogger.info(
-            "[DetailSwipe] decision=\(decision, privacy: .public) surface=\(surfaceName, privacy: .public) contentId=\(contentIdLogValue, privacy: .public) index=\(currentIndex, privacy: .public) idsCount=\(contentIds.count, privacy: .public) origin=\(origin.rawValue, privacy: .public) translationX=\(Int(value.translation.width), privacy: .public) translationY=\(Int(value.translation.height), privacy: .public) edgeWidth=\(Int(edgeWidth), privacy: .public)"
+            "[DetailSwipe] decision=\(decision, privacy: .public) surface=\(surfaceName, privacy: .public) contentId=\(contentIdLogValue, privacy: .public) index=\(currentIndex, privacy: .public) idsCount=\(contentIds.count, privacy: .public) origin=\(origin.rawValue, privacy: .public) translationX=\(Int(translation.x), privacy: .public) translationY=\(Int(translation.y), privacy: .public) edgeWidth=\(Int(edgeWidth), privacy: .public)"
         )
     }
 
@@ -335,14 +344,12 @@ struct ContentDetailSwipeContainer<Content: View>: View {
     }
 
     @ViewBuilder
-    private func swipeIndicator(direction: SwipeIndicatorDirection, progress: CGFloat) -> some View {
-        let iconName = direction == .previous ? "chevron.left" : "chevron.right"
-
+    private func nextSwipeIndicator(progress: CGFloat) -> some View {
         VStack {
             Spacer()
             HStack {
-                if direction == .next { Spacer() }
-                Image(systemName: iconName)
+                Spacer()
+                Image(systemName: "chevron.right")
                     .font(.appSymbol(size: 24, weight: .semibold))
                     .foregroundColor(Color.surfacePrimary)
                     .frame(width: 44, height: 44)
@@ -353,16 +360,174 @@ struct ContentDetailSwipeContainer<Content: View>: View {
                     .scaleEffect(0.8 + (progress * 0.4))
                     .opacity(Double(progress))
                     .padding(.horizontal, 8)
-                if direction == .previous { Spacer() }
             }
             Spacer()
         }
     }
 }
 
-private enum SwipeIndicatorDirection {
-    case previous
-    case next
+/// Edge-gated horizontal pan recognizer for detail back/next gestures.
+/// Converts touches into this container's `.local` coordinate space so offset
+/// panes (such as Open Duo upright beside the leading rail) recognize from their
+/// own leading edge. Ignores interior touches and active text-selection handles
+/// in `shouldReceive`, yields to vertical scrolling at the edge, and wins over
+/// child `UIScrollView`s once a horizontal edge swipe begins.
+private struct DetailEdgePanGesture: UIGestureRecognizerRepresentable {
+    let edgeWidth: CGFloat
+    let viewportWidth: CGFloat
+    let canDismiss: Bool
+    let canGoNext: Bool
+    let onBegan: () -> Void
+    let onChanged: (_ origin: DetailSwipeOrigin, _ translation: CGPoint) -> Void
+    let onEnded: (
+        _ origin: DetailSwipeOrigin,
+        _ translation: CGPoint,
+        _ velocity: CGPoint,
+        _ cancelled: Bool
+    ) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(
+            converter: converter,
+            edgeWidth: edgeWidth,
+            viewportWidth: viewportWidth,
+            canDismiss: canDismiss,
+            canGoNext: canGoNext
+        )
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.isEnabled = canDismiss || canGoNext
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = canDismiss || canGoNext
+        context.coordinator.converter = context.converter
+        context.coordinator.edgeWidth = edgeWidth
+        context.coordinator.viewportWidth = viewportWidth
+        context.coordinator.canDismiss = canDismiss
+        context.coordinator.canGoNext = canGoNext
+    }
+
+    func handleUIGestureRecognizerAction(
+        _ recognizer: UIPanGestureRecognizer,
+        context: Context
+    ) {
+        guard let origin = context.coordinator.activeOrigin else { return }
+        let translation = context.converter.localTranslation ?? recognizer.translation(in: recognizer.view)
+        let velocity = context.converter.localVelocity ?? recognizer.velocity(in: recognizer.view)
+
+        switch recognizer.state {
+        case .began:
+            onBegan()
+            onChanged(origin, translation)
+        case .changed:
+            onChanged(origin, translation)
+        case .ended:
+            context.coordinator.activeOrigin = nil
+            onEnded(origin, translation, velocity, false)
+        case .cancelled, .failed:
+            context.coordinator.activeOrigin = nil
+            onEnded(origin, translation, velocity, true)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var converter: CoordinateSpaceConverter
+        var edgeWidth: CGFloat
+        var viewportWidth: CGFloat
+        var canDismiss: Bool
+        var canGoNext: Bool
+        var activeOrigin: DetailSwipeOrigin?
+
+        init(
+            converter: CoordinateSpaceConverter,
+            edgeWidth: CGFloat,
+            viewportWidth: CGFloat,
+            canDismiss: Bool,
+            canGoNext: Bool
+        ) {
+            self.converter = converter
+            self.edgeWidth = edgeWidth
+            self.viewportWidth = viewportWidth
+            self.canDismiss = canDismiss
+            self.canGoNext = canGoNext
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch
+        ) -> Bool {
+            // Never clobber an active drag if a second finger or palm touches the screen.
+            guard gestureRecognizer.state == .possible,
+                  gestureRecognizer.numberOfTouches == 0 else {
+                return false
+            }
+            if Self.isTouchingActiveTextSelection(touch.view) {
+                activeOrigin = nil
+                return false
+            }
+            guard let view = gestureRecognizer.view else {
+                activeOrigin = nil
+                return false
+            }
+            let globalPoint = touch.location(in: view.window)
+            let localPoint = converter.convert(globalPoint: globalPoint, to: .local)
+            let width = viewportWidth > 0 ? viewportWidth : view.bounds.width
+            let origin = DetailSwipePolicy.origin(
+                startX: localPoint.x,
+                viewportWidth: width,
+                edgeWidth: edgeWidth,
+                canDismiss: canDismiss,
+                canGoNext: canGoNext
+            )
+            activeOrigin = origin
+            return origin != nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let origin = activeOrigin else {
+                return false
+            }
+            let velocity = converter.localVelocity ?? pan.velocity(in: pan.view)
+            let allowed = DetailSwipePolicy.shouldBeginPan(
+                origin: origin,
+                velocity: velocity,
+                canDismiss: canDismiss,
+                canGoNext: canGoNext
+            )
+            if !allowed {
+                activeOrigin = nil
+            }
+            return allowed
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+                && otherGestureRecognizer.view is UIScrollView
+        }
+
+        private static func isTouchingActiveTextSelection(_ view: UIView?) -> Bool {
+            var current = view
+            while let candidate = current {
+                if let textView = candidate as? UITextView, textView.selectedRange.length > 0 {
+                    return true
+                }
+                current = candidate.superview
+            }
+            return false
+        }
+    }
 }
 
 private let detailSwipeLogger = Logger(subsystem: "com.newsly", category: "ContentDetailView")

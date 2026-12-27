@@ -58,40 +58,48 @@ struct ArticleReaderView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            readerToolbar
+        ContentDetailSwipeContainer(
+            currentIndex: 0,
+            contentIds: [content.id],
+            surfaceName: "article_reader",
+            edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
+            onDismiss: mode == .text ? { dismiss() } : nil
+        ) {
+            VStack(spacing: 0) {
+                readerToolbar
 
-            // Both surfaces stay alive once opened so flipping keeps scroll and page state.
-            ZStack {
-                if showsReaderText {
-                    readerText
-                        .opacity(mode == .text ? 1 : 0)
-                        .allowsHitTesting(mode == .text)
-                        .accessibilityHidden(mode != .text)
-                }
-                if hasOpenedWeb, let originalURL {
-                    ArticleWebView(url: originalURL, state: $webState, reloadID: webReloadID)
-                        .overlay {
-                            if webState == .loading {
-                                ProgressView()
-                                    .controlSize(.large)
-                                    .tint(Color.onSurfaceSecondary)
-                            } else if case .failed(let message) = webState {
-                                ContentUnavailableView {
-                                    Label("Couldn't load page", systemImage: "wifi.exclamationmark")
-                                } description: {
-                                    Text(message)
-                                } actions: {
-                                    Button("Try Again") { webReloadID += 1 }
-                                        .accessibilityIdentifier("article.reader.web.retry")
+                // Both surfaces stay alive once opened so flipping keeps scroll and page state.
+                ZStack {
+                    if showsReaderText {
+                        readerText
+                            .opacity(mode == .text ? 1 : 0)
+                            .allowsHitTesting(mode == .text)
+                            .accessibilityHidden(mode != .text)
+                    }
+                    if hasOpenedWeb, let originalURL {
+                        ArticleWebView(url: originalURL, state: $webState, reloadID: webReloadID)
+                            .overlay {
+                                if webState == .loading {
+                                    ProgressView()
+                                        .controlSize(.large)
+                                        .tint(Color.onSurfaceSecondary)
+                                } else if case .failed(let message) = webState {
+                                    ContentUnavailableView {
+                                        Label("Couldn't load page", systemImage: "wifi.exclamationmark")
+                                    } description: {
+                                        Text(message)
+                                    } actions: {
+                                        Button("Try Again") { webReloadID += 1 }
+                                            .accessibilityIdentifier("article.reader.web.retry")
+                                    }
+                                    .background(Color.surfacePrimary)
                                 }
-                                .background(Color.surfacePrimary)
                             }
-                        }
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        .opacity(mode == .web ? 1 : 0)
-                        .allowsHitTesting(mode == .web)
-                        .accessibilityHidden(mode != .web)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                            .opacity(mode == .web ? 1 : 0)
+                            .allowsHitTesting(mode == .web)
+                            .accessibilityHidden(mode != .web)
+                    }
                 }
             }
         }
@@ -268,35 +276,37 @@ struct ArticleReaderView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("article.reader.title")
 
-            HStack(spacing: 8) {
+            let publishedDate = content.publishedDate.flatMap {
+                ContentTimestampFormatter.publishedDateLabel(from: $0)
+            }
+            let accessibilityPublishedDate = content.publishedDate.flatMap {
+                ContentTimestampFormatter.publishedDateAccessibilityLabel(from: $0)
+            }
+            let trailingParts = [publishedDate, estimatedReadTime].compactMap { $0 }
+            let accessibilityParts = [sourceLabel, accessibilityPublishedDate, estimatedReadTime]
+                .compactMap { $0 }
+
+            Group {
                 if let source = sourceLabel {
-                    Text(source)
-                        .font(.appCaption.weight(.semibold))
+                    let suffix = trailingParts.isEmpty ? "" : " · \(trailingParts.joined(separator: " · "))"
+                    let sourceText = Text(source).font(.appCaption.weight(.semibold))
+                    let suffixText = Text(suffix).font(.appCaption)
+                    Text("\(sourceText)\(suffixText)")
                         .foregroundStyle(Color.onSurfaceSecondary)
-
-                    Circle()
-                        .fill(Color.onSurfaceSecondary.opacity(0.45))
-                        .frame(width: 3, height: 3)
-                }
-
-                ContentTimestampText(
-                    rawValue: content.primaryTimestamp,
-                    fallback: "Recent"
-                )
-                .font(.appCaption)
-                .foregroundStyle(Color.onSurfaceSecondary)
-                .accessibilityIdentifier("article.reader.screen")
-
-                if let estimatedReadTime {
-                    Circle()
-                        .fill(Color.onSurfaceSecondary.opacity(0.45))
-                        .frame(width: 3, height: 3)
-
-                    Text(estimatedReadTime)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !trailingParts.isEmpty {
+                    Text(trailingParts.joined(separator: " · "))
                         .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Color.clear
+                        .frame(height: 0)
+                        .accessibilityElement()
                 }
             }
+            .accessibilityLabel(accessibilityParts.joined(separator: ", "))
+            .accessibilityIdentifier("article.reader.screen")
 
             Rectangle()
                 .fill(Color.outlineVariant.opacity(0.34))
@@ -361,11 +371,9 @@ struct ArticleReaderView: View {
     }
 
     private var sourceLabel: String? {
-        guard let source = content.source?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !source.isEmpty else {
-            return nil
-        }
-        return source
+        content.source
+            .map(BriefingStoryRowModel.displayPublisher)
+            .flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func updateBodyFontSize(by delta: CGFloat) {

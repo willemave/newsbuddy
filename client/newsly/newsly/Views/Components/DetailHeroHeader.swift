@@ -71,17 +71,64 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
         .accessibilityLabel("View full image")
     }
 
+    @ViewBuilder
     private var metadata: some View {
+        let parts = Self.metadataParts(for: content)
+        let accessibilityParts = Self.accessibilityMetadataParts(for: content)
+        if !parts.isEmpty {
+            Text(parts.joined(separator: " · "))
+                .font(.appFootnote)
+                .foregroundStyle(Color.onSurfaceSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(([content.detailTypeLabel] + accessibilityParts).joined(separator: ", "))
+                .accessibilityIdentifier("content.detail.screen")
+        } else {
+            Color.clear
+                .frame(height: 0)
+                .accessibilityElement()
+                .accessibilityLabel(content.detailTypeLabel)
+                .accessibilityIdentifier("content.detail.screen")
+        }
+    }
+
+    static func metadataParts(
+        for content: ContentDetail,
+        now: Date = AppClock.now,
+        calendar: Calendar = .current,
+        locale: Locale = .autoupdatingCurrent
+    ) -> [String] {
         let source = content.source
             .map(BriefingStoryRowModel.displayPublisher)
             .flatMap { $0.isEmpty ? nil : $0 }
-        let timestamp = ContentTimestampFormatter.detailMetaText(from: content.primaryTimestamp)
-        let parts = [source, timestamp].compactMap { $0 }.filter { !$0.isEmpty }
-        return Text(parts.joined(separator: " · "))
-            .font(.appFootnote)
-            .foregroundStyle(Color.onSurfaceSecondary)
-            .accessibilityLabel(([content.detailTypeLabel] + parts).joined(separator: ", "))
-            .accessibilityIdentifier("content.detail.screen")
+        let publishedDate = content.resolvedPublishedDate(now: now).flatMap {
+            ContentTimestampFormatter.publishedDateLabel(
+                from: $0,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            )
+        }
+        return [source, publishedDate].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
+    static func accessibilityMetadataParts(
+        for content: ContentDetail,
+        now: Date = AppClock.now,
+        calendar: Calendar = .current,
+        locale: Locale = .autoupdatingCurrent
+    ) -> [String] {
+        let source = content.source
+            .map(BriefingStoryRowModel.displayPublisher)
+            .flatMap { $0.isEmpty ? nil : $0 }
+        let publishedDate = content.resolvedPublishedDate(now: now).flatMap {
+            ContentTimestampFormatter.publishedDateAccessibilityLabel(
+                from: $0,
+                now: now,
+                calendar: calendar,
+                locale: locale
+            )
+        }
+        return [source, publishedDate].compactMap { $0 }.filter { !$0.isEmpty }
     }
 }
 
