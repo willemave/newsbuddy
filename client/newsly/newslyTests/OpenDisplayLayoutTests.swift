@@ -68,6 +68,21 @@ final class OpenDisplayLayoutTests: XCTestCase {
             SideStatusGutter.resolve(occlusions: closedDuo, containerWidth: 466),
             SideStatusGutter(width: 84, statusBottom: 174)
         )
+        // Open Duo wide (951 pt wide): vertical status column on trailing edge
+        // plus camera punch-hole near the top.
+        let openDuoWide = [
+            CGRect(x: 677, y: 21, width: 58, height: 37),
+            CGRect(x: 867, y: 0, width: 84, height: 124),
+        ]
+        XCTAssertEqual(
+            SideStatusGutter.resolve(occlusions: openDuoWide, containerWidth: 951),
+            SideStatusGutter(width: 84, statusBottom: 124)
+        )
+        // Open Duo upright (669 pt wide): horizontal top-right status bar is
+        // wider than tall and is not a vertical side column.
+        XCTAssertNil(SideStatusGutter.resolve(
+            occlusions: [CGRect(x: 545, y: 0, width: 124, height: 84)], containerWidth: 669
+        ))
         // A phone's island: top centre in portrait, a side away from the top
         // in landscape. Neither is a status column.
         XCTAssertNil(SideStatusGutter.resolve(
@@ -225,6 +240,81 @@ final class OpenDisplayLayoutTests: XCTestCase {
             vertical: .regular,
             keyboardIndependentSize: .zero
         ))
+    }
+
+    func testDeckReaderViewportLayoutOnClosedDuoUsesTrailingGutterAndClearsPeekBar() {
+        let gutter = SideStatusGutter(width: 84, statusBottom: 174)
+        let layout = LearningDeckReaderViewportLayout.resolve(
+            containerSize: CGSize(width: 466, height: 678),
+            safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 0),
+            statusGutter: gutter,
+            isLandscape: false,
+            isOpenDisplay: false
+        )
+
+        XCTAssertEqual(layout.deckInsets, EdgeInsets(top: 0, leading: 0, bottom: 104, trailing: 84))
+        XCTAssertEqual(layout.chromePlacement, .sideStatusGutter(gutter))
+        XCTAssertEqual(layout.maxPortraitChatHeight, 492)
+    }
+
+    func testDeckReaderViewportLayoutOnOpenDuoWideUsesTrailingGutterWithoutLeftBar() {
+        let gutter = SideStatusGutter(width: 84, statusBottom: 124)
+        let layout = LearningDeckReaderViewportLayout.resolve(
+            containerSize: CGSize(width: 951, height: 669),
+            safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 0),
+            statusGutter: gutter,
+            isLandscape: true,
+            isOpenDisplay: true
+        )
+
+        XCTAssertEqual(layout.deckInsets, EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 84))
+        XCTAssertEqual(layout.chromePlacement, .sideStatusGutter(gutter))
+        XCTAssertNil(layout.maxPortraitChatHeight)
+    }
+
+    func testDeckReaderViewportLayoutOnOpenDuoUprightSplitsTopChromeAndClearsPeekBar() {
+        let layout = LearningDeckReaderViewportLayout.resolve(
+            containerSize: CGSize(width: 669, height: 951),
+            safeAreaInsets: EdgeInsets(top: 82, leading: 0, bottom: 20, trailing: 0),
+            statusGutter: SideStatusGutter(width: 84, statusBottom: 124),
+            isLandscape: false,
+            isOpenDisplay: true
+        )
+
+        XCTAssertEqual(layout.deckInsets, EdgeInsets(top: 0, leading: 0, bottom: 104, trailing: 0))
+        XCTAssertEqual(
+            layout.chromePlacement,
+            .topOverlay(leadingAndCenterTopPadding: 16, trailingTopPadding: 88)
+        )
+        XCTAssertNil(layout.maxPortraitChatHeight)
+    }
+
+    func testDeckReaderViewportLayoutOnStandardPhonesPreservesFullBleedPortraitAndLandscapeReserve() {
+        let portrait = LearningDeckReaderViewportLayout.resolve(
+            containerSize: CGSize(width: 390, height: 844),
+            safeAreaInsets: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0),
+            statusGutter: nil,
+            isLandscape: false,
+            isOpenDisplay: false
+        )
+        XCTAssertEqual(portrait.deckInsets, EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        XCTAssertEqual(
+            portrait.chromePlacement,
+            .topOverlay(leadingAndCenterTopPadding: 65, trailingTopPadding: 65)
+        )
+
+        let landscape = LearningDeckReaderViewportLayout.resolve(
+            containerSize: CGSize(width: 844, height: 390),
+            safeAreaInsets: EdgeInsets(top: 0, leading: 59, bottom: 21, trailing: 59),
+            statusGutter: nil,
+            isLandscape: true,
+            isOpenDisplay: false
+        )
+        XCTAssertEqual(landscape.deckInsets, EdgeInsets(top: 0, leading: 76, bottom: 21, trailing: 76))
+        XCTAssertEqual(
+            landscape.chromePlacement,
+            .topOverlay(leadingAndCenterTopPadding: 12, trailingTopPadding: 12)
+        )
     }
 
     // MARK: Rows and interstitials

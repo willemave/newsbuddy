@@ -67,13 +67,13 @@ struct BriefingView: View {
     /// an animation, so switching pages slides the header between the two
     /// lenses' positions instead of jumping.
     @State private var chromeLensKey: String?
+    /// False on the closed Duo, where the shared status-column rail holds the
+    /// tiers and the play button instead of the tier strip and masthead button.
+    let showsTierAndListenChrome: Bool
+
     @State private var mastheadHeight: CGFloat = 0
     @State private var expandedChromeHeight: CGFloat = 0
     @State private var pagerScreenEdgeInsets = EdgeInsets()
-    /// The closed Duo's status column, when the device has one. It holds the
-    /// tiers and the play button there.
-    @State private var statusGutter: SideStatusGutter?
-    @Environment(\.selectRootTab) private var selectRootTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(RootTabBarMinimizer.self) private var tabBarMinimizer: RootTabBarMinimizer?
     @State private var listenPanelFullHeight: CGFloat = 0
@@ -108,6 +108,7 @@ struct BriefingView: View {
         contentTextSize: DynamicTypeSize,
         contentTransitionNamespace: Namespace.ID? = nil,
         layout: BriefingLayout = .pager,
+        showsTierAndListenChrome: Bool = true,
         isReadTrackingSuspended: Bool = false,
         onOpenContent: @escaping (ContentDetailRoute) -> Void,
         onSourceMutation: @escaping () -> Void = {}
@@ -117,6 +118,7 @@ struct BriefingView: View {
         self.contentTextSize = contentTextSize
         self.contentTransitionNamespace = contentTransitionNamespace
         self.layout = layout
+        self.showsTierAndListenChrome = showsTierAndListenChrome
         self.isReadTrackingSuspended = isReadTrackingSuspended
         self.narrationController = viewModel.narrationController
         self.playbackService = playbackService
@@ -150,7 +152,7 @@ struct BriefingView: View {
     /// the closed Duo's status column holds the tiers.
     private var showsCategoryStrip: Bool {
         guard viewModel.isNewsTierSelected, !viewModel.newsLenses.isEmpty else { return false }
-        return viewModel.firstRun == nil || statusGutter != nil
+        return viewModel.firstRun == nil || !showsTierAndListenChrome
     }
 
     /// Only the masthead collapses with the offset; the tier and category
@@ -284,7 +286,6 @@ struct BriefingView: View {
                 onClose: { deckReader = nil }
             )
             .dynamicTypeSize(contentTextSize)
-            .ignoresSafeArea(.container)
         }
         .sheet(item: $activeNarrationChapters) { item in
             if let narration = narrationController.narration(for: item.lensKey) {
@@ -384,7 +385,6 @@ struct BriefingView: View {
 
             headerChrome
         }
-        .overlay { statusColumn }
         .onGeometryChange(for: EdgeInsets.self) { proxy in
             proxy.safeAreaInsets
         } action: { _, insets in
@@ -480,16 +480,16 @@ struct BriefingView: View {
     /// The strips and player that stay pinned once the masthead has collapsed.
     private var pinnedChrome: some View {
         VStack(spacing: 0) {
-            // The closed Duo's status column holds the tiers instead.
+            // The closed Duo's shared status-column rail holds the tiers instead.
             Group {
-                if statusGutter == nil, viewModel.firstRun != nil {
+                if showsTierAndListenChrome, viewModel.firstRun != nil {
                     BriefingFirstRunStrip(
                         viewModel: viewModel,
                         onSelectStartHere: viewModel.selectStartHere,
                         onSelectLens: viewModel.selectLens,
                         onRequestMarkAllRead: presentMarkAllReadPrompt
                     )
-                } else if statusGutter == nil {
+                } else if showsTierAndListenChrome {
                     BriefingTierStrip(
                         viewModel: viewModel,
                         onSelectNews: { viewModel.selectNewsTier() },
@@ -548,7 +548,7 @@ struct BriefingView: View {
     }
 
     private var mastheadListenAccessory: AnyView? {
-        guard statusGutter == nil, !viewModel.isStartHereSelected,
+        guard showsTierAndListenChrome, !viewModel.isStartHereSelected,
               let player = viewModel.railPlayerState else { return nil }
         return AnyView(
             BriefingListenButton(
@@ -557,60 +557,6 @@ struct BriefingView: View {
                 onToggle: player.onToggle
             )
         )
-    }
-
-    // MARK: Closed Duo status column
-
-    /// Closed Duo: the tiers, as rail icons with unread badges, Knowledge, and
-    /// the play button stack in the status column below the clock, in place
-    /// of the tabs and the floating tab bar. Elsewhere this finds
-    /// no column and draws nothing.
-    private var statusColumn: some View {
-        GeometryReader { _ in
-            if let gutter = statusGutter {
-                VStack(spacing: 4) {
-                    ForEach(viewModel.railItems) { item in
-                        let isSelected = item.destination == viewModel.railSelection
-                        Button {
-                            selectTier(item.destination)
-                        } label: {
-                            RailIconTile(item: item, isSelected: isSelected, backing: .surfacePrimary)
-                        }
-                        .buttonStyle(.plain)
-                        .railItemAccessibility(item, isSelected: isSelected)
-                    }
-
-                    if let selectRootTab {
-                        RailDivider()
-                        Button {
-                            selectRootTab(.knowledge)
-                        } label: {
-                            RailIconTile(item: .knowledge, isSelected: false, backing: .surfacePrimary)
-                        }
-                        .buttonStyle(.plain)
-                        .railItemAccessibility(.knowledge, isSelected: false)
-                    }
-
-                    if !viewModel.isStartHereSelected, let player = viewModel.railPlayerState {
-                        RailPlayerButton(player: player)
-                            .padding(.top, 8)
-                            .accessibilityIdentifier("briefing.status_column.player")
-                    }
-                }
-                .animation(headerAnimation, value: viewModel.selectedLensKey)
-                .placedInSideStatusGutter(gutter)
-            }
-        }
-        .readsSideStatusGutter($statusGutter)
-    }
-
-    private func selectTier(_ destination: OpenRailDestination) {
-        switch destination {
-        case .startHere: viewModel.selectStartHere()
-        case .news: viewModel.selectNewsTier()
-        case .lens(let key): viewModel.selectLens(key: key)
-        case .knowledge: break
-        }
     }
 
     // MARK: Open-display column

@@ -8,6 +8,124 @@ import UIKit
 
 private enum LearningDeckReaderLayout {
     static let landscapeHorizontalSafeReserve: CGFloat = 76
+    static let portraitPeekBarMinHeight: CGFloat = 84
+    static let portraitCanvasWidth: CGFloat = 720
+    static let portraitCanvasHeight: CGFloat = 1280
+    /// `kit.css` bottom padding on the 720×1280 portrait canvas.
+    static let portraitCanvasBottomPadding: CGFloat = 134
+}
+
+private struct LearningDeckContainerMetrics: Equatable {
+    let fullSize: CGSize
+    let safeAreaInsets: EdgeInsets
+
+    static let zero = Self(fullSize: .zero, safeAreaInsets: EdgeInsets())
+}
+
+enum LearningDeckChromePlacement: Equatable {
+    case sideStatusGutter(SideStatusGutter)
+    case topOverlay(
+        leadingAndCenterTopPadding: CGFloat,
+        trailingTopPadding: CGFloat
+    )
+}
+
+struct LearningDeckReaderViewportLayout: Equatable {
+    let deckInsets: EdgeInsets
+    let chromePlacement: LearningDeckChromePlacement
+    let maxPortraitChatHeight: CGFloat?
+
+    static func resolve(
+        containerSize: CGSize,
+        safeAreaInsets: EdgeInsets,
+        statusGutter: SideStatusGutter?,
+        isLandscape: Bool,
+        isOpenDisplay: Bool
+    ) -> Self {
+        let peekReserve = LearningDeckReaderLayout.portraitPeekBarMinHeight + safeAreaInsets.bottom
+        let isOpenDisplayUpright = isOpenDisplay && !isLandscape
+
+        // Open Duo upright lays the clock and signal ring horizontally across
+        // the top-right edge rather than in a vertical side column, so keep it
+        // full-width with split top chrome instead of cutting a trailing bar.
+        if let gutter = statusGutter, !isOpenDisplayUpright {
+            let bottomInset = isLandscape ? 0 : peekReserve
+            return Self(
+                deckInsets: EdgeInsets(
+                    top: 0,
+                    leading: 0,
+                    bottom: bottomInset,
+                    trailing: gutter.width
+                ),
+                chromePlacement: .sideStatusGutter(gutter),
+                maxPortraitChatHeight: isLandscape
+                    ? nil
+                    : max(containerSize.height - gutter.statusBottom - 12, 220)
+            )
+        }
+
+        if isLandscape {
+            return Self(
+                deckInsets: EdgeInsets(
+                    top: 0,
+                    leading: max(safeAreaInsets.leading, LearningDeckReaderLayout.landscapeHorizontalSafeReserve),
+                    bottom: safeAreaInsets.bottom,
+                    trailing: max(safeAreaInsets.trailing, LearningDeckReaderLayout.landscapeHorizontalSafeReserve)
+                ),
+                chromePlacement: .topOverlay(
+                    leadingAndCenterTopPadding: max(safeAreaInsets.top, 12),
+                    trailingTopPadding: max(safeAreaInsets.top, 12)
+                ),
+                maxPortraitChatHeight: nil
+            )
+        }
+
+        let standardTopPadding = max(safeAreaInsets.top, 50) + 6
+        let bottomInset = needsPortraitPeekClearance(
+            containerSize: containerSize,
+            peekReserve: peekReserve
+        ) ? peekReserve : 0
+
+        let chromePlacement: LearningDeckChromePlacement = if isOpenDisplay {
+            // Open Duo upright places its status bar horizontally at top-right;
+            // keep Close and progress in the clear top band above the slide and
+            // drop Slide overview beneath the status bar in the right margin.
+            .topOverlay(
+                leadingAndCenterTopPadding: 16,
+                trailingTopPadding: standardTopPadding
+            )
+        } else {
+            .topOverlay(
+                leadingAndCenterTopPadding: standardTopPadding,
+                trailingTopPadding: standardTopPadding
+            )
+        }
+
+        return Self(
+            deckInsets: EdgeInsets(top: 0, leading: 0, bottom: bottomInset, trailing: 0),
+            chromePlacement: chromePlacement,
+            maxPortraitChatHeight: nil
+        )
+    }
+
+    /// Returns true when the 720×1280 portrait Reveal canvas would reach under
+    /// the bottom chat peek bar without reserving space above it (for example
+    /// on shorter/wider foldable viewports such as the open Duo upright).
+    private static func needsPortraitPeekClearance(
+        containerSize: CGSize,
+        peekReserve: CGFloat
+    ) -> Bool {
+        guard containerSize.width > 0, containerSize.height > 0 else { return false }
+        let scale = min(
+            containerSize.width / LearningDeckReaderLayout.portraitCanvasWidth,
+            containerSize.height / LearningDeckReaderLayout.portraitCanvasHeight
+        )
+        let renderedSlideHeight = LearningDeckReaderLayout.portraitCanvasHeight * scale
+        let verticalLetterbox = max(0, (containerSize.height - renderedSlideHeight) / 2)
+        let naturalBottomClearance = verticalLetterbox
+            + LearningDeckReaderLayout.portraitCanvasBottomPadding * scale
+        return naturalBottomClearance < peekReserve
+    }
 }
 
 struct LearningDeckReaderView: View {
@@ -47,9 +165,11 @@ private struct LearningDeckReaderContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    /// The reader's size with the keyboard ignored, so focusing deck chat on
-    /// the open iPhone Duo display never flips the layout.
-    @State private var keyboardIndependentSize: CGSize = .zero
+    /// The reader's size and safe-area insets with the keyboard ignored, so
+    /// focusing deck chat never flips layout and fold/rotation updates insets
+    /// reactively.
+    @State private var containerMetrics: LearningDeckContainerMetrics = .zero
+    @State private var statusGutter: SideStatusGutter?
 
     private let lifecycle: AppLifecycle
     private let deck: LearningDeck
@@ -90,28 +210,64 @@ private struct LearningDeckReaderContent: View {
     }
 
     var body: some View {
+        let isOpenDisplay = RootLayout.resolve(
+            horizontal: horizontalSizeClass,
+            vertical: verticalSizeClass
+        ) == .openDisplay
+
         GeometryReader { geometry in
+            let fullSize = containerMetrics.fullSize.width > 0
+                ? containerMetrics.fullSize
+                : geometry.size
             let isLandscape = learningDeckUsesLandscapeLayout(
                 horizontal: horizontalSizeClass,
                 vertical: verticalSizeClass,
-                keyboardIndependentSize: keyboardIndependentSize
+                keyboardIndependentSize: fullSize
+            )
+            let layout = LearningDeckReaderViewportLayout.resolve(
+                containerSize: fullSize,
+                safeAreaInsets: containerMetrics.safeAreaInsets,
+                statusGutter: statusGutter,
+                isLandscape: isLandscape,
+                isOpenDisplay: isOpenDisplay
             )
 
             Group {
                 if let url = viewModel.resolvedViewerURL {
-                    readerContent(url: url, geometry: geometry, isLandscape: isLandscape)
+                    readerContent(
+                        url: url,
+                        geometry: geometry,
+                        isLandscape: isLandscape,
+                        layout: layout
+                    )
                 } else {
-                    generatingContent
+                    generatingContent(layout: layout)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.surfacePrimary.ignoresSafeArea())
+            .overlay {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .readsSideStatusGutter($statusGutter)
+            }
         }
+        .ignoresSafeArea(.container)
         .background {
             Color.clear
                 .ignoresSafeArea(.keyboard)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                    keyboardIndependentSize = size
+                .onGeometryChange(for: LearningDeckContainerMetrics.self) { proxy in
+                    let insets = proxy.safeAreaInsets
+                    return LearningDeckContainerMetrics(
+                        fullSize: CGSize(
+                            width: proxy.size.width + insets.leading + insets.trailing,
+                            height: proxy.size.height + insets.top + insets.bottom
+                        ),
+                        safeAreaInsets: insets
+                    )
+                } action: { metrics in
+                    containerMetrics = metrics
                 }
         }
         .task {
@@ -140,33 +296,32 @@ private struct LearningDeckReaderContent: View {
 
     // MARK: - Reader content (viewer available)
 
-    private func readerContent(url: URL, geometry: GeometryProxy, isLandscape: Bool) -> some View {
-        let landscapeLeadingInset = isLandscape
-            ? max(geometry.safeAreaInsets.leading, LearningDeckReaderLayout.landscapeHorizontalSafeReserve)
-            : 0
-        let landscapeTrailingInset = isLandscape
-            ? max(geometry.safeAreaInsets.trailing, LearningDeckReaderLayout.landscapeHorizontalSafeReserve)
-            : 0
-
-        return ZStack(alignment: .bottom) {
-            deckRegion(url: url, isLandscape: isLandscape)
-                .padding(.leading, landscapeLeadingInset)
-                .padding(.trailing, landscapeTrailingInset)
-                .padding(.bottom, isLandscape ? geometry.safeAreaInsets.bottom : 0)
+    private func readerContent(
+        url: URL,
+        geometry: GeometryProxy,
+        isLandscape: Bool,
+        layout: LearningDeckReaderViewportLayout
+    ) -> some View {
+        ZStack(alignment: .bottom) {
+            deckRegion(url: url, isLandscape: isLandscape, layout: layout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
 
             if !isLandscape {
-                portraitChatFlyover(geometry: geometry)
+                portraitChatFlyover(geometry: geometry, layout: layout)
             }
         }
         .animation(AppMotion.subtle, value: portraitChatPresentation)
         .animation(AppMotion.subtle, value: isLandscape)
     }
 
-    private func portraitChatFlyover(geometry: GeometryProxy) -> some View {
-        let bottomInset = containerBottomInset
-        let keyboardIsPresented = geometry.safeAreaInsets.bottom > bottomInset
+    private func portraitChatFlyover(
+        geometry: GeometryProxy,
+        layout: LearningDeckReaderViewportLayout
+    ) -> some View {
+        let bottomInset = containerMetrics.safeAreaInsets.bottom
+        let keyboardIsPresented = (containerMetrics.fullSize.height - geometry.size.height) > 80
+            || geometry.safeAreaInsets.bottom > bottomInset
         let sheetShape = UnevenRoundedRectangle(
             topLeadingRadius: CornerRadius.card,
             topTrailingRadius: CornerRadius.card,
@@ -184,7 +339,8 @@ private struct LearningDeckReaderContent: View {
             height: LearningDeckChatHeightPolicy.height(
                 for: portraitChatPresentation,
                 size: geometry.size,
-                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                maximumHeight: layout.maxPortraitChatHeight
             )
         )
         .padding(.bottom, keyboardIsPresented ? 0 : bottomInset)
@@ -197,10 +353,18 @@ private struct LearningDeckReaderContent: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    private func deckRegion(url: URL, isLandscape: Bool) -> some View {
-        deckWebView(url: url)
-            .overlay { loadOverlay }
-            .overlay(alignment: .top) { topChrome(isLandscape: isLandscape) }
+    private func deckRegion(
+        url: URL,
+        isLandscape: Bool,
+        layout: LearningDeckReaderViewportLayout
+    ) -> some View {
+        ZStack {
+            deckWebView(url: url)
+                .overlay { loadOverlay }
+                .padding(layout.deckInsets)
+
+            readerChrome(isLandscape: isLandscape, placement: layout.chromePlacement)
+        }
     }
 
     private func deckWebView(url: URL) -> some View {
@@ -266,7 +430,7 @@ private struct LearningDeckReaderContent: View {
 
     // MARK: - Generating content (viewer not yet available)
 
-    private var generatingContent: some View {
+    private func generatingContent(layout: LearningDeckReaderViewportLayout) -> some View {
         VStack(spacing: 14) {
             if viewModel.viewerResolutionFailed {
                 Image(systemName: "exclamationmark.triangle")
@@ -321,32 +485,112 @@ private struct LearningDeckReaderContent: View {
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 32)
+        .padding(.trailing, layout.deckInsets.trailing)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .topLeading) {
-            closeButton
-                .padding(.leading, Spacing.appHorizontalMargin)
-                .padding(.top, closeButtonTopPadding)
+        .overlay {
+            switch layout.chromePlacement {
+            case .sideStatusGutter(let gutter):
+                closeButton
+                    .placedInSideStatusGutter(gutter)
+            case .topOverlay(let topPadding, _):
+                closeButton
+                    .padding(.leading, Spacing.appHorizontalMargin)
+                    .padding(.top, topPadding)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
     }
 
-    // MARK: - Top chrome
+    // MARK: - Chrome
 
-    private func topChrome(isLandscape: Bool) -> some View {
-        ZStack {
+    @ViewBuilder
+    private func readerChrome(
+        isLandscape: Bool,
+        placement: LearningDeckChromePlacement
+    ) -> some View {
+        switch placement {
+        case .sideStatusGutter(let gutter):
+            sideStatusGutterChrome(gutter: gutter, isLandscape: isLandscape)
+        case .topOverlay(let leadingAndCenterTopPadding, let trailingTopPadding):
+            topOverlayChrome(
+                isLandscape: isLandscape,
+                leadingAndCenterTopPadding: leadingAndCenterTopPadding,
+                trailingTopPadding: trailingTopPadding
+            )
+        }
+    }
+
+    private func sideStatusGutterChrome(
+        gutter: SideStatusGutter,
+        isLandscape: Bool
+    ) -> some View {
+        VStack(spacing: 12) {
+            closeButton
+            if webController.phase == .loaded {
+                gutterActionButton("square.grid.2x2", label: "Slide overview") {
+                    webController.toggleOverview()
+                }
+                if isLandscape {
+                    gutterActionButton("bubble.left.and.text.bubble.right", label: "Open chat") {
+                        showLandscapeChat = true
+                    }
+                }
+            }
+            if let progress = slideProgress {
+                gutterProgressPill(progress)
+            }
+        }
+        .placedInSideStatusGutter(gutter)
+    }
+
+    private func topOverlayChrome(
+        isLandscape: Bool,
+        leadingAndCenterTopPadding: CGFloat,
+        trailingTopPadding: CGFloat
+    ) -> some View {
+        let horizontalInset = isLandscape
+            ? max(
+                containerMetrics.safeAreaInsets.leading,
+                LearningDeckReaderLayout.landscapeHorizontalSafeReserve
+            ) + Spacing.appHorizontalMargin
+            : Spacing.appHorizontalMargin
+
+        return ZStack(alignment: .top) {
             if let progress = slideProgress {
                 progressPill(progress)
+                    .padding(.top, leadingAndCenterTopPadding + 6)
             }
 
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 closeButton
+                    .padding(.top, leadingAndCenterTopPadding)
                 Spacer(minLength: 8)
                 if webController.phase == .loaded {
                     actionCluster(isLandscape: isLandscape)
+                        .padding(.top, trailingTopPadding + 2)
                 }
             }
+            .padding(.horizontal, horizontalInset)
         }
-        .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.top, closeButtonTopPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func gutterActionButton(
+        _ systemName: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        actionButton(systemName, label: label, action: action)
+    }
+
+    /// Compact slide count for the narrow status column.
+    private func gutterProgressPill(_ progress: (current: Int, total: Int, fraction: Double)) -> some View {
+        Text("\(progress.current)/\(progress.total)")
+            .font(.editorialTimeColumn)
+            .foregroundStyle(Color.onSurfaceSecondary)
+            .animation(AppMotion.subtle, value: progress.current)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Slide \(progress.current) of \(progress.total)")
     }
 
     private var closeButton: some View {
@@ -451,23 +695,6 @@ private struct LearningDeckReaderContent: View {
             label += ", \(title)"
         }
         return label
-    }
-
-    private var closeButtonTopPadding: CGFloat {
-        // Overlays inside a cover-level .ignoresSafeArea() report a zero geometry
-        // inset, so read the real top inset from the key window instead.
-        let inset = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first?.safeAreaInsets.top ?? 0
-        return max(inset, 50) + 6
-    }
-
-    private var containerBottomInset: CGFloat {
-        // Geometry's bottom safe area can include the keyboard. Its height has
-        // already reduced the reader's available frame; don't apply it twice.
-        UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first?.safeAreaInsets.bottom ?? 0
     }
 }
 

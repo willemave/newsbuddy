@@ -48,16 +48,18 @@ struct OpenDisplayRail: View {
 
             Spacer(minLength: 12)
 
-            utilityButton(
+            RailUtilityButton(
                 systemImage: "magnifyingglass",
                 label: "Search saved knowledge",
                 identifier: "open.rail.search",
+                backing: .surfaceTertiary,
                 action: onSearch
             )
-            utilityButton(
+            RailUtilityButton(
                 systemImage: "gearshape",
                 label: "Settings",
                 identifier: "open.rail.settings",
+                backing: .surfaceTertiary,
                 showsAttention: settingsNeedsAttention,
                 action: onOpenSettings
             )
@@ -119,15 +121,20 @@ struct OpenDisplayRail: View {
         .railItemAccessibility(item, isSelected: isSelected)
     }
 
-    /// Search and Settings: actions, not destinations, so they never show
-    /// as selected.
-    private func utilityButton(
-        systemImage: String,
-        label: String,
-        identifier: String,
-        showsAttention: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
+}
+
+/// Search and Settings utility button shared by the open-display rail and the
+/// closed Duo's status column. Actions are never shown as selected.
+struct RailUtilityButton: View {
+    let systemImage: String
+    let label: String
+    let identifier: String
+    let backing: Color
+    var showsAttention = false
+    var attentionIdentifier: String? = nil
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.appSymbol(size: 17))
@@ -137,8 +144,9 @@ struct OpenDisplayRail: View {
                         Circle()
                             .fill(Color.statusDestructive)
                             .frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(Color.surfaceTertiary, lineWidth: 1.5))
+                            .overlay(Circle().stroke(backing, lineWidth: 1.5))
                             .offset(x: 3, y: -2)
+                            .accessibilityIdentifier(ifPresent: attentionIdentifier)
                     }
                 }
                 .frame(width: 44, height: 44)
@@ -148,6 +156,83 @@ struct OpenDisplayRail: View {
         .accessibilityLabel(label)
         .accessibilityValue(showsAttention ? "Needs attention" : "")
         .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The closed Duo's persistent status-column navigation rail, shared identically
+/// across Briefing and Knowledge root screens: Briefing tiers with unread badges
+/// and Knowledge at the top; Search, Settings, and the Briefing player at the
+/// bottom, matching `OpenDisplayRail`.
+struct ClosedDuoStatusRail: View {
+    let gutter: SideStatusGutter
+    let briefingItems: [OpenDisplayRail.Item]
+    let knowledgeItem: OpenDisplayRail.Item
+    let selection: OpenRailDestination?
+    let player: OpenDisplayRail.PlayerState?
+    let onSelect: (OpenRailDestination) -> Void
+    let onSearch: () -> Void
+    let onOpenSettings: () -> Void
+    let settingsNeedsAttention: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(briefingItems) { item in
+                let isSelected = item.destination == selection
+                Button {
+                    onSelect(item.destination)
+                } label: {
+                    RailIconTile(item: item, isSelected: isSelected, backing: .surfacePrimary)
+                }
+                .buttonStyle(.plain)
+                .railItemAccessibility(item, isSelected: isSelected)
+            }
+
+            RailDivider()
+
+            let isKnowledgeSelected = knowledgeItem.destination == selection
+            Button {
+                onSelect(knowledgeItem.destination)
+            } label: {
+                RailIconTile(
+                    item: knowledgeItem,
+                    isSelected: isKnowledgeSelected,
+                    backing: .surfacePrimary
+                )
+            }
+            .buttonStyle(.plain)
+            .railItemAccessibility(knowledgeItem, isSelected: isKnowledgeSelected)
+
+            Spacer(minLength: 12)
+
+            RailUtilityButton(
+                systemImage: "magnifyingglass",
+                label: "Search saved knowledge",
+                identifier: "knowledge.search",
+                backing: .surfacePrimary,
+                action: onSearch
+            )
+            RailUtilityButton(
+                systemImage: "gearshape",
+                label: "Settings",
+                identifier: "knowledge.settings",
+                backing: .surfacePrimary,
+                showsAttention: settingsNeedsAttention,
+                attentionIdentifier: "knowledge.settings.attention",
+                action: onOpenSettings
+            )
+
+            if let player {
+                RailPlayerButton(player: player)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("briefing.status_column.player")
+            }
+        }
+        .padding(.bottom, 14)
+        .frame(maxHeight: .infinity)
+        .placedInSideStatusGutter(gutter)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Navigation")
+        .accessibilityIdentifier("closed.rail")
     }
 }
 
@@ -302,17 +387,4 @@ extension OpenDisplayRail.Item {
         badge: 0,
         accessibilityIdentifier: "open.rail.knowledge"
     )
-}
-
-private struct SelectRootTabKey: EnvironmentKey {
-    static let defaultValue: ((RootTab) -> Void)? = nil
-}
-
-extension EnvironmentValues {
-    /// Switches root destination from the closed Duo's status column, which
-    /// replaces the floating tab bar there. Nil elsewhere.
-    var selectRootTab: ((RootTab) -> Void)? {
-        get { self[SelectRootTabKey.self] }
-        set { self[SelectRootTabKey.self] = newValue }
-    }
 }

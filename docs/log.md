@@ -27,6 +27,22 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `vader/duo-gutter-nav` (from `art/duo-closed-gutter-nav`) — Unified closed Duo gutter rail and Learning Deck Duo viewport
+
+- **Status:** Rebased onto the redesign; awaiting closed Duo screenshots and owner OK before merge. ART wrote it on Dec 22 against `98837347`.
+- **Scope:** `ContentView.swift`, `OpenDisplayRail.swift`, `OpenDisplayLayout.swift`, `RootTabs.swift`, `BriefingView.swift`, `KnowledgeTimelineView.swift`, `ContentDetailView.swift`, `LearningDeckReaderView.swift`, `LearningDeckChatPanel.swift`, `E2ELearningDeckReaderVisualState.swift`, `OpenDisplayLayoutTests.swift`, `docs/laws/briefing.md` (B23), `docs/laws/knowledge-and-learning.md` (K24), `docs/architecture.md`.
+- **Decisions:**
+  - Moved the closed Duo root status-column navigation out of `BriefingView` and `KnowledgeView` into one shared `ClosedDuoStatusRail` owned by `ContentView.compactShell`, mirroring `OpenDisplayRail` (Briefing tiers with unread badges + Knowledge at the top; Search, Settings, and the Briefing player at the bottom).
+  - Switching between News, Podcasts, Articles, and Knowledge on closed Duo now keeps the exact same rail in place without morphing or remounting, and Search, Settings, and Play remain reachable from every root screen.
+  - Removed the obsolete `selectRootTab` environment key and duplicate per-tab gutter overlays; pushed screens (including `ContentDetailView`'s C25 detail gutter and `KnowledgeSearchView`) continue to hide the root rail cleanly.
+  - Fixed `LearningDeckReaderView` viewport and chrome placement across all three iPhone Duo postures (`LearningDeckReaderViewportLayout`): replaced non-reactive `keyWindow.safeAreaInsets` lookups with live container metrics, placed deck controls in the trailing status column on Closed Duo Portrait and Open Duo Wide (eliminating Slide Overview collision with the Duo clock and the 76 pt dark left pillar on Open Wide), kept Open Duo Upright full-width with split top chrome clearing both the top-right status bar and slide content, and reserved space above the portrait chat peek bar when shorter/wider foldable viewports lack Reveal vertical letterboxing (also capping Closed Duo focused chat height below the clock).
+  - Hardened `SideStatusGutter.resolve` to require `frame.height > frame.width` so horizontal top-right bars do not register as vertical side columns.
+- **Validation:** `newslyTests` (873/873 passed including new `OpenDisplayLayoutTests` cases), `LearningDeckChatLayoutUITests` on iPhone 17 Pro (3/3 passed), Release `generic/platform=iOS` build, iOS architecture/wire guardrails, and iPhone Duo simulator screenshots across Briefing/Knowledge/Search and Learning Deck Closed Portrait, Open Wide, and Open Upright postures.
+- **Rebase (2026-12-27):** Took the shared rail over the per-screen columns in `BriefingView` and `KnowledgeView`; kept main's plain (no glass) Search/Settings buttons for the masthead; restyled the new deck gutter buttons and slide count to main's plain style because the redesign removed `learningDeckReaderCircleSurface`; B23 says tabs, not pills.
+- **Rebase validation:** iPhone 18 Pro Simulator, iOS 27.2: `newslyTests` 886 passed and `LearningDeckChatLayoutUITests` 3 passed; design-token, wire-boundary and module-size guards pass. Closed Duo, open wide and upright screenshots pending.
+- **Remaining:** Duo screenshots, owner OK, push to `main`.
+- **Commits:** This commit.
+
 ### 2026-12-27 — `vader/pending-merges` — Repo-local verify skills
 
 - **Status:** Complete; merged to `main`.

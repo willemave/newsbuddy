@@ -35,6 +35,7 @@ struct BriefingTab: View {
     let readStateCache: ReadStateCache
     let contentTextSize: DynamicTypeSize
     let dependencyFactory: RootDependencyFactory
+    var showsTierAndListenChrome = true
     var onSourceMutation: () -> Void = {}
 
     var body: some View {
@@ -45,6 +46,7 @@ struct BriefingTab: View {
                 scrollToTopRequest: scrollToTopRequest,
                 contentTextSize: contentTextSize,
                 contentTransitionNamespace: contentTransitionNamespace,
+                showsTierAndListenChrome: showsTierAndListenChrome,
                 onOpenContent: pushDetail,
                 onSourceMutation: onSourceMutation
             )
@@ -71,6 +73,7 @@ struct KnowledgeTab: View {
     let readStateCache: ReadStateCache
     let contentTextSize: DynamicTypeSize
     let dependencyFactory: RootDependencyFactory
+    var showsHeaderActions = true
     let onOpenSettings: () -> Void
     let onSelectSession: (ChatSessionRoute) -> Void
 
@@ -85,7 +88,8 @@ struct KnowledgeTab: View {
                 onOpenSettings: onOpenSettings,
                 viewModel: viewModel,
                 contentTextSize: contentTextSize,
-                chatTransitionNamespace: chatTransitionNamespace
+                chatTransitionNamespace: chatTransitionNamespace,
+                showsHeaderActions: showsHeaderActions
             )
             .navigationDestination(for: KnowledgeSearchRoute.self) { _ in
                 KnowledgeSearchView(

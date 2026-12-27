@@ -150,13 +150,15 @@ struct SideStatusGutter: Equatable {
     /// The bottom of the status column.
     let statusBottom: CGFloat
 
-    /// A region that starts at the top, reaches the trailing edge, and is at
-    /// least a button wide and tall. A phone's island (top centre, or a side
-    /// in landscape, away from the top) never qualifies.
+    /// A vertical column that starts at the top, reaches the trailing edge,
+    /// and is taller than it is wide. A phone's island (top centre, or a side
+    /// away from the top) and the upright open Duo's horizontal top-right
+    /// status bar never qualify.
     static func resolve(occlusions: [CGRect], containerWidth: CGFloat) -> SideStatusGutter? {
         let column = occlusions.first { frame in
             frame.minY < 1 && frame.maxX >= containerWidth - 1
                 && frame.width >= 44 && frame.height >= 60
+                && frame.height > frame.width
         }
         return column.map { SideStatusGutter(width: $0.width, statusBottom: $0.maxY) }
     }

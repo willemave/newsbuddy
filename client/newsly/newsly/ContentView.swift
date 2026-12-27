@@ -205,6 +205,7 @@ struct ContentView: View {
                     readStateCache: readStateCache,
                     contentTextSize: contentTextSize,
                     dependencyFactory: dependencyFactory,
+                    showsTierAndListenChrome: rootStatusGutter == nil,
                     onSourceMutation: { briefingSourceMutation += 1 }
                 )
                 .environment(\.onDetailVisibleContentChange) { contentId in
@@ -221,18 +222,42 @@ struct ContentView: View {
                     readStateCache: readStateCache,
                     contentTextSize: contentTextSize,
                     dependencyFactory: dependencyFactory,
+                    showsHeaderActions: rootStatusGutter == nil,
                     onOpenSettings: { showSettingsSheet = true },
                     onSelectSession: openChatSession
                 )
             }
         }
         .environment(tabBarMinimizer)
-        .environment(\.selectRootTab, rootStatusGutter == nil ? nil : selectRootTab)
         .overlay {
-            Color.clear
-                .readsSideStatusGutter($rootStatusGutter)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            ZStack {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                if let gutter = rootStatusGutter, isAtCompactRoot {
+                    ClosedDuoStatusRail(
+                        gutter: gutter,
+                        briefingItems: tabCoordinator.briefingVM.railItems,
+                        knowledgeItem: .knowledge,
+                        selection: closedDuoRailSelection,
+                        player: tabCoordinator.briefingVM.isStartHereSelected
+                            ? nil
+                            : tabCoordinator.briefingVM.railPlayerState,
+                        onSelect: selectClosedDuoRail,
+                        onSearch: openKnowledgeSearchFromRail,
+                        onOpenSettings: { showSettingsSheet = true },
+                        settingsNeedsAttention: session.xConnectionStore.needsAttention
+                    )
+                }
+            }
+            .readsSideStatusGutter($rootStatusGutter)
+        }
+        .task(id: rootStatusGutter != nil) {
+            // The closed Duo rail shows Briefing's tiers and badges even when
+            // Knowledge is selected, so ensure the index loads without waiting.
+            guard rootStatusGutter != nil else { return }
+            await tabCoordinator.briefingVM.loadIndexIfNeeded()
         }
         .environment(
             \.persistentBottomChromeInset,
@@ -302,14 +327,55 @@ struct ContentView: View {
         tabCoordinator.select(tab)
     }
 
-    private var isCompactTabBarVisible: Bool {
-        guard rootStatusGutter == nil else { return false }
-        return switch tabCoordinator.selectedTab {
+    private var closedDuoRailSelection: OpenRailDestination? {
+        OpenRailDestination.current(
+            selectedTab: tabCoordinator.selectedTab,
+            isStartHereSelected: tabCoordinator.briefingVM.isStartHereSelected,
+            isNewsTierSelected: tabCoordinator.briefingVM.isNewsTierSelected,
+            selectedLensKey: tabCoordinator.briefingVM.selectedLensKey
+        )
+    }
+
+    private func selectClosedDuoRail(_ destination: OpenRailDestination) {
+        let briefing = tabCoordinator.briefingVM
+        let isReselection = destination == closedDuoRailSelection
+        let tab: RootTab
+        switch destination {
+        case .startHere:
+            briefing.selectStartHere()
+            tab = .briefing
+        case .news:
+            if !briefing.isNewsTierSelected { briefing.selectNewsTier() }
+            tab = .briefing
+        case .lens(let key):
+            briefing.selectLens(key: key)
+            tab = .briefing
+        case .knowledge:
+            tab = .knowledge
+        }
+        if tabCoordinator.selectedTab != tab || isReselection {
+            selectRootTab(tab)
+        }
+    }
+
+    private func openKnowledgeSearchFromRail() {
+        knowledgePath = NavigationPath([KnowledgeSearchRoute()])
+        if tabCoordinator.selectedTab != .knowledge {
+            selectRootTab(.knowledge)
+        }
+    }
+
+    private var isAtCompactRoot: Bool {
+        switch tabCoordinator.selectedTab {
         case .briefing:
             briefingPath.isEmpty
         case .knowledge:
             knowledgePath.isEmpty
         }
+    }
+
+    private var isCompactTabBarVisible: Bool {
+        rootStatusGutter == nil && isAtCompactRoot
     }
 
     private func logRootPathChange(tab: RootTab, oldDepth: Int, newDepth: Int) {

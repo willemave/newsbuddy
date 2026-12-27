@@ -30,7 +30,6 @@ struct E2ELearningDeckReaderVisualState: View {
             .fullScreenCover(isPresented: .constant(true)) {
                 LearningDeckReaderView(deck: deck, viewerURL: viewerURL)
                     .environment(activeChats)
-                    .ignoresSafeArea(.container)
             }
     }
 

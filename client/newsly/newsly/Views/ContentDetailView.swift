@@ -453,7 +453,6 @@ private struct ContentDetailContentView: View {
                 viewerURL: destination.url,
                 onClose: { deckReader = nil }
             )
-            .ignoresSafeArea(.container)
         }
         .fullScreenCover(item: $activeBrowserDestination) { destination in
             SafariView(url: destination.url)

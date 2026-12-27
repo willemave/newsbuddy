@@ -20,11 +20,13 @@ enum LearningDeckChatHeightPolicy {
     static func height(
         for presentation: LearningDeckChatPresentation,
         size: CGSize,
-        isAccessibilitySize: Bool
+        isAccessibilitySize: Bool,
+        maximumHeight: CGFloat? = nil
     ) -> CGFloat? {
+        let resolved: CGFloat?
         switch presentation {
         case .peek:
-            return nil
+            resolved = nil
         case .compact:
             let preferred = if isAccessibilitySize {
                 accessibilityHeight
@@ -34,10 +36,12 @@ enum LearningDeckChatHeightPolicy {
                 regularHeight
             }
             let maximumFraction = isAccessibilitySize ? 0.58 : 0.42
-            return min(preferred, size.height * maximumFraction)
+            resolved = min(preferred, size.height * maximumFraction)
         case .focus:
-            return size.height * 0.74
+            resolved = size.height * 0.74
         }
+        guard let resolved, let maximumHeight else { return resolved }
+        return min(resolved, max(maximumHeight, 220))
     }
 }
 

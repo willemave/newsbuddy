@@ -21,17 +21,14 @@ struct KnowledgeView: View {
     let chatTransitionNamespace: Namespace.ID?
     let contentTextSize: DynamicTypeSize
     let onOpenSettings: () -> Void
-    /// Search and Settings sit in the masthead on phones, in the status
-    /// column on the closed Duo; the open display moves them to its rail.
+    /// Search and Settings sit in the masthead on phones; both the closed Duo's
+    /// status-column rail and the open-display rail own them instead.
     let showsHeaderActions: Bool
 
     @State private var viewModel: KnowledgeTimelineViewModel
     @State private var deckReaderDestination: LearningDeckReaderDestination?
     @State private var deckSource: ContentSummary?
     @State private var showsInitialLoadingIndicator = false
-    /// The closed Duo's status column, when the device has one.
-    @State private var statusGutter: SideStatusGutter?
-    @Environment(\.selectRootTab) private var selectRootTab
 
     private static let topAnchor = "knowledge.top"
 
@@ -69,8 +66,8 @@ struct KnowledgeView: View {
                 EditorialMastheadHeader(
                     title: "Knowledge",
                     titleAccessibilityIdentifier: "knowledge.screen",
-                    trailingAccessory: showsHeaderActions && statusGutter == nil
-                        ? AnyView(headerActions(axis: .horizontal))
+                    trailingAccessory: showsHeaderActions
+                        ? AnyView(headerActions)
                         : nil
                 )
                 .appListRow()
@@ -108,11 +105,6 @@ struct KnowledgeView: View {
                 using: proxy
             )
         }
-        .overlay(alignment: .topTrailing) {
-            if showsHeaderActions {
-                statusColumnActions
-            }
-        }
         .background(Color.surfacePrimary.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $deckSource) { content in
@@ -132,7 +124,6 @@ struct KnowledgeView: View {
                 onClose: { deckReaderDestination = nil }
             )
             .dynamicTypeSize(contentTextSize)
-            .ignoresSafeArea(.container)
         }
         .task(id: activationTaskID) {
             guard isVisible,
@@ -436,40 +427,8 @@ struct KnowledgeView: View {
         }
     }
 
-    /// Closed Duo: Briefing, Search and Settings stack in the status column,
-    /// below the clock, off the list, in place of the floating tab bar.
-    /// Elsewhere this finds no column and draws nothing.
-    private var statusColumnActions: some View {
-        GeometryReader { _ in
-            if let gutter = statusGutter {
-                VStack(spacing: 10) {
-                    if let selectRootTab {
-                        Button {
-                            selectRootTab(.briefing)
-                        } label: {
-                            Image(systemName: "newspaper")
-                                .font(.appSymbol(size: 17, weight: .semibold))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.onSurface)
-                        .accessibilityLabel("Briefing")
-                        .accessibilityIdentifier("knowledge.status_column.briefing")
-                    }
-                    headerActions(axis: .vertical)
-                }
-                .placedInSideStatusGutter(gutter)
-            }
-        }
-        .readsSideStatusGutter($statusGutter)
-    }
-
-    private func headerActions(axis: Axis) -> some View {
-        let layout = axis == .vertical
-            ? AnyLayout(VStackLayout(spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
+    private var headerActions: some View {
+        HStack(spacing: 10) {
             Button(action: onSearch) {
                 Image(systemName: "magnifyingglass")
                     .font(.appSymbol(size: 17, weight: .semibold))
