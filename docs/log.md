@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `art/detail-2d` — Detail option 2D section headings, section hairlines, and item dividers
+
+- **Status:** Built and verified locally; awaiting `@design` screenshot sign-off before running full release gate and shipping to `main`.
+- **Scope:** `client/newsly/newsly/Views/Shared/DesignTokens.swift`, `client/newsly/newsly/Views/Shared/ReaderSectionHeader.swift`, `client/newsly/newsly/Views/Components/LongformArtifactView.swift`, `client/newsly/newsly/Views/Components/NewsItemDetailView.swift`, `client/newsly/newsly/Views/Components/CommunityDiscussionSummarySection.swift`, `client/newsly/newsly/Views/Components/RelevantLinksSection.swift`, `client/newsly/newsly/Views/Components/DetailSummarySections.swift`, `client/newsly/newsly/Views/Components/DetailContentSections.swift`, `client/newsly/newsly/Views/Components/EditorialNarrativeSummaryView.swift`, `client/newsly/newsly/Views/Components/InterleavedSummaryV2View.swift`, `client/newsly/newsly/Views/Components/InterleavedSummaryView.swift`, `client/newsly/newsly/Views/Components/StructuredSummaryView.swift`.
+- **Decisions:**
+  - Added `Font.editorialDetailSectionHeading` (21 pt Schibsted Grotesk Bold relative to `.title3`, tracking `-0.2`) and `Font.editorialKeyPointLabel` (13.5 pt Schibsted Grotesk Semibold relative to `.footnote`) in `DesignTokens.swift`.
+  - Added `EditorialSectionMetrics`, `EditorialDetailRule` (`1 pt` `Color.outlineVariant`), and `EditorialItemDivider` (`10 pt` vertical padding above/below) in `ReaderSectionHeader.swift`, with optional `showsTopRule` (`28 pt` above rule, `20 pt` below rule to heading, `8 pt` below heading).
+  - Kept the very first detail section rule-free (since the action row's bottom rule already closes the header) and added section top rules above every subsequent section across articles, podcasts, and News stories (`Takeaway`, `Key points`, `Source quotes`, extra peer sections, `More coverage`, `Comments`, `Links`).
+  - Added `EditorialItemDivider()` between key points (including News numbered key points) and between quotes (none before the first), upgraded key-point subheadings to ink semibold (`Color.onSurface`), and preserved Comments Option A run-in themes inside.
+- **Changes:** Updated tokens, shared section header/rule primitives, all detail section containers, and all summary renderers.
+- **Validation:** All 4 repo guardrails (`check_ios_design_tokens.sh`, `check_ios_wire_boundaries.sh`, `check_module_size_guardrails.sh`, `check_public_contracts.sh`), full `newslyTests`, Release `generic/platform=iOS` build, and 54 live simulator screenshots across iPhone 17e (default + largest in-app text size), iPhone 18 Pro, Closed iPhone Duo, and Open iPhone Duo Wide in light and dark.
+- **Remaining:** `@design` sign-off on screenshots, then full `scripts/release_gate.sh`, push to `main`, and production verification.
+- **Commits:** This commit on `art/detail-2d`.
+
 ### 2026-12-27 — `art/detail-date-swipe-back` — Show published date on detail headers and fix left-edge swipe back
 
 - **Status:** Complete.

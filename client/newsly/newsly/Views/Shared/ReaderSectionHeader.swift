@@ -1,30 +1,69 @@
 import SwiftUI
 
+enum EditorialSectionMetrics {
+    static let ruleThickness: CGFloat = 1
+    static let ruleTopSpacing: CGFloat = 28
+    static let ruleBottomSpacing: CGFloat = 20
+    static let headingBottomSpacing: CGFloat = 8
+    static let itemDividerVerticalPadding: CGFloat = 10
+}
+
+struct EditorialDetailRule: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.outlineVariant)
+            .frame(height: EditorialSectionMetrics.ruleThickness)
+            .accessibilityHidden(true)
+    }
+}
+
+struct EditorialItemDivider: View {
+    var body: some View {
+        EditorialDetailRule()
+            .padding(.vertical, EditorialSectionMetrics.itemDividerVerticalPadding)
+    }
+}
+
 struct ReaderSectionHeader<Accessory: View>: View {
     private let title: String
+    private let showsTopRule: Bool
     @ViewBuilder private let accessory: () -> Accessory
 
-    init(_ title: String, @ViewBuilder accessory: @escaping () -> Accessory) {
+    init(
+        _ title: String,
+        showsTopRule: Bool = false,
+        @ViewBuilder accessory: @escaping () -> Accessory
+    ) {
         self.title = title
+        self.showsTopRule = showsTopRule
         self.accessory = accessory
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.appBodyCompact.weight(.semibold))
-                .foregroundStyle(Color.onSurface)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            accessory()
+        VStack(alignment: .leading, spacing: 0) {
+            if showsTopRule {
+                EditorialDetailRule()
+                    .padding(.top, EditorialSectionMetrics.ruleTopSpacing)
+                    .padding(.bottom, EditorialSectionMetrics.ruleBottomSpacing)
+            }
+
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(.editorialDetailSectionHeading)
+                    .tracking(-0.2)
+                    .foregroundStyle(Color.onSurface)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                accessory()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 extension ReaderSectionHeader where Accessory == EmptyView {
-    init(_ title: String) {
-        self.init(title) { EmptyView() }
+    init(_ title: String, showsTopRule: Bool = false) {
+        self.init(title, showsTopRule: showsTopRule) { EmptyView() }
     }
 }
 

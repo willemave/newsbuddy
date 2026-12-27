@@ -8,7 +8,6 @@
 import SwiftUI
 
 private enum EditorialNarrativeDesign {
-    static let sectionSpacing: CGFloat = 20
     static let itemSpacing: CGFloat = 10
 }
 
@@ -16,8 +15,12 @@ struct EditorialNarrativeSummaryView: View {
     let summary: EditorialNarrativeSummary
 
     var body: some View {
-        VStack(alignment: .leading, spacing: EditorialNarrativeDesign.sectionSpacing) {
-            if !summary.narrativeParagraphs.isEmpty {
+        let hasNarrative = !summary.narrativeParagraphs.isEmpty
+        let hasKeyPoints = !summary.keyPoints.isEmpty
+        let hasDetails = !summary.sourceDetailSections.isEmpty
+
+        VStack(alignment: .leading, spacing: 0) {
+            if hasNarrative {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(summary.narrativeParagraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph)
@@ -29,27 +32,37 @@ struct EditorialNarrativeSummaryView: View {
                 }
             }
 
-            if !summary.keyPoints.isEmpty {
-                ReaderSectionHeader("Key points")
-                VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {
-                    ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
-                        EditorialKeyPointRow(number: index + 1, text: point.point)
+            if hasKeyPoints {
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader("Key points", showsTopRule: hasNarrative)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
+                            EditorialKeyPointRow(number: index + 1, text: point.point)
+                        }
                     }
                 }
             }
 
-            if !summary.sourceDetailSections.isEmpty {
-                ReaderSectionHeader(summary.sourceTemplateDisplayName ?? "Structured details")
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(summary.sourceDetailSections) { section in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(section.title)
-                                .font(.readerBody.weight(.bold))
-                                .foregroundColor(Color.readerBodyText)
+            if hasDetails {
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader(
+                        summary.sourceTemplateDisplayName ?? "Structured details",
+                        showsTopRule: hasNarrative || hasKeyPoints
+                    )
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(summary.sourceDetailSections) { section in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(section.title)
+                                    .font(.editorialKeyPointLabel)
+                                    .foregroundStyle(Color.onSurface)
 
-                            VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {
-                                ForEach(section.items, id: \.self) { item in
-                                    bulletRow(text: item)
+                                VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {
+                                    ForEach(section.items, id: \.self) { item in
+                                        bulletRow(text: item)
+                                    }
                                 }
                             }
                         }
@@ -58,10 +71,18 @@ struct EditorialNarrativeSummaryView: View {
             }
 
             if !summary.quotes.isEmpty {
-                ReaderSectionHeader("Notable quotes")
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
-                        quoteCard(quote)
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader(
+                        "Notable quotes",
+                        showsTopRule: hasNarrative || hasKeyPoints || hasDetails
+                    )
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
+                            quoteCard(quote)
+                        }
                     }
                 }
             }

@@ -33,8 +33,8 @@ struct InterleavedSummaryView: View {
             }
 
             // Takeaway
-            VStack(alignment: .leading, spacing: 8) {
-                ReaderSectionHeader("Takeaway")
+            VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                ReaderSectionHeader("Takeaway", showsTopRule: true)
 
                 Text(summary.takeaway)
                     .font(.editorialReadingBody)

@@ -254,6 +254,8 @@ extension Font {
 
     // Dedicated editorial surface roles (avoids inline size literals outside token files).
     static let editorialStoryTitle = Font.appSans(size: 16.5, relativeTo: .headline, weight: .semibold)
+    static let editorialDetailSectionHeading = Font.appSans(size: 21, relativeTo: .title3, weight: .bold)
+    static let editorialKeyPointLabel = Font.appSans(size: 13.5, relativeTo: .footnote, weight: .semibold)
     static let editorialGridWideTitle = Font.appSans(size: 19, relativeTo: .title3, weight: .bold)
     static let editorialGridTileTitle = Font.appSans(size: 15, relativeTo: .subheadline, weight: .semibold)
     static let editorialReadingBody = Font.appSerif(size: 17.5, relativeTo: .body, weight: .regular)

@@ -7,11 +7,12 @@ import SwiftUI
 
 struct CommunityDiscussionSummarySection: View {
     let discussion: ContentDiscussion
+    var showsTopRule: Bool = false
     let onOpenURL: (URL) -> Void
 
     var body: some View {
         if let summary = discussion.summary {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
                 summaryHeader(summary: summary)
 
                 if !summary.topics.isEmpty {
@@ -26,7 +27,7 @@ struct CommunityDiscussionSummarySection: View {
     }
 
     private func summaryHeader(summary: DiscussionSummary) -> some View {
-        ReaderSectionHeader("Comments") {
+        ReaderSectionHeader("Comments", showsTopRule: showsTopRule) {
             Spacer(minLength: 10)
 
             if let url = discussionSummaryURL(summary: summary) {

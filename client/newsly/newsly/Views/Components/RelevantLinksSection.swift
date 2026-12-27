@@ -7,13 +7,14 @@ import SwiftUI
 
 struct RelevantLinksSection: View {
     let links: [RelevantLink]
+    var showsTopRule: Bool = false
     let stateForLink: (String) -> LinkReadLaterState
     let onOpenURL: (URL) -> Void
     let onAddToReadLater: (RelevantLink) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ReaderSectionHeader("Links") {
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("Links", showsTopRule: showsTopRule) {
                 Spacer(minLength: 10)
                 Text("\(links.count)")
                     .font(.appCaption.monospacedDigit().weight(.semibold))

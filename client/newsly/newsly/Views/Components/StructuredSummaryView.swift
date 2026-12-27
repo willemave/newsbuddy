@@ -10,7 +10,6 @@ import UIKit
 
 // MARK: - Design Tokens
 private enum SummaryDesign {
-    static let sectionSpacing: CGFloat = 20
     static let itemSpacing: CGFloat = 12
 }
 
@@ -28,15 +27,24 @@ struct StructuredSummaryView: View {
     @State private var topicChatError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SummaryDesign.sectionSpacing) {
+        let hasQuotes = !summary.quotes.isEmpty
+        let hasBullets = !summary.bulletPoints.isEmpty
+        let hasQuestions = !(summary.questions ?? []).isEmpty
+        let hasCounterArgs = !(summary.counterArguments ?? []).isEmpty
+
+        VStack(alignment: .leading, spacing: 0) {
             // Quotes Section (first, expanded by default)
-            if !summary.quotes.isEmpty {
+            if hasQuotes {
                 modernSection(
                     title: "Notable quotes",
+                    showsTopRule: false,
                     isExpanded: $isQuotesExpanded
                 ) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
                             modernQuoteCard(quote: quote)
                         }
                     }
@@ -44,13 +52,17 @@ struct StructuredSummaryView: View {
             }
 
             // Key Points Section (expanded by default)
-            if !summary.bulletPoints.isEmpty {
+            if hasBullets {
                 modernSection(
                     title: "Key points",
+                    showsTopRule: hasQuotes,
                     isExpanded: $isKeyPointsExpanded
                 ) {
-                    VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
-                        ForEach(Array(summary.bulletPoints.enumerated()), id: \.offset) { _, point in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.bulletPoints.enumerated()), id: \.offset) { index, point in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
                             ModernKeyPointRow(
                                 point: point,
                                 contentId: contentId,
@@ -64,9 +76,10 @@ struct StructuredSummaryView: View {
             }
 
             // Questions Section
-            if !(summary.questions ?? []).isEmpty {
+            if hasQuestions {
                 modernSection(
                     title: "Questions to explore",
+                    showsTopRule: hasQuotes || hasBullets,
                     isExpanded: $isQuestionsExpanded
                 ) {
                     VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
@@ -78,9 +91,10 @@ struct StructuredSummaryView: View {
             }
 
             // Counter Arguments Section
-            if !(summary.counterArguments ?? []).isEmpty {
+            if hasCounterArgs {
                 modernSection(
                     title: "Counter arguments",
+                    showsTopRule: hasQuotes || hasBullets || hasQuestions,
                     isExpanded: $isCounterArgsExpanded
                 ) {
                     VStack(alignment: .leading, spacing: SummaryDesign.itemSpacing) {
@@ -93,8 +107,11 @@ struct StructuredSummaryView: View {
 
             // Topics Section (always visible, no disclosure)
             if !summary.topics.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    ReaderSectionHeader("Topics")
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader(
+                        "Topics",
+                        showsTopRule: hasQuotes || hasBullets || hasQuestions || hasCounterArgs
+                    )
 
                     FlowLayout(spacing: 8) {
                         ForEach(summary.topics, id: \.self) { topic in
@@ -121,6 +138,7 @@ struct StructuredSummaryView: View {
     @ViewBuilder
     private func modernSection<Content: View>(
         title: String,
+        showsTopRule: Bool,
         isExpanded: Binding<Bool>,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -130,7 +148,7 @@ struct StructuredSummaryView: View {
                     isExpanded.wrappedValue.toggle()
                 }
             } label: {
-                ReaderSectionHeader(title) {
+                ReaderSectionHeader(title, showsTopRule: showsTopRule) {
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.appCaption2)
@@ -143,7 +161,7 @@ struct StructuredSummaryView: View {
 
             if isExpanded.wrappedValue {
                 content()
-                    .padding(.top, 14)
+                    .padding(.top, EditorialSectionMetrics.headingBottomSpacing)
             }
         }
     }

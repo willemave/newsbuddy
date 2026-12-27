@@ -22,8 +22,11 @@ struct NewsItemDetailView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            if let summaryText = content.resolvedNewsSummaryText, !summaryText.isEmpty {
+        let summaryText = content.resolvedNewsSummaryText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasSummary = !(summaryText?.isEmpty ?? true)
+
+        VStack(alignment: .leading, spacing: 0) {
+            if let summaryText, !summaryText.isEmpty {
                 Text(summaryText)
                     .font(.editorialReadingBody)
                     .lineSpacing(6)
@@ -31,21 +34,21 @@ struct NewsItemDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !keyPoints.isEmpty {
-                keyPointsSection()
+                keyPointsSection(showsTopRule: hasSummary)
             }
             if !content.relatedCoverage.isEmpty {
-                moreCoverageSection()
+                moreCoverageSection(showsTopRule: hasSummary || !keyPoints.isEmpty)
             }
         }
     }
 
     @ViewBuilder
-    private func moreCoverageSection() -> some View {
+    private func moreCoverageSection(showsTopRule: Bool) -> some View {
         let relatedIds = content.relatedCoverage.map(\.id)
         let overflowCount = max(content.relatedCoverageTotal - content.relatedCoverage.count, 0)
 
-        VStack(alignment: .leading, spacing: 14) {
-            ReaderSectionHeader("More coverage")
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("More coverage", showsTopRule: showsTopRule)
 
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(content.relatedCoverage, id: \.id) { item in
@@ -108,11 +111,16 @@ struct NewsItemDetailView: View {
         .contentShape(Rectangle())
     }
 
-    private func keyPointsSection() -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ReaderSectionHeader("Key points")
-            ForEach(Array(keyPoints.enumerated()), id: \.offset) { index, point in
-                EditorialKeyPointRow(number: index + 1, text: point)
+    private func keyPointsSection(showsTopRule: Bool) -> some View {
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("Key points", showsTopRule: showsTopRule)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(keyPoints.enumerated()), id: \.offset) { index, point in
+                    if index > 0 {
+                        EditorialItemDivider()
+                    }
+                    EditorialKeyPointRow(number: index + 1, text: point)
+                }
             }
         }
     }

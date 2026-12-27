@@ -24,7 +24,22 @@ struct DetailContentSections: View {
     let onDigDeeper: (String) -> Void
     var onSelectRelatedNews: ((Int) -> Void)? = nil
 
+    private var hasSummarySection: Bool {
+        content.longformArtifact != nil
+            || content.editorialSummary != nil
+            || content.bulletedSummary != nil
+            || content.interleavedSummaryV2 != nil
+            || content.interleavedSummary != nil
+            || content.structuredSummary != nil
+    }
+
     var body: some View {
+        let hasMetadata = content.sourceMetadata != nil
+        let relevantLinks = content.relevantLinks
+        let hasNonNewsLinks = content.contentType != .news && !relevantLinks.isEmpty
+        let hasNewsDetails = content.contentType == .news
+        let hasInlineDiscussion = inlineDiscussion?.summary != nil
+
         if (content.canSubscribe ?? false), let feed = content.detectedFeed {
             DetectedFeedCard(
                 feed: feed,
@@ -45,35 +60,47 @@ struct DetailContentSections: View {
         )
 
         if let sourceMetadata = content.sourceMetadata {
-            SourceMetadataSection(
-                metadata: sourceMetadata,
-                openURL: onOpenURL
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                if hasSummarySection {
+                    EditorialDetailRule()
+                        .padding(.top, EditorialSectionMetrics.ruleTopSpacing)
+                        .padding(.bottom, EditorialSectionMetrics.ruleBottomSpacing)
+                }
+                SourceMetadataSection(
+                    metadata: sourceMetadata,
+                    openURL: onOpenURL
+                )
+            }
             .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-            .padding(.top, DetailContentSectionsDesign.sectionSpacing)
+            .padding(.top, hasSummarySection ? 0 : DetailContentSectionsDesign.sectionSpacing)
         }
 
-        let relevantLinks = content.relevantLinks
-        if content.contentType != .news, !relevantLinks.isEmpty {
-            relevantLinksView(relevantLinks)
+        if hasNonNewsLinks {
+            relevantLinksView(
+                relevantLinks,
+                showsTopRule: hasSummarySection || hasMetadata
+            )
         }
 
-        if content.contentType == .news {
+        if hasNewsDetails {
             newsDetailsView
         }
 
         if let inlineDiscussion {
+            let showsRule = hasSummarySection || hasMetadata || hasNonNewsLinks || hasNewsDetails
             CommunityDiscussionSummarySection(
                 discussion: inlineDiscussion,
+                showsTopRule: showsRule,
                 onOpenURL: onOpenURL
             )
             .id(ContentDetailScrollTarget.comments)
             .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-            .padding(.top, 16)
+            .padding(.top, showsRule ? 0 : DetailContentSectionsDesign.sectionSpacing)
         }
 
         if content.contentType == .news, !relevantLinks.isEmpty {
-            relevantLinksView(relevantLinks)
+            let showsRule = hasSummarySection || hasMetadata || hasNewsDetails || hasInlineDiscussion
+            relevantLinksView(relevantLinks, showsTopRule: showsRule)
         }
 
         expandableBodySection
@@ -89,7 +116,7 @@ struct DetailContentSections: View {
                 .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
                 .padding(.top, DetailContentSectionsDesign.sectionSpacing)
         } else {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
                 ReaderSectionHeader("News updates")
                 Text("No news metadata available.")
                     .font(.appSubheadline)
@@ -111,7 +138,7 @@ struct DetailContentSections: View {
                 markdownBody(bodyText)
             }
             .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-            .padding(.top, DetailContentSectionsDesign.sectionSpacing)
+            .padding(.top, EditorialSectionMetrics.ruleTopSpacing)
         } else if content.contentType == .podcast,
                   let podcastMetadata = content.podcastMetadata,
                   let transcript = podcastMetadata.transcript {
@@ -123,7 +150,7 @@ struct DetailContentSections: View {
                 markdownBody(transcript)
             }
             .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-            .padding(.top, DetailContentSectionsDesign.sectionSpacing)
+            .padding(.top, EditorialSectionMetrics.ruleTopSpacing)
         } else if let fullMarkdown = content.fullMarkdown {
             ExpandableSection(
                 title: content.contentType == .podcast ? "Transcript" : "Full article",
@@ -133,19 +160,20 @@ struct DetailContentSections: View {
                 markdownBody(fullMarkdown)
             }
             .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-            .padding(.top, DetailContentSectionsDesign.sectionSpacing)
+            .padding(.top, EditorialSectionMetrics.ruleTopSpacing)
         }
     }
 
-    private func relevantLinksView(_ links: [RelevantLink]) -> some View {
+    private func relevantLinksView(_ links: [RelevantLink], showsTopRule: Bool) -> some View {
         RelevantLinksSection(
             links: links,
+            showsTopRule: showsTopRule,
             stateForLink: linkStateForLink,
             onOpenURL: onOpenURL,
             onAddToReadLater: onAddRelevantLink
         )
         .padding(.horizontal, DetailContentSectionsDesign.horizontalPadding)
-        .padding(.top, DetailContentSectionsDesign.sectionSpacing)
+        .padding(.top, showsTopRule ? 0 : DetailContentSectionsDesign.sectionSpacing)
     }
 
     private func markdownBody(_ markdown: String) -> some View {

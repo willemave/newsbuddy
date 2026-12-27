@@ -84,5 +84,5 @@ struct DetailSummarySections: View {
 
 private enum DetailSummarySectionsDesign {
     static let horizontalPadding: CGFloat = Spacing.appHorizontalMargin
-    static let topPadding: CGFloat = 14
+    static let topPadding: CGFloat = 20
 }

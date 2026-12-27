@@ -7,52 +7,69 @@
 
 import SwiftUI
 
-private enum InterleavedV2Design {
-    static let sectionSpacing: CGFloat = 20
-    static let itemSpacing: CGFloat = 10
-}
-
 struct InterleavedSummaryV2View: View {
     let summary: InterleavedSummaryV2
 
     var body: some View {
-        VStack(alignment: .leading, spacing: InterleavedV2Design.sectionSpacing) {
-            Text(summary.hook)
-                .font(.editorialReadingBody)
-                .foregroundColor(Color.readerBodyText)
-                .lineSpacing(6)
-                .fixedSize(horizontal: false, vertical: true)
+        let hasHook = !summary.hook.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasKeyPoints = !summary.keyPoints.isEmpty
+        let hasQuotes = !summary.quotes.isEmpty
+        let hasTopics = !summary.topics.isEmpty
 
-            if !summary.keyPoints.isEmpty {
-                ReaderSectionHeader("Key points")
-                VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
-                    ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
-                        EditorialKeyPointRow(number: index + 1, text: point.text)
+        VStack(alignment: .leading, spacing: 0) {
+            if hasHook {
+                Text(summary.hook)
+                    .font(.editorialReadingBody)
+                    .foregroundColor(Color.readerBodyText)
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if hasKeyPoints {
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader("Key points", showsTopRule: hasHook)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.keyPoints.enumerated()), id: \.offset) { index, point in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
+                            EditorialKeyPointRow(number: index + 1, text: point.text)
+                        }
                     }
                 }
             }
 
-            if !summary.quotes.isEmpty {
-                ReaderSectionHeader("Notable quotes")
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
-                        quoteCard(quote)
+            if hasQuotes {
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader("Notable quotes", showsTopRule: hasHook || hasKeyPoints)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
+                            quoteCard(quote)
+                        }
                     }
                 }
             }
 
-            if !summary.topics.isEmpty {
-                ReaderSectionHeader("Topics")
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(summary.topics) { topic in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(topic.topic)
-                                .font(.appHeadline)
-                                .foregroundColor(Color.onSurface)
+            if hasTopics {
+                VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                    ReaderSectionHeader("Topics", showsTopRule: hasHook || hasKeyPoints || hasQuotes)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(summary.topics) { topic in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(topic.topic)
+                                    .font(.editorialKeyPointLabel)
+                                    .foregroundStyle(Color.onSurface)
 
-                            VStack(alignment: .leading, spacing: InterleavedV2Design.itemSpacing) {
-                                ForEach(Array(topic.bullets.enumerated()), id: \.offset) { index, bullet in
-                                    EditorialKeyPointRow(number: index + 1, text: bullet.text)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(Array(topic.bullets.enumerated()), id: \.offset) { index, bullet in
+                                        if index > 0 {
+                                            EditorialItemDivider()
+                                        }
+                                        EditorialKeyPointRow(number: index + 1, text: bullet.text)
+                                    }
                                 }
                             }
                         }
@@ -60,8 +77,11 @@ struct InterleavedSummaryV2View: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                ReaderSectionHeader("Takeaway")
+            VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+                ReaderSectionHeader(
+                    "Takeaway",
+                    showsTopRule: hasHook || hasKeyPoints || hasQuotes || hasTopics
+                )
                 Text(summary.takeaway)
                     .font(.editorialReadingBody)
                     .foregroundColor(Color.readerBodyText)

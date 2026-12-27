@@ -7,10 +7,6 @@
 
 import SwiftUI
 
-private enum ArtifactDesign {
-    static let sectionSpacing: CGFloat = 20
-}
-
 struct LongformArtifactView: View {
     let artifact: LongformArtifactEnvelope
 
@@ -34,9 +30,13 @@ private struct ArtifactScaffold: View {
     let accent: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: ArtifactDesign.sectionSpacing) {
-            ForEach(artifact.detailSections) { section in
-                ArtifactDetailSectionView(section: section, tint: accent)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(artifact.detailSections.enumerated()), id: \.element.id) { index, section in
+                ArtifactDetailSectionView(
+                    section: section,
+                    tint: accent,
+                    isFirstSection: index == 0
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -46,18 +46,22 @@ private struct ArtifactScaffold: View {
 private struct ArtifactDetailSectionView: View {
     let section: LongformArtifactDetailSection
     let tint: Color
+    let isFirstSection: Bool
 
     var body: some View {
         switch section {
         case .takeaway(let text):
-            TakeawayBanner(text: text, tint: tint)
+            TakeawayBanner(text: text, tint: tint, showsTopRule: !isFirstSection)
         case .keyPoints(let points):
-            KeyPointList(points: points, tint: tint)
+            KeyPointList(points: points, tint: tint, showsTopRule: !isFirstSection)
         case .sourceQuotes(let quotes):
-            SourceQuotesSection(quotes: quotes, tint: tint)
+            SourceQuotesSection(quotes: quotes, tint: tint, showsTopRule: !isFirstSection)
         case .extra(let sections):
-            ForEach(sections) { extra in
-                ExtraPeerSection(section: extra)
+            ForEach(Array(sections.enumerated()), id: \.element.id) { extraIndex, extra in
+                ExtraPeerSection(
+                    section: extra,
+                    showsTopRule: !(isFirstSection && extraIndex == 0)
+                )
             }
         }
     }
@@ -65,10 +69,11 @@ private struct ArtifactDetailSectionView: View {
 
 private struct ExtraPeerSection: View {
     let section: LongformExtrasSection
+    let showsTopRule: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader(section.title)
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader(section.title, showsTopRule: showsTopRule)
 
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(section.items, id: \.self) { item in
@@ -86,12 +91,19 @@ private struct ExtraPeerSection: View {
 private struct SourceQuotesSection: View {
     let quotes: [LongformArtifactQuote]
     let tint: Color
+    let showsTopRule: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader("Source quotes")
-            ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
-                ArtifactQuoteCard(quote: quote, tint: tint)
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("Source quotes", showsTopRule: showsTopRule)
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(quotes.enumerated()), id: \.offset) { index, quote in
+                    if index > 0 {
+                        EditorialItemDivider()
+                    }
+                    ArtifactQuoteCard(quote: quote, tint: tint)
+                }
             }
         }
     }
@@ -100,14 +112,18 @@ private struct SourceQuotesSection: View {
 private struct KeyPointList: View {
     let points: [LongformArtifactKeyPoint]
     let tint: Color
+    let showsTopRule: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ReaderSectionHeader("Key points")
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("Key points", showsTopRule: showsTopRule)
 
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                    VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                    if index > 0 {
+                        EditorialItemDivider()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
                         ArtifactEyebrowText(point.heading)
 
                         Text(point.content)
@@ -125,10 +141,11 @@ private struct KeyPointList: View {
 private struct TakeawayBanner: View {
     let text: String
     let tint: Color
+    let showsTopRule: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ReaderSectionHeader("Takeaway")
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+            ReaderSectionHeader("Takeaway", showsTopRule: showsTopRule)
             Text(text)
                 .font(.editorialReadingBody)
                 .lineSpacing(6)
@@ -170,8 +187,8 @@ private struct ArtifactEyebrowText: View {
 
     var body: some View {
         Text(title)
-            .font(.appFootnote.weight(.semibold))
-            .foregroundColor(Color.onSurfaceSecondary)
+            .font(.editorialKeyPointLabel)
+            .foregroundStyle(Color.onSurface)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
