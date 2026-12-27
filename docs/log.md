@@ -27,6 +27,12 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `vader/pending-merges` — Repo-local verify skills
+
+- **Status:** Complete; merged to `main`.
+- **Scope:** Root, iOS and Rust `verify` agent skills from `ave/local-verify`, with Claude links in `client/newsly` and `rust`.
+- **Validation:** Referenced scripts and paths exist on `main`; links resolve. Agent discovery and the full suites they describe were not run.
+
 ### 2026-12-27 — `vader/pending-merges` — UIKit text drag crash
 
 - **Status:** Complete; merged to `main`.
