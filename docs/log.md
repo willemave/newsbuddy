@@ -4908,6 +4908,14 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Rollout:** The kit files change the template revision, so republish the E2B template (`e2b-template-publish.yml`) for the merged SHA right after the Docker Deploy. Until then deck runs use the old kit README and `look.mjs` (no `frames`); chat and share-action sandboxes are unaffected because the revision is only recorded, not enforced.
 - **Unfinished:** Deck pages still share the admin origin without a CSP (separate change). Run time and cost of interactive decks are unmeasured until the first matched pair.
 
+### 2026-12-27 — `design/deck-landscape-split` — Learning Deck kit split layout + E2B template receipt fix
+
+- **Status:** Complete; committing and pushing to `main` (Docker Deploy + E2B template republish).
+- **Why:** The first deck drafted with the expressive prompt (`ff2a5fa1`, interrupted before its review round) overflowed on 13 of 26 slides in landscape because the prompt promised words beside figures in landscape while the kit had no split layout. Separately, `scripts/build_agent_vm_template.sh --publish` failed its receipt step against pinned `@e2b/cli@2.26.1` because `template list --format json` now returns `names` (team-prefixed, e.g. `willemave/newsly-agent`) and `templateId` instead of `aliases` and `templateID`.
+- **Changes:** `kit.css` gains `k-split` (stacked in portrait, side by side in landscape, figure fitted to the remaining height). The prompt and kit guide tell the agent to use it for figure-led slides, ask for the figure to take at least half a portrait slide, and say that changing only the accent color is not a look. Updated `scripts/build_agent_vm_template.sh` receipt parsing to match exact or team-prefixed `names`/`aliases` and `templateId`/`templateID`, and record `build_id`/`updated_at`.
+- **Validation:** Test slide with a 628×700 figure showed no overflow at 844×390, 390×844 and 320×568 in Chromium; `cargo test -p newsly-worker --lib -- learning_deck`; `scripts/architecture_guard.sh`; `bash -n scripts/build_agent_vm_template.sh`; `scripts/build_agent_vm_template.sh --check` and live read-only `@e2b/cli@2.26.1 template list --format json` receipt verification.
+- **Unfinished:** Repeat deck 53 eval run after deploy + template republish.
+
 ### 2026-12-27 — `vader/ios-perf` — iOS screen performance
 
 - **Status:** Complete locally on `ff2a5fa1`, uncommitted. Pairs with `daneel/ios-perf` (date decoding).

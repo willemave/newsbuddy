@@ -81,7 +81,10 @@ A figure may run its own script: plain JavaScript in `output/assets/*.js` or an 
 after the kit scripts, with D3 from jsdelivr when it helps. No inline event-handler attributes.
 
 ```html
-<section id="chain"> … <div class="fig" data-prevent-swipe style="touch-action:none">…</div> </section>
+<section id="chain"> <div class="k-head">…</div>
+  <div class="k-split"> <div>readout and two or three lines</div>
+    <div class="k-split-fig" data-prevent-swipe style="touch-action:none"><svg viewBox="0 0 628 700">…</svg></div> </div>
+</section>
 <script>
 (() => {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -119,6 +122,10 @@ after the kit scripts, with D3 from jsdelivr when it helps. No inline event-hand
 ## Components
 
 ```html
+<!-- Split: the layout for figure-led slides. Words above the figure in portrait, beside it in
+     landscape. It takes the remaining height and fits the figure to it, so nothing is cut off. -->
+<div class="k-split"> <div><p>What to notice…</p></div> <div class="k-split-fig"><svg viewBox="0 0 628 700">…</svg></div> </div>
+
 <!-- Figure: computed chart, SVG diagram, or source image. k-grow lets it take the remaining height. -->
 <figure class="k-figure k-grow"><img src="assets/loss.svg" alt="…"><figcaption><b>What to notice:</b> …</figcaption></figure>
 
