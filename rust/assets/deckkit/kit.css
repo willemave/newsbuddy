@@ -124,6 +124,16 @@ html.newsly-learning-deck-portrait {
 html.newsly-learning-deck-portrait .k-flow { flex-direction: column; gap: 30px; }
 html.newsly-learning-deck-portrait .k-flow > .k-node:not(:last-child)::after { content: "↓"; right: auto; left: 28px; top: auto; bottom: -32px; transform: none; }
 
+/* Split: words above the figure in portrait, beside it in landscape. Takes the remaining height. */
+.k-split { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: stretch; }
+.k-split > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--k-gap); }
+.k-split > * > * { margin: 0; }
+.k-split > .k-split-fig { justify-content: center; }
+.k-split > .k-split-fig > svg, .k-split > .k-split-fig > img, .k-split > .k-split-fig > canvas { flex: 1 1 auto; min-height: 0; width: 100%; height: auto; max-height: 100%; object-fit: contain; }
+html.newsly-learning-deck-portrait .k-split { display: flex; flex-direction: column; gap: var(--k-gap); }
+html.newsly-learning-deck-portrait .k-split > :not(.k-split-fig) { flex: 0 0 auto; }
+html.newsly-learning-deck-portrait .k-split > .k-split-fig { flex: 1 1 auto; }
+
 /* Compare: side by side in landscape, stacked in portrait */
 .k-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 html.newsly-learning-deck-portrait .k-compare { grid-template-columns: 1fr; gap: 18px; }

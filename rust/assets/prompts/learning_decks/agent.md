@@ -63,7 +63,9 @@ and scripts. The look and the figures are yours.
 Give the deck its own look, chosen for its subject. A deck about bond markets and a deck about
 protein folding should not look alike, and neither should look like the kit's defaults. Before the
 first slide, decide the ground, the text colors, the one or two colors that carry meaning, the type,
-and the one visual idea the deck is built around. Choose them yourself; no palette is given. Set
+and the one visual idea the deck is built around. Choose them yourself; no palette is given.
+Changing only the accent color is not a look: the ground, the type, and how numbers and figures
+are drawn should all belong to this deck. Set
 them by overriding the kit's `--k-*` variables in the deck's `<style>` and add whatever CSS the
 design needs. You may add up to two openly licensed font files under `output/assets/fonts/`
 (files, never a link to a font service). Keep
@@ -103,9 +105,12 @@ The static renderers remain for figures that do not need to move (see the kit re
 matplotlib for computed results, `deckkit svg` with D3 or visx for bespoke graphics, and
 `deckkit mermaid` for structure and process. Run `deckkit math` after adding math.
 
-Slides are read on an upright iPhone (720×1280 canvas) and also work in landscape, where the
-figure sits beside the words. One idea per slide; when a slide is full, split it rather than shrink
-it. Use the height: a slide whose lower third is empty is under-built, so enlarge the figure. Decks
+Slides are read on an upright iPhone (720×1280 canvas) and must also work in landscape, which is
+only 720 pixels tall. Put the words and the figure of every figure-led slide in the kit's
+`k-split`: it stacks them in portrait, sets them side by side in landscape, and fits the figure to
+the height that is left, so nothing is cut off. One idea per slide; when a slide is full, split it rather than shrink
+it. Use the height: in portrait the figure takes at least half the slide, and a slide whose lower
+third is empty is under-built. Decks
 of 18–30 slides are normal for a rich source. Vary slide shapes and grounds; a run of slides with
 the same layout means the deck is under-designed.
 
