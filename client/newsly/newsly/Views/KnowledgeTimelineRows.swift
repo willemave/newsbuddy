@@ -71,9 +71,9 @@ struct KnowledgeEditorialRow<Accessory: View>: View {
                         Color.surfaceSecondary
                     }
                     .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+                        RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                             .strokeBorder(Color.outlineVariant.opacity(0.5), lineWidth: 0.5)
                     )
                     .accessibilityHidden(true)
@@ -365,9 +365,9 @@ struct KnowledgeTimelineArtwork: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                 .stroke(Color.outlineVariant.opacity(0.45), lineWidth: 0.5)
         }
     }

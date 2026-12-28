@@ -952,6 +952,33 @@ final class BriefingReadMarkingTests: XCTestCase {
         XCTAssertEqual(block.briefingFallbackReadSourceKeys, ["content:1", "news:2"])
     }
 
+    func testScrollReadMarkingIsEnabledOnlyForActiveNonCardLenses() {
+        XCTAssertTrue(
+            BriefingLensPageView.scrollReadMarkingEnabled(
+                isReadTrackingEnabled: true,
+                usesCards: false
+            )
+        )
+        XCTAssertFalse(
+            BriefingLensPageView.scrollReadMarkingEnabled(
+                isReadTrackingEnabled: true,
+                usesCards: true
+            )
+        )
+        XCTAssertFalse(
+            BriefingLensPageView.scrollReadMarkingEnabled(
+                isReadTrackingEnabled: false,
+                usesCards: false
+            )
+        )
+        XCTAssertFalse(
+            BriefingLensPageView.scrollReadMarkingEnabled(
+                isReadTrackingEnabled: false,
+                usesCards: true
+            )
+        )
+    }
+
     private func configuredReadTracker(
         segmentIDs: [Int],
         scrollOffset: CGFloat = -220

@@ -28,10 +28,12 @@ struct NarrationPlaybackSnapshot: Equatable {
         isPreparing: Bool
     ) {
         let isCurrentTarget = target != nil && playbackService.speakingTarget == target
+        let isWaiting = isPreparing
+            || (isCurrentTarget && playbackService.isSpeaking && playbackService.isBuffering)
         let progressState = playbackService.progress
-        self.isPlaying = isCurrentTarget && playbackService.isSpeaking
-        self.isPreparing = isPreparing
-        self.canSeek = isCurrentTarget && progressState.duration > 0
+        self.isPreparing = isWaiting
+        self.isPlaying = isCurrentTarget && playbackService.isSpeaking && !isWaiting
+        self.canSeek = isCurrentTarget && !isWaiting && progressState.duration > 0
         self.currentTime = progressState.currentTime
         self.duration = progressState.duration
         self.progress = canSeek
@@ -48,9 +50,9 @@ struct NarrationPlaybackSnapshot: Equatable {
         duration: TimeInterval = 0,
         playbackRate: Float = NarrationPlaybackService.defaultPlaybackRate
     ) {
-        self.isPlaying = isPlaying
+        self.isPlaying = isPlaying && !isPreparing
         self.isPreparing = isPreparing
-        self.canSeek = canSeek
+        self.canSeek = canSeek && !isPreparing
         self.currentTime = currentTime
         self.duration = duration
         self.progress = duration > 0 ? min(max(currentTime / duration, 0), 1) : 0
@@ -63,6 +65,11 @@ struct NarrationPlaybackSnapshot: Equatable {
 
     var currentTimeLabel: String { narrationTimeLabel(currentTime) }
     var durationLabel: String { narrationTimeLabel(duration) }
+
+    /// Blank while loading until an actual audio duration is known.
+    var loadingDurationLabel: String {
+        duration > 0 ? durationLabel : ""
+    }
 
     /// "−3:12" while a duration is known; the scrubber shows elapsed on the
     /// other side so both ends of the track are labelled.
@@ -80,10 +87,68 @@ func narrationTimeLabel(_ time: TimeInterval) -> String {
     return "\(minutes):\(String(format: "%02d", seconds))"
 }
 
-/// Podcast playback in the detail header: play, scrubber, speed on one line.
+/// Unfilled hairline ring with a turning accent arc and muted pause glyph,
+/// shared by the inline detail player and the closed Duo gutter while waiting.
+struct NarrationLoadingRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let diameter: CGFloat
+    var iconSize: CGFloat? = nil
+    var arcLineWidth: CGFloat = 2.5
+
+    @State private var isAnimating = false
+
+    private var resolvedIconSize: CGFloat {
+        iconSize ?? (diameter * 0.3)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.outlineVariant, lineWidth: 1)
+
+            Circle()
+                .trim(from: 0, to: 0.28)
+                .stroke(
+                    Color.brandPrimary,
+                    style: StrokeStyle(lineWidth: arcLineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(reduceMotion ? -90 : (isAnimating ? 270 : -90)))
+                .opacity(reduceMotion ? (isAnimating ? 0.35 : 1) : 1)
+
+            Image(systemName: "pause.fill")
+                .font(.appSymbol(size: resolvedIconSize, weight: .bold))
+                .foregroundStyle(Color.onSurfaceTertiary)
+        }
+        .frame(width: diameter, height: diameter)
+        .onAppear {
+            startAnimation()
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            isAnimating = false
+            startAnimation()
+        }
+    }
+
+    private func startAnimation() {
+        if reduceMotion {
+            withAnimation(AppMotion.chatStatusPulse) {
+                isAnimating = true
+            }
+        } else {
+            withAnimation(.linear(duration: 1.05).repeatForever(autoreverses: false)) {
+                isAnimating = true
+            }
+        }
+    }
+}
+
+/// Podcast playback in the detail header: play, scrubber, speed on one line,
+/// framed by hairlines instead of a card.
 struct NarrationPlaybackControlRow: View {
     private let playbackService: NarrationPlaybackService
     private let isPreparing: Bool
+    private let showsTopHairline: Bool
 
     let target: NarrationTarget?
     let onTogglePlayback: () -> Void
@@ -92,10 +157,12 @@ struct NarrationPlaybackControlRow: View {
         playbackService: NarrationPlaybackService,
         target: NarrationTarget?,
         isPreparing: Bool,
+        showsTopHairline: Bool = true,
         onTogglePlayback: @escaping () -> Void
     ) {
         self.playbackService = playbackService
         self.isPreparing = isPreparing
+        self.showsTopHairline = showsTopHairline
         self.target = target
         self.onTogglePlayback = onTogglePlayback
     }
@@ -108,57 +175,61 @@ struct NarrationPlaybackControlRow: View {
             target: target,
             isPreparing: isPreparing
         )
-        HStack(spacing: 12) {
-            NarrationPlayButton(
-                snapshot: snapshot,
-                diameter: 40,
-                subject: "audio",
-                action: onTogglePlayback
-            )
-
-            NarrationScrubber(
-                snapshot: snapshot,
-                onSeek: { nextProgress in
-                    guard let target else { return }
-                    playbackService.seek(to: nextProgress, for: target)
-                }
-            )
-
-            NarrationSpeedMenu(playbackRate: snapshot.playbackRate) { rate in
-                playbackService.setPlaybackRate(rate)
+        VStack(spacing: 0) {
+            if showsTopHairline {
+                HairlineRule()
             }
+
+            HStack(spacing: 12) {
+                NarrationPlayButton(
+                    snapshot: snapshot,
+                    diameter: 40,
+                    subject: "audio",
+                    allowsCancelWhilePreparing: true,
+                    action: onTogglePlayback
+                )
+
+                NarrationScrubber(
+                    snapshot: snapshot,
+                    onSeek: { nextProgress in
+                        guard let target else { return }
+                        playbackService.seek(to: nextProgress, for: target)
+                    }
+                )
+
+                NarrationSpeedMenu(playbackRate: snapshot.playbackRate) { rate in
+                    playbackService.setPlaybackRate(rate)
+                }
+            }
+            .padding(.vertical, 10)
+
+            HairlineRule()
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 12)
-        .padding(.vertical, 10)
-        .glassEffect(
-            .floatingChrome,
-            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-        )
     }
 }
 
-/// Solid accent disc: the one saturated element on any playback surface. Not
-/// glass: it always sits inside a glass player panel, and glass cannot sample
-/// other glass, so a nested disc read flat and lost its contrast.
+/// Solid accent disc when playing/paused; unfilled hairline ring with a turning
+/// accent arc while preparing/buffering.
 struct NarrationPlayButton: View {
     let snapshot: NarrationPlaybackSnapshot
     var diameter: CGFloat = 44
     /// Noun for the accessibility label, e.g. "briefing audio".
     var subject = "audio"
+    var allowsCancelWhilePreparing = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle()
-                    .fill(Color.brandPrimary)
-
                 if snapshot.isPreparing {
-                    ProgressView()
-                        .controlSize(diameter >= 40 ? .regular : .small)
-                        .tint(Color.surfacePrimary)
+                    NarrationLoadingRing(
+                        diameter: diameter,
+                        iconSize: diameter * 0.3
+                    )
                 } else {
+                    Circle()
+                        .fill(Color.brandPrimary)
+
                     Image(systemName: snapshot.isPlaying ? "pause.fill" : "play.fill")
                         .font(.appSymbol(size: diameter * 0.38, weight: .bold))
                         .foregroundStyle(Color.surfacePrimary)
@@ -171,7 +242,7 @@ struct NarrationPlayButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(snapshot.isPreparing)
+        .disabled(snapshot.isPreparing && !allowsCancelWhilePreparing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
@@ -179,7 +250,7 @@ struct NarrationPlayButton: View {
 
     private var accessibilityLabel: String {
         if snapshot.isPreparing {
-            return "Preparing \(subject)"
+            return allowsCancelWhilePreparing ? "Cancel loading \(subject)" : "Loading \(subject)"
         }
         return snapshot.isPlaying ? "Pause \(subject)" : "Play \(subject)"
     }
@@ -211,7 +282,6 @@ struct NarrationSpeedMenu: View {
                 .lineLimit(1)
                 .frame(minWidth: 44, minHeight: 32)
                 .padding(.horizontal, 4)
-                // Stroked, not glass: the menu sits inside glass player panels.
                 .background(
                     Capsule().stroke(Color.outlineVariant.opacity(0.9), lineWidth: 1)
                 )
@@ -244,60 +314,83 @@ struct NarrationScrubber: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            GeometryReader { geometry in
-                let width = max(geometry.size.width, 1)
-                let thumbX = width * displayedProgress
-                let thumbDiameter: CGFloat = dragProgress == nil ? 12 : 16
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.outlineVariant.opacity(0.7))
-                        .frame(height: 4)
+            if snapshot.isPreparing {
+                Capsule()
+                    .fill(Color.outlineVariant.opacity(0.7))
+                    .frame(height: 3)
+                    .frame(height: 24)
 
-                    Capsule()
-                        .fill(Color.brandPrimary)
-                        .frame(width: max(thumbX, 0), height: 4)
-
-                    Circle()
-                        .fill(snapshot.canSeek ? Color.brandPrimary : Color.onSurfaceTertiary)
-                        .frame(width: thumbDiameter, height: thumbDiameter)
-                        .offset(x: thumbX - thumbDiameter / 2)
+                HStack {
+                    Text("Loading audio…")
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                    Spacer(minLength: 6)
+                    if !snapshot.loadingDurationLabel.isEmpty {
+                        Text(snapshot.loadingDurationLabel)
+                            .font(.appFootnote.monospacedDigit())
+                            .foregroundStyle(Color.onSurfaceTertiary)
+                    }
                 }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($dragProgress) { value, state, _ in
-                            guard snapshot.canSeek else {
-                                state = nil
-                                return
-                            }
-                            state = min(max(value.location.x / width, 0), 1)
-                        }
-                        .onChanged { value in
-                            guard snapshot.canSeek else { return }
-                            let nextProgress = min(max(value.location.x / width, 0), 1)
-                            onSeek(nextProgress)
-                        }
-                )
-            }
-            .frame(height: 24)
-            .animation(
-                AppMotion.respectingReduceMotion(reduceMotion, .easeOut(duration: 0.12)),
-                value: dragProgress == nil
-            )
+            } else {
+                GeometryReader { geometry in
+                    let width = max(geometry.size.width, 1)
+                    let thumbX = width * displayedProgress
+                    let thumbDiameter: CGFloat = dragProgress == nil ? 12 : 16
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.outlineVariant.opacity(0.7))
+                            .frame(height: 4)
 
-            HStack {
-                Text(snapshot.currentTimeLabel)
-                Spacer(minLength: 6)
-                Text(snapshot.remainingTimeLabel)
+                        Capsule()
+                            .fill(Color.brandPrimary)
+                            .frame(width: max(thumbX, 0), height: 4)
+
+                        Circle()
+                            .fill(snapshot.canSeek ? Color.brandPrimary : Color.onSurfaceTertiary)
+                            .frame(width: thumbDiameter, height: thumbDiameter)
+                            .offset(x: thumbX - thumbDiameter / 2)
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .updating($dragProgress) { value, state, _ in
+                                guard snapshot.canSeek else {
+                                    state = nil
+                                    return
+                                }
+                                state = min(max(value.location.x / width, 0), 1)
+                            }
+                            .onChanged { value in
+                                guard snapshot.canSeek else { return }
+                                let nextProgress = min(max(value.location.x / width, 0), 1)
+                                onSeek(nextProgress)
+                            }
+                    )
+                }
+                .frame(height: 24)
+                .animation(
+                    AppMotion.respectingReduceMotion(reduceMotion, .easeOut(duration: 0.12)),
+                    value: dragProgress == nil
+                )
+
+                HStack {
+                    Text(snapshot.currentTimeLabel)
+                    Spacer(minLength: 6)
+                    Text(snapshot.remainingTimeLabel)
+                }
+                .font(.appCaption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(Color.onSurfaceTertiary)
             }
-            .font(.appCaption2.weight(.medium).monospacedDigit())
-            .foregroundStyle(Color.onSurfaceTertiary)
         }
-        .opacity(snapshot.canSeek ? 1 : 0.6)
+        .opacity(snapshot.isPreparing || snapshot.canSeek ? 1 : 0.6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playback progress")
-        .accessibilityValue("\(snapshot.currentTimeLabel) of \(snapshot.durationLabel)")
+        .accessibilityValue(
+            snapshot.isPreparing
+                ? "Loading audio"
+                : "\(snapshot.currentTimeLabel) of \(snapshot.durationLabel)"
+        )
         .accessibilityAdjustableAction { direction in
             guard snapshot.canSeek, snapshot.duration > 0 else { return }
             let step = 15 / snapshot.duration

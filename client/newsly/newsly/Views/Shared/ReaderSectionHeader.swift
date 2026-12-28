@@ -5,7 +5,7 @@ enum EditorialSectionMetrics {
     static let ruleTopSpacing: CGFloat = 28
     static let ruleBottomSpacing: CGFloat = 20
     static let headingBottomSpacing: CGFloat = 8
-    static let itemDividerVerticalPadding: CGFloat = 10
+    static let itemDividerVerticalPadding: CGFloat = 14
 }
 
 struct EditorialDetailRule: View {

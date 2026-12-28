@@ -57,6 +57,8 @@ struct EditorialNarrativeSummaryView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(section.title)
                                     .font(.editorialKeyPointLabel)
+                                    .tracking(-0.1)
+                                    .lineSpacing(2)
                                     .foregroundStyle(Color.onSurface)
 
                                 VStack(alignment: .leading, spacing: EditorialNarrativeDesign.itemSpacing) {

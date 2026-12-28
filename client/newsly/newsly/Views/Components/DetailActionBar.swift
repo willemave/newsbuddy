@@ -25,7 +25,8 @@ struct DetailActionBar: View {
     let onDeck: () -> Void
     let onPodcastAudio: () -> Void
     let onPodcastAudioSpeed: (NarrationPlaybackSpeedOption) -> Void
-    let onOpenKnowledgeActions: () -> Void
+    var isStartingChat: Bool = false
+    let onStartChat: () -> Void
     /// A row under the title, or a column in the closed Duo's status column.
     var axis: Axis = .horizontal
 
@@ -167,17 +168,19 @@ struct DetailActionBar: View {
     }
 
     private func ask(iconGap: CGFloat, showsTitle: Bool) -> some View {
-        Button(action: onOpenKnowledgeActions) {
+        Button(action: onStartChat) {
             actionLabel(
                 "Ask",
                 icon: "bubble.left.and.bubble.right",
                 glyphColor: .knowledgeChatAccent,
+                loading: isStartingChat,
                 iconGap: iconGap,
                 showsTitle: showsTitle
             )
         }
+        .disabled(isStartingChat)
         .accessibilityIdentifier("content.action.knowledge_actions")
-        .accessibilityLabel("Knowledge actions")
+        .accessibilityLabel("Ask")
     }
 
     private func deck(iconGap: CGFloat, showsTitle: Bool) -> some View {
@@ -200,22 +203,44 @@ struct DetailActionBar: View {
     private func audio(iconGap: CGFloat, showsTitle: Bool) -> some View {
         if supportsPodcastAudio {
             NarrationPressButton(
-                isDisabled: isPodcastAudioLoading,
+                isDisabled: false,
                 accessibilityLabel: podcastAudioAccessibilityLabel,
                 onTap: onPodcastAudio,
                 onSelectPlaybackSpeed: onPodcastAudioSpeed
             ) {
+                audioActionLabel(iconGap: iconGap, showsTitle: showsTitle)
+            }
+            .accessibilityIdentifier("content.action.podcast_audio")
+        }
+    }
+
+    @ViewBuilder
+    private func audioActionLabel(iconGap: CGFloat, showsTitle: Bool) -> some View {
+        if isPodcastAudioLoading {
+            if axis == .vertical {
+                NarrationLoadingRing(diameter: 34, iconSize: 10.5)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            } else {
                 actionLabel(
-                    isPodcastAudioActive ? "Pause" : "Listen",
-                    icon: isPodcastAudioActive ? "pause.fill" : "play.fill",
-                    glyphColor: isPodcastAudioActive ? .brandPrimary : .onSurface,
-                    loading: isPodcastAudioLoading,
+                    "Listen",
+                    icon: "play.fill",
+                    glyphColor: .onSurfaceTertiary,
+                    loading: false,
                     iconGap: iconGap,
                     showsTitle: showsTitle
                 )
-                .foregroundStyle(axis == .vertical && isPodcastAudioActive ? Color.brandPrimary : Color.onSurface)
             }
-            .accessibilityIdentifier("content.action.podcast_audio")
+        } else {
+            actionLabel(
+                isPodcastAudioActive ? "Pause" : "Listen",
+                icon: isPodcastAudioActive ? "pause.fill" : "play.fill",
+                glyphColor: isPodcastAudioActive ? .brandPrimary : .onSurface,
+                loading: false,
+                iconGap: iconGap,
+                showsTitle: showsTitle
+            )
+            .foregroundStyle(axis == .vertical && isPodcastAudioActive ? Color.brandPrimary : Color.onSurface)
         }
     }
 

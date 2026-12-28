@@ -72,7 +72,7 @@ final class DetailReaderUITests: XCTestCase {
         XCTAssertEqual(deck.label, "Learning Deck")
         deck.tap()
         XCTAssertTrue(app.descendants(matching: .any)["learning_deck.create.sheet"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["A calmer way to follow the news"].exists)
+        XCTAssertTrue(app.staticTexts["New learning deck"].exists)
     }
 
     func testConsistentActionOrderAndNewsDeckCreation() {
@@ -100,7 +100,7 @@ final class DetailReaderUITests: XCTestCase {
         deck.tap()
         let sheet = app.descendants(matching: .any)["learning_deck.create.sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["A new way to improve video generation"].exists)
+        XCTAssertTrue(app.staticTexts["New learning deck"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["learning_deck.create.focus"].exists)
         XCTAssertTrue(app.buttons["learning_deck.focus_mic"].exists)
         XCTAssertTrue(app.buttons["learning_deck.create.submit"].isEnabled)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Arranges an Articles or Podcasts lens into a varied contents page. Items keep
-/// their feed order, so paging and scroll-past read tracking are unaffected; only
-/// their size varies, and more interesting items get the larger slots.
+/// their feed order, so paging is unaffected; only their size varies, and more
+/// interesting items get the larger slots.
 ///
 /// The arrangement depends only on immutable content and stable source keys. Marking
 /// an item read never resizes it, and the same list always lays out the same way.

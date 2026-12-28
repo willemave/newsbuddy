@@ -9,7 +9,6 @@ enum DetailSheetDestination: String, Identifiable {
     case share
     case download
     case tweet
-    case knowledgeActions
     case learningDeckCreate
 
     var id: String { rawValue }

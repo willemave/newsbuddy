@@ -194,7 +194,6 @@ private struct E2ELearningDeckCreateVisualState: View {
 }
 
 private struct E2EMiniSheetVisualState: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let state: String
     @State private var isPresented = true
     @State private var selectedContentType = "all"
@@ -209,17 +208,16 @@ private struct E2EMiniSheetVisualState: View {
                     switch state {
                     case "modal-share":
                         DetailShareSheet(
-                            onClose: { isPresented = false },
                             onQueueShare: { _ in },
                             onOpenTweetSuggestions: {}
                         )
                     case "modal-download":
                         DetailDownloadSheet(
-                            onClose: { isPresented = false },
                             onDownload: { _ in }
                         )
                     case "modal-feedback":
                         SettingsFeedbackSheet(onSubmit: { _ in })
+                            .editorialSheetPresentation()
                     case "modal-filters":
                         FilterSheet(
                             selectedContentType: $selectedContentType,
@@ -227,19 +225,14 @@ private struct E2EMiniSheetVisualState: View {
                             contentTypes: ["article", "podcast"],
                             availableDates: ["2026-10-04", "2026-10-03"]
                         )
+                        .editorialSheetPresentation()
                     default:
-                        DetailKnowledgeActionsSheet(
-                            actionError: nil,
-                            isStartingAction: false,
-                            onClose: { isPresented = false },
-                            onStartChat: {},
-                            onCreateLearningDeck: {}
+                        DetailShareSheet(
+                            onQueueShare: { _ in },
+                            onOpenTweetSuggestions: {}
                         )
                     }
                 }
-                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationContentInteraction(.scrolls)
-                .presentationDragIndicator(.hidden)
             }
     }
 }
@@ -415,7 +408,7 @@ private struct E2EDetailActionBarVisualState: View {
             onDeck: { deckSource = content },
             onPodcastAudio: {},
             onPodcastAudioSpeed: { _ in },
-            onOpenKnowledgeActions: {}
+            onStartChat: {}
         )
     }
 }
@@ -483,6 +476,15 @@ private struct E2EBriefingPlayerVisualState: View {
                 narration: nil,
                 snapshot: NarrationPlaybackSnapshot(isPreparing: true),
                 isMinimized: false
+            )
+
+            Text("PODCAST ROW · LOADING")
+                .kicker()
+            NarrationPlaybackControlRow(
+                playbackService: podcastPlaybackService,
+                target: nil,
+                isPreparing: true,
+                onTogglePlayback: {}
             )
 
             Text("PODCAST ROW")
@@ -821,7 +823,7 @@ private struct E2EDetailHeaderSwipeDestination: View {
                 onDeck: {},
                 onPodcastAudio: {},
                 onPodcastAudioSpeed: { _ in },
-                onOpenKnowledgeActions: {}
+                onStartChat: {}
             )
         } podcastPlaybackControls: {
             EmptyView()

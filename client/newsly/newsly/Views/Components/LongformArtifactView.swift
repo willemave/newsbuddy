@@ -123,7 +123,7 @@ private struct KeyPointList: View {
                     if index > 0 {
                         EditorialItemDivider()
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ArtifactEyebrowText(point.heading)
 
                         Text(point.content)
@@ -188,6 +188,8 @@ private struct ArtifactEyebrowText: View {
     var body: some View {
         Text(title)
             .font(.editorialKeyPointLabel)
+            .tracking(-0.1)
+            .lineSpacing(2)
             .foregroundStyle(Color.onSurface)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -90,6 +90,31 @@ final class NarrationPlaybackServiceTests: XCTestCase {
         XCTAssertEqual(resumedFinishedTargets, [target])
     }
 
+    func testNewStreamStartsBufferingAndShowsLoadingSnapshotWithoutZeroDuration() throws {
+        let service = makeService()
+        let target = NarrationTarget.audioEpisode(51)
+
+        _ = try service.playAudioStream(resource(id: 51), for: target)
+        XCTAssertTrue(service.isSpeaking)
+        XCTAssertTrue(service.isBuffering)
+
+        let loadingSnapshot = NarrationPlaybackSnapshot(
+            playbackService: service,
+            target: target,
+            isPreparing: false
+        )
+        XCTAssertTrue(loadingSnapshot.isPreparing)
+        XCTAssertFalse(loadingSnapshot.isPlaying)
+        XCTAssertFalse(loadingSnapshot.canSeek)
+        XCTAssertEqual(loadingSnapshot.loadingDurationLabel, "")
+
+        service.pause()
+        XCTAssertFalse(service.isBuffering)
+
+        service.stop()
+        XCTAssertFalse(service.isBuffering)
+    }
+
     private func makeService() -> NarrationPlaybackService {
         let suiteName = "NarrationPlaybackServiceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

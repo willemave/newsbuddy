@@ -90,8 +90,6 @@ struct ContentDetailView: View {
 }
 
 private struct ContentDetailContentView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     @Namespace private var readerTransitionNamespace
     private let navigationContext: ContentDetailNavigationContext
     private var initialContentId: Int { navigationContext.initialContentId }
@@ -494,6 +492,7 @@ private struct ContentDetailContentView: View {
             playbackService: podcastAudioController.playbackService,
             target: podcastAudioController.target(for: content),
             isPreparing: podcastAudioController.isLoading(for: content),
+            showsTopHairline: statusGutter != nil,
             onTogglePlayback: {
                 Task { await handlePodcastAudio(for: content) }
             }
@@ -624,9 +623,9 @@ private struct ContentDetailContentView: View {
                     )
                 }
             },
-            onOpenKnowledgeActions: {
-                chatCoordinator.chatError = nil
-                activeSheet = .knowledgeActions
+            isStartingChat: chatCoordinator.isStartingChat,
+            onStartChat: {
+                startChat(for: content)
             },
             axis: axis
         )
@@ -680,17 +679,9 @@ private struct ContentDetailContentView: View {
         switch destination {
         case .share:
             shareSheet
-                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationContentInteraction(.scrolls)
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
 
         case .download:
             downloadSheet
-                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationContentInteraction(.scrolls)
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
 
         case .tweet:
             if let content = viewModel.content {
@@ -698,15 +689,6 @@ private struct ContentDetailContentView: View {
                     contentId: content.id,
                     viewModel: dependencyFactory.makeTweetSuggestionsViewModel()
                 )
-            }
-
-        case .knowledgeActions:
-            if let content = viewModel.content {
-                knowledgeActionsSheet(content: content)
-                    .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(320), .large])
-                    .presentationContentInteraction(.scrolls)
-                    .presentationDragIndicator(.hidden)
-                    .presentationCornerRadius(24)
             }
 
         case .learningDeckCreate:
@@ -728,7 +710,6 @@ private struct ContentDetailContentView: View {
 
     private var shareSheet: some View {
         DetailShareSheet(
-            onClose: { activeSheet = nil },
             onQueueShare: queueShareContent,
             onOpenTweetSuggestions: {
                 pendingSheetDestination = .tweet
@@ -766,25 +747,9 @@ private struct ContentDetailContentView: View {
     @ViewBuilder
     private var downloadSheet: some View {
         DetailDownloadSheet(
-            onClose: { activeSheet = nil },
             onDownload: { count in
                 activeSheet = nil
                 Task { await viewModel.downloadMoreFromSeries(count: count) }
-            }
-        )
-    }
-
-    // MARK: - Knowledge Actions Sheet
-    @ViewBuilder
-    private func knowledgeActionsSheet(content: ContentDetail) -> some View {
-        DetailKnowledgeActionsSheet(
-            actionError: chatCoordinator.chatError,
-            isStartingAction: chatCoordinator.isStartingChat,
-            onClose: { activeSheet = nil },
-            onStartChat: { startChat(for: content) },
-            onCreateLearningDeck: {
-                pendingSheetDestination = .learningDeckCreate
-                activeSheet = nil
             }
         )
     }
@@ -799,9 +764,16 @@ private struct ContentDetailContentView: View {
     }
 
     private func startChat(for content: ContentDetail) {
+        guard !chatCoordinator.isStartingChat else { return }
+        chatCoordinator.chatError = nil
         Task {
             let route = await chatCoordinator.startChat(content: content)
-            openAttachedChat(route)
+            guard navigationContext.contentId(at: currentIndex) == content.id else { return }
+            if let route {
+                openAttachedChat(route)
+            } else if let error = chatCoordinator.chatError {
+                activeAlert = ViewAlert(title: "Chat", message: error)
+            }
         }
     }
 

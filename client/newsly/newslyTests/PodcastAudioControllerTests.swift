@@ -111,6 +111,57 @@ final class PodcastAudioControllerTests: XCTestCase {
         playbackService.stop()
     }
 
+    func testTappingAudioWhileLoadingOrBufferingCancelsPlayback() async throws {
+        let content = try makeContent(id: 45)
+        let episode = makeEpisode(id: 145, contentID: content.id)
+        let service = DeferredPodcastAudioEpisodeService(
+            episodesByContentID: [content.id: episode],
+            deferredCreationContentIDs: [content.id]
+        )
+        let playbackService = makePlaybackService()
+        let controller = PodcastAudioController(
+            playbackService: playbackService,
+            audioEpisodeService: service
+        )
+
+        let creationTask = Task { @MainActor in
+            try await controller.handleAudio(for: content, currentContentId: content.id)
+        }
+        let didBeginCreation = await waitUntil(attempts: 200) {
+            service.isCreationPending(for: content.id)
+        }
+        XCTAssertTrue(didBeginCreation)
+        XCTAssertTrue(controller.isLoading(for: content))
+        XCTAssertFalse(controller.isActive(for: content))
+
+        // Tapping while preparing cancels before any stream starts.
+        try await controller.handleAudio(for: content, currentContentId: content.id)
+        service.resolveCreation(for: content.id)
+        try await creationTask.value
+        XCTAssertFalse(controller.isLoading(for: content))
+        XCTAssertNil(playbackService.speakingTarget)
+
+        // Starting a stream keeps isLoading true while AVPlayer is buffering,
+        // and tapping again stops and clears playback.
+        let immediateService = DeferredPodcastAudioEpisodeService(
+            episodesByContentID: [content.id: episode]
+        )
+        let bufferingController = PodcastAudioController(
+            playbackService: playbackService,
+            audioEpisodeService: immediateService
+        )
+        try await bufferingController.handleAudio(for: content, currentContentId: content.id)
+        XCTAssertTrue(playbackService.isBuffering)
+        XCTAssertTrue(bufferingController.isLoading(for: content))
+        XCTAssertFalse(bufferingController.isActive(for: content))
+
+        try await bufferingController.handleAudio(for: content, currentContentId: content.id)
+        XCTAssertFalse(playbackService.isSpeaking)
+        XCTAssertFalse(playbackService.isBuffering)
+        XCTAssertFalse(bufferingController.isLoading(for: content))
+        XCTAssertNil(playbackService.speakingTarget)
+    }
+
     private func makePlaybackService() -> NarrationPlaybackService {
         let suiteName = "PodcastAudioControllerTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

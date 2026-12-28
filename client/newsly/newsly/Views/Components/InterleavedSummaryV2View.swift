@@ -61,6 +61,8 @@ struct InterleavedSummaryV2View: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(topic.topic)
                                     .font(.editorialKeyPointLabel)
+                                    .tracking(-0.1)
+                                    .lineSpacing(2)
                                     .foregroundStyle(Color.onSurface)
 
                                 VStack(alignment: .leading, spacing: 0) {

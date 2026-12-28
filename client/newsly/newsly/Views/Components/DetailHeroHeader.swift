@@ -64,7 +64,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
                         }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

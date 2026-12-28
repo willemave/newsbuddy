@@ -281,11 +281,25 @@ struct BriefingLensPageView: View, Equatable {
         )
     }
 
+    static func scrollReadMarkingEnabled(
+        isReadTrackingEnabled: Bool,
+        usesCards: Bool
+    ) -> Bool {
+        isReadTrackingEnabled && !usesCards
+    }
+
+    private var isScrollReadMarkingEnabled: Bool {
+        Self.scrollReadMarkingEnabled(
+            isReadTrackingEnabled: isReadTrackingEnabled,
+            usesCards: renderModel?.usesCards ?? false
+        )
+    }
+
     private var readTrackingConfiguration: BriefingReadTrackingConfiguration {
         BriefingReadTrackingConfiguration(
             documentGeneration: documentGeneration,
             segmentIDs: renderModel?.segments.map(\.id) ?? [],
-            isEnabled: isReadTrackingEnabled,
+            isEnabled: isScrollReadMarkingEnabled,
             readBoundaryY: readBoundaryY
         )
     }
@@ -391,7 +405,7 @@ struct BriefingLensPageView: View, Equatable {
                                     height: briefingTrailingReadClearance(
                                         containerHeight: containerHeight,
                                         topContentInset: topContentInset,
-                                        readBoundaryY: readBoundaryY
+                                        readBoundaryY: isScrollReadMarkingEnabled ? readBoundaryY : nil
                                     )
                                 )
                                 .accessibilityHidden(true)
@@ -672,6 +686,7 @@ struct BriefingLensPageView: View, Equatable {
     }
 
     private func recordSegmentFrame(_ frame: CGRect, segmentID: Int) {
+        guard isScrollReadMarkingEnabled else { return }
         markSegmentsSeen(
             readTracker.updateFrame(
                 frame,
@@ -682,6 +697,7 @@ struct BriefingLensPageView: View, Equatable {
     }
 
     private func updateReadViewport(_ probe: ScrollProbe) {
+        guard isScrollReadMarkingEnabled else { return }
         markSegmentsSeen(
             readTracker.updateViewport(
                 scrollOffset: probe.readOffset,

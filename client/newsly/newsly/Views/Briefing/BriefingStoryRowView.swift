@@ -460,9 +460,9 @@ struct BriefingStoryRowView: View {
             Color.surfaceSecondary
         }
         .frame(width: 64, height: 64)
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
                 .strokeBorder(Color.outlineVariant.opacity(0.5), lineWidth: 0.5)
         )
         .accessibilityHidden(true)

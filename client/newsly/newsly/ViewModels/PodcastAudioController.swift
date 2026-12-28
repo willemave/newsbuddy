@@ -51,11 +51,18 @@ final class PodcastAudioController {
     func isActive(for content: ContentDetail) -> Bool {
         guard let target = target(for: content) else { return false }
         return playbackService.isSpeaking
+            && !playbackService.isBuffering
             && playbackService.speakingTarget == target
     }
 
     func isLoading(for content: ContentDetail) -> Bool {
-        loadingAudioEpisodeContentIds.contains(content.id)
+        if loadingAudioEpisodeContentIds.contains(content.id) {
+            return true
+        }
+        guard let target = target(for: content) else { return false }
+        return playbackService.speakingTarget == target
+            && playbackService.isSpeaking
+            && playbackService.isBuffering
     }
 
     func shouldShowControls(for content: ContentDetail) -> Bool {
@@ -67,6 +74,9 @@ final class PodcastAudioController {
     }
 
     func accessibilityLabel(for content: ContentDetail) -> String {
+        if isLoading(for: content) {
+            return "Cancel loading audio"
+        }
         if isActive(for: content) {
             return "Pause podcast overview"
         }
@@ -75,7 +85,7 @@ final class PodcastAudioController {
 
     func statusText(for content: ContentDetail) -> String {
         if isLoading(for: content) {
-            return "Preparing audio"
+            return "Loading audio…"
         }
         if isActive(for: content) {
             return "Playing at \(playbackService.playbackSpeedTitle)"
@@ -89,6 +99,9 @@ final class PodcastAudioController {
 
     func stopIfSpeaking(forContentId contentId: Int?) {
         audioRequestGeneration += 1
+        if let contentId {
+            loadingAudioEpisodeContentIds.remove(contentId)
+        }
         guard let contentId,
               let target = target(forContentId: contentId),
               playbackService.speakingTarget == target else {
@@ -104,6 +117,14 @@ final class PodcastAudioController {
     ) async throws {
         let startedAt = Date()
         let playbackRate = rate ?? playbackService.playbackRate
+        if isLoading(for: content) {
+            if let rate {
+                playbackService.setPlaybackRate(rate)
+            } else {
+                stopIfSpeaking(for: content)
+            }
+            return
+        }
         if isActive(for: content) {
             if abs(playbackService.playbackRate - playbackRate) < 0.001 {
                 playbackService.pause()
@@ -113,7 +134,6 @@ final class PodcastAudioController {
             return
         }
         guard supportsAudio(for: content) else { return }
-        guard !isLoading(for: content) else { return }
         audioRequestGeneration += 1
         let requestGeneration = audioRequestGeneration
         podcastAudioLogger.info(

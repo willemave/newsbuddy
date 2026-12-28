@@ -27,6 +27,23 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-28 — `art/detail-a-s1-p1` — Key points A, simplified Deck sheet S1, hairline mini-sheets, direct Ask-to-Chat, and audio loading P1
+
+- **Status:** Complete locally; awaiting design screenshot sign-off and owner go-ahead to push.
+- **Scope:** `AppSettings.swift`, `DesignTokens.swift`, `ReaderSectionHeader.swift`, `LongformArtifactView.swift`, `EditorialNarrativeSummaryView.swift`, `InterleavedSummaryV2View.swift`, `MiniSheetComponents.swift`, `DetailMiniSheets.swift`, `LearningDeckCreateSheet.swift`, `KnowledgeView.swift`, `DetailKnowledgeActionsSheet.swift` (deleted), `ContentDetailPresentationModels.swift`, `ContentDetailView.swift`, `DetailActionBar.swift`, `NarrationPlaybackService.swift`, `PodcastAudioController.swift`, `NarrationPlaybackControlRow.swift`, `BriefingLensContentViews.swift`, `BriefingEditorialGridLayout.swift`, `BriefingEditorialGridView.swift`, `DetailHeroHeader.swift`, `BriefingStoryRowView.swift`, `KnowledgeTimelineRows.swift`, `E2EVisualStateView.swift`, `DetailReaderUITests.swift`, `PodcastAudioControllerTests.swift`, `NarrationPlaybackServiceTests.swift`, `BriefingReadMarkingTests.swift`, `docs/laws/knowledge-and-learning.md` (K21), `docs/laws/briefing.md` (B1, B11).
+- **Decisions:**
+  - Lowered untouched fallback `contentTextSizeIndex` default from `2` (`Medium`/`.xLarge`) to `1` (`Standard`/`.large`, 17.5 pt) while leaving persisted slider values untouched.
+  - Updated `editorialKeyPointLabel` to `16 pt` Schibsted Grotesk Semibold `relativeTo: .body` (`-0.1` tracking, `2 pt` line spacing), raised label-to-body spacing to `6 pt`, and raised `EditorialItemDivider` vertical padding to `14 pt`.
+  - Deleted `DetailKnowledgeActionsSheet` and wired `DetailActionBar`'s `Ask` button straight to `startChat(for:)` with an inline spinner, stale-content guard, and alert on failure.
+  - Simplified `LearningDeckCreateSheet` to S1 (`New learning deck`, one bordered focus field with bottom-trailing mic and `"Focus, optional"` accessibility label, full-width `"Create deck"` / `"Creating…"` button, plain `"Cancel"` text) and converted `Share`, `Load more from series`, and Knowledge status sheets to plain hairline rows without cards, icon boxes, or glass close buttons.
+  - Added `EditorialSheetContainer` (measured content-height detent + `.large` for accessibility sizes / keyboard) so short sheets fit their content cleanly while ignoring `.trailing` safe-area insets on the closed Duo at compact height and preserving the inset at `.large`.
+  - Exposed `NarrationPlaybackService.isBuffering` from `AVPlayer` item/time-control state, added `NarrationLoadingRing` (`P1`) across `NarrationPlaybackControlRow` (hairline top/bottom, no glass card, `"Loading audio…"`, blank right duration until known) and `DetailActionBar` (34 pt ring in the closed Duo gutter; on iPhone only the inline player ring spins while the `Listen` play glyph switches to tertiary ink and stays tappable to cancel).
+  - Disabled automatic scroll-to-mark-read (and trailing read-passage clearance) for card lenses (`Articles` and `Podcasts`) in `BriefingLensPageView` while keeping News scroll-read, manual Mark as Read, tap-to-open read, and floating tab-bar minimization intact; updated `docs/laws/briefing.md` (`B1`, `B11`).
+  - Softened continuous image corner radii from `4 pt` (`CornerRadius.badge`) to `10 pt` (`CornerRadius.control`) on `BriefingEditorialGridView` tiles and `DetailHeroHeader` hero images, and to `6 pt` (`CornerRadius.nestedControl`) on 64 pt thumbnails in `BriefingStoryRowView` and `KnowledgeTimelineRows`.
+- **Validation:** `scripts/architecture_guard.sh` (all 8 guards including `check_ios_design_tokens.sh`), `newslyTests` (full suite + `BriefingReadMarkingTests`, `PodcastAudioControllerTests`, `NarrationPlaybackServiceTests`), `DetailReaderUITests` (5/5), Release `generic/platform=iOS` build, live Closed Duo tap-to-cancel & direct-Ask checks, live iPhone 18 Pro Podcasts scroll check (`Podcasts 40` unchanged after scrolling down two screens and back up), and light/dark simulator contact sheets across Closed iPhone Duo, iPhone 18 Pro, and iPhone 17e (default + Extra Large).
+- **Remaining:** Design review of R2 sheets (`sheet_r2_sheets.jpg`, `sheet_r2_player_corners.jpg`), owner approval on remaining modals assessment + merge/push scope.
+- **Commits:** Local branch `art/detail-a-s1-p1` (unpushed).
+
 ### 2026-12-27 — `vader/duo-gutter-nav` (from `art/duo-closed-gutter-nav`) — Unified closed Duo gutter rail and Learning Deck Duo viewport
 
 - **Status:** Rebased onto the redesign; awaiting closed Duo screenshots and owner OK before merge. ART wrote it on Dec 22 against `98837347`.

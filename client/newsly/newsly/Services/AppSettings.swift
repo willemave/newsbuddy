@@ -87,7 +87,7 @@ final class AppSettings {
         serverPort = serverConfiguration.port
         useHTTPS = serverConfiguration.useHTTPS
         appTextSizeIndex = userDefaults.object(forKey: "appTextSizeIndex") as? Int ?? 1
-        contentTextSizeIndex = userDefaults.object(forKey: "contentTextSizeIndex") as? Int ?? 2
+        contentTextSizeIndex = userDefaults.object(forKey: "contentTextSizeIndex") as? Int ?? 1
         backendTranscriptionAvailable = userDefaults.object(forKey: "backendTranscriptionAvailable") as? Bool ?? false
         if E2ETestLaunch.isEnabled {
             appSettingsLogger.notice(

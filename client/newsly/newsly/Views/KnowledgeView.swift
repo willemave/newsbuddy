@@ -299,7 +299,6 @@ struct KnowledgeSavedRow: View {
 
 private struct KnowledgePreparationStatusSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let content: ContentSummary
     let onRefresh: () -> Void
@@ -352,15 +351,14 @@ private struct KnowledgePreparationStatusSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            MiniSheetHeader(
-                title: title,
-                titleAccessibilityIdentifier: "knowledge.status.screen",
-                dismiss: { dismiss() }
-            )
+        EditorialSheetContainer(fallbackHeight: 380) {
+            VStack(spacing: 0) {
+                MiniSheetHeader(
+                    title: title,
+                    titleAccessibilityIdentifier: "knowledge.status.screen"
+                )
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(content.displayTitle)
                             .font(.appControl.weight(.semibold))
@@ -380,12 +378,12 @@ private struct KnowledgePreparationStatusSheet: View {
                         }
                     }
 
-                    VStack(spacing: 10) {
+                    VStack(spacing: 0) {
                         primaryAction
 
                         if let originalURL {
+                            HairlineRule()
                             MiniSheetOptionRow(
-                                icon: "safari",
                                 title: "Open original",
                                 subtitle: originalURL.host() ?? originalURL.absoluteString,
                                 accessibilityIdentifier: "knowledge.status.open_original"
@@ -394,11 +392,11 @@ private struct KnowledgePreparationStatusSheet: View {
                             }
                         }
 
+                        HairlineRule()
                         MiniSheetOptionRow(
-                            icon: "bookmark.slash",
-                            iconColor: .statusDestructive,
                             title: "Remove from Knowledge",
                             subtitle: "Delete this save",
+                            isDestructive: true,
                             disabled: isReprocessing,
                             accessibilityIdentifier: "knowledge.status.remove"
                         ) {
@@ -408,15 +406,9 @@ private struct KnowledgePreparationStatusSheet: View {
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.bottom, 24)
+                .padding(.bottom, 20)
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.surfacePrimary.ignoresSafeArea())
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationContentInteraction(.scrolls)
-        .presentationDragIndicator(.hidden)
-        .presentationCornerRadius(24)
         .sheet(item: $browserDestination) { destination in
             SafariView(url: destination.url)
         }
@@ -426,7 +418,6 @@ private struct KnowledgePreparationStatusSheet: View {
     private var primaryAction: some View {
         if canReprocess {
             MiniSheetOptionRow(
-                icon: "arrow.clockwise",
                 title: isReprocessing ? "Reprocessing…" : "Reprocess",
                 subtitle: "Run the full preparation again",
                 disabled: isReprocessing,
@@ -436,7 +427,6 @@ private struct KnowledgePreparationStatusSheet: View {
             }
         } else {
             MiniSheetOptionRow(
-                icon: "arrow.triangle.2.circlepath",
                 title: "Check progress",
                 subtitle: "Refresh this save's status",
                 accessibilityIdentifier: "knowledge.status.refresh"

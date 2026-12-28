@@ -269,7 +269,7 @@ struct BriefingEditorialTile: View {
             // Pale artwork glares on the dark ground.
             .overlay { Color.black.opacity(colorScheme == .dark ? 0.14 : 0) }
             .saturation(isRead ? ReadStateStyle.thumbnailSaturation : 1)
-            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.badge, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
     }
 
     // MARK: Actions

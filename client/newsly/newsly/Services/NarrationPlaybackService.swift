@@ -63,6 +63,7 @@ final class NarrationPlaybackService {
 
     private(set) var isSpeaking = false
     private(set) var isPaused = false
+    private(set) var isBuffering = false
     private(set) var playbackRate: Float
     private(set) var speakingTarget: NarrationTarget?
 
@@ -305,6 +306,7 @@ final class NarrationPlaybackService {
             speakingTarget = target
             isSpeaking = true
             isPaused = false
+            isBuffering = true
             progress.reset()
             playbackStartedAt = startupStartedAt ?? startedAt
             playbackProgressBaseline = resumeTime
@@ -361,6 +363,7 @@ final class NarrationPlaybackService {
             streamPlayer.pause()
             isSpeaking = false
             isPaused = true
+            isBuffering = false
             stopProgressTimer()
             updateNowPlaying()
             narrationPlaybackLogger.info(
@@ -426,6 +429,7 @@ final class NarrationPlaybackService {
         playbackStartedAt = startedAt
         playbackProgressBaseline = finiteSeconds(streamPlayer.currentTime().seconds) ?? 0
         playbackFirstProgressLogged = false
+        refreshBufferingState(for: streamPlayer)
         syncProgressFromPlayer()
         startProgressTimer()
         updateNowPlaying()
@@ -470,8 +474,11 @@ final class NarrationPlaybackService {
             let statusDescription = streamItemStatusDescription(item.status)
             let errorDescription = item.error?.localizedDescription
             Task { @MainActor [weak self] in
-                guard self?.playbackSessionID == playbackSessionID else { return }
-                self?.logStreamItemStatus(
+                guard let self, self.playbackSessionID == playbackSessionID else { return }
+                if let streamPlayer = self.streamPlayer {
+                    self.refreshBufferingState(for: streamPlayer)
+                }
+                self.logStreamItemStatus(
                     isReady: isReady,
                     isFailed: isFailed,
                     statusDescription: statusDescription,
@@ -524,20 +531,42 @@ final class NarrationPlaybackService {
 
     private func observeStreamPlayer(_ player: AVPlayer) {
         streamTimeControlObserver?.invalidate()
-        streamTimeControlObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+        streamTimeControlObserver = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
             let isPlaying = player.timeControlStatus == .playing
             let isWaiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             let statusDescription = streamTimeControlStatusDescription(player.timeControlStatus)
             let waitingReason = player.reasonForWaitingToPlay?.rawValue
             Task { @MainActor [weak self] in
-                guard self?.streamPlayer === player else { return }
-                self?.logStreamTimeControlStatus(
+                guard let self, self.streamPlayer === player else { return }
+                self.refreshBufferingState(for: player)
+                self.logStreamTimeControlStatus(
                     isPlaying: isPlaying,
                     isWaiting: isWaiting,
                     statusDescription: statusDescription,
                     waitingReason: waitingReason
                 )
             }
+        }
+    }
+
+    private func refreshBufferingState(for player: AVPlayer) {
+        guard isSpeaking, !isPaused else {
+            isBuffering = false
+            return
+        }
+        switch player.timeControlStatus {
+        case .waitingToPlayAtSpecifiedRate:
+            isBuffering = true
+        case .playing:
+            let itemReady = player.currentItem?.status == .readyToPlay
+            let currentSeconds = finiteSeconds(player.currentTime().seconds) ?? 0
+            let hasPlayableMedia = streamDuration(player) != nil
+                || currentSeconds > playbackProgressBaseline
+            isBuffering = !(itemReady && hasPlayableMedia)
+        case .paused:
+            isBuffering = false
+        @unknown default:
+            break
         }
     }
 
@@ -628,6 +657,7 @@ final class NarrationPlaybackService {
                 currentTime: currentSeconds,
                 duration: streamDuration(streamPlayer) ?? duration
             )
+            refreshBufferingState(for: streamPlayer)
             updateNowPlaying()
             return
         }
@@ -652,6 +682,7 @@ final class NarrationPlaybackService {
         playbackFinishedHandler = nil
         isSpeaking = false
         isPaused = false
+        isBuffering = false
         speakingTarget = nil
         progress.reset()
         playbackStartedAt = nil
