@@ -13,6 +13,40 @@ final class ContentTimestampFormatterTests: XCTestCase {
         XCTAssertNotNil(ServerDate.parse("2026-04-02T21:47:46.871157"))
     }
 
+    func testCachedFormattersKeepLocaleTimeZoneAndTemplateApart() {
+        let date = makeDate("2026-04-02T21:47:00Z")
+        func calendar(_ timeZone: String) -> Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: timeZone)!
+            return calendar
+        }
+        let utc = calendar("UTC")
+        let tokyo = calendar("Asia/Tokyo")
+        let english = Locale(identifier: "en_US")
+        let german = Locale(identifier: "de_DE")
+
+        for _ in 0..<2 {
+            XCTAssertEqual(ContentTimestampFormatter.shortTimeOfDay(from: date, calendar: utc, locale: english), "21:47")
+            XCTAssertEqual(ContentTimestampFormatter.shortTimeOfDay(from: date, calendar: tokyo, locale: english), "6:47")
+            XCTAssertEqual(ContentTimestampFormatter.dayDividerDate(from: date, calendar: utc, locale: english), "Thursday, Apr 2")
+            XCTAssertEqual(ContentTimestampFormatter.dayDividerDate(from: date, calendar: utc, locale: german), "Donnerstag, 2. Apr.")
+            XCTAssertEqual(ContentTimestampFormatter.mastheadDate(from: date, calendar: tokyo, locale: english), "Friday, April 3")
+        }
+    }
+
+    func testFormatterIsReusedUntilRegionSettingsChange() {
+        let center = NotificationCenter()
+        let cache = DateFormatterCache(notificationCenter: center)
+        func formatter() -> DateFormatter {
+            cache.formatter(.fixed("H:mm"), locale: Locale(identifier: "en_US"), timeZone: .gmt)
+        }
+        let first = formatter()
+        XCTAssertTrue(formatter() === first)
+
+        center.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        XCTAssertFalse(formatter() === first)
+    }
+
     func testParseSupportsMicrosecondTimestampWithoutTimezone() {
         XCTAssertNotNil(
             ContentTimestampFormatter.parse("2026-04-02T21:47:46.871157")

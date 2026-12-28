@@ -217,7 +217,8 @@ struct KnowledgeTimelineDayGroup: Identifiable {
 
     static func group(_ items: [KnowledgeTimelineItem]) -> [Self] {
         let calendar = Calendar.current
-        return Dictionary(grouping: items) { calendar.startOfDay(for: $0.activityDate) }
+        var cursor = CalendarDayCursor(calendar: calendar)
+        return Dictionary(grouping: items) { cursor.startOfDay(for: $0.activityDate) }
             .map { day, items in
                 Self(day: day, title: title(for: day, calendar: calendar), items: items)
             }

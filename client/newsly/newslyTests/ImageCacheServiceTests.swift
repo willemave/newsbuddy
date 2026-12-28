@@ -69,7 +69,34 @@ final class ImageCacheServiceTests: XCTestCase {
 
         XCTAssertNotNil(first)
         XCTAssertNotNil(refreshed)
+        XCTAssertTrue(first === refreshed)
         XCTAssertEqual(requests.snapshot.requestCount, 1)
+
+        let smaller = await cache.image(
+            for: refreshedURL,
+            targetPixelSize: 64,
+            cacheIdentifier: cacheIdentifier
+        )
+        XCTAssertNotNil(smaller)
+        XCTAssertFalse(first === smaller)
+    }
+
+    func testDecodedImageIsAvailableSynchronously() async throws {
+        let fixture = makePNGData()
+        ImageCacheURLProtocol.requestHandler = { Self.response(for: $0, data: fixture) }
+        let (cache, session, directory) = try makeCache()
+        defer {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let url = URL(string: "https://images.example.test/first-frame.png")!
+
+        XCTAssertNil(cache.cachedImage(for: url, targetPixelSize: 256))
+        let loaded = await cache.image(for: url, downloadIfMissing: true, targetPixelSize: 256)
+
+        XCTAssertNotNil(loaded)
+        XCTAssertTrue(cache.cachedImage(for: url, targetPixelSize: 256) === loaded)
+        XCTAssertNil(cache.cachedImage(for: url, targetPixelSize: 512))
     }
 
     func testUndecodableSuccessBodyIsNotPersistedAndIsRefetched() async throws {

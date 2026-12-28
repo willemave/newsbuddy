@@ -4901,3 +4901,13 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Validation:** `cargo test -p newsly-worker --lib -- learning_deck` (33). Real Playwright run of `look.mjs` on an animated test deck: the old script captured the bar mid-growth, the new one settled; `--frames` tiled three captured frames in order and rejected non-PNG input and an empty list.
 - **Rollout:** The kit files change the template revision, so republish the E2B template (`e2b-template-publish.yml`) for the merged SHA right after the Docker Deploy. Until then deck runs use the old kit README and `look.mjs` (no `frames`); chat and share-action sandboxes are unaffected because the revision is only recorded, not enforced.
 - **Unfinished:** Deck pages still share the admin origin without a CSP (separate change). Run time and cost of interactive decks are unmeasured until the first matched pair.
+
+### 2026-12-27 — `vader/ios-perf` — iOS screen performance
+
+- **Status:** Complete locally on `ff2a5fa1`, uncommitted. Pairs with `daneel/ios-perf` (date decoding).
+- **Changes:** `ImageCacheService` answers memory hits synchronously and runs reads, decodes and writes on a four-wide queue; `CachedAsyncImage` shows a cached image in its first frame. `DateFormatterCache` reuses date formatters. `CalendarDayCursor` replaces a calendar lookup per item in News day headers and Knowledge grouping. `MarkdownNSRenderer` stops copying the whole text per line. `DigDeeperTextView` stores text without laying it out while it has no width.
+- **Fixed bug:** the renderer trimmed trailing whitespace with a character count used as a UTF-16 offset, so text containing emoji or combined characters lost its last characters.
+- **Validation:** Three alternating optimized Simulator runs per version, medians: cached image during 20 decodes 306 → 0.02 ms; 20 images from disk 310 → 102 ms; 100 row dates 6.0–7.9 → 0.04–0.10 ms; Knowledge grouping of 500 items 2.4 → 0.17 ms. Reopening a 74,000-character transcript took about 205 → 86 ms in single runs per version. 894 unit and 18 UI tests passed (2 UI tests skipped without a local server), plus four guards. Claude Opus 5.5 review found no high-severity bugs.
+- **Accepted from review:** text with CRLF line endings loses an extra blank line before lists. Two sizes of one corrupt cached image can cause one redundant download.
+- **Measured and left alone:** chat redraws visible messages on each keystroke, costing about 7 ms over 20 keystrokes. Grid layout, chat sorting and lens models each cost under 3 ms.
+- **Remaining:** no physical-device frame rate. Grid tiles still download full-size originals; a 960 px JPEG variant was 14× smaller on 20 sampled images, but needs a server change and a backfill.

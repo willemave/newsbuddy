@@ -12,6 +12,21 @@ class DigDeeperTextView: UITextView {
         selection.isEmpty ? nil : selection
     }
 
+    /// SwiftUI sets text before it gives the view a size. The normal setter lays the text out
+    /// immediately, and at zero width every character gets its own line, which takes ten times
+    /// longer than a real layout for a long transcript. Until the view has a width, store the
+    /// text only; the first real size lays it out.
+    override var attributedText: NSAttributedString! {
+        get { super.attributedText }
+        set {
+            if bounds.width == 0, let newValue {
+                textStorage.setAttributedString(newValue)
+            } else {
+                super.attributedText = newValue
+            }
+        }
+    }
+
     private func clearSelection() {
         selectedTextRange = nil
         resignFirstResponder()

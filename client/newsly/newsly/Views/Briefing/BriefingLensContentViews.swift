@@ -784,10 +784,11 @@ enum BriefingTimelineSeparatorPolicy {
         calendar: Calendar = .current
     ) -> Set<Int> {
         guard let firstDate = dates.first else { return [] }
-        var previousDay = calendar.startOfDay(for: firstDate)
+        var cursor = CalendarDayCursor(calendar: calendar)
+        var previousDay = cursor.startOfDay(for: firstDate)
         var result: Set<Int> = [0]
         for (index, date) in dates.enumerated().dropFirst() {
-            let day = calendar.startOfDay(for: date)
+            let day = cursor.startOfDay(for: date)
             if day != previousDay {
                 result.insert(index)
                 previousDay = day
