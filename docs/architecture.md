@@ -804,8 +804,11 @@ its current files and cannot silently fall back to an older draft. Deletion coll
 objects; interrupted uploads and terminal candidates use the existing artifact cleanup sweep.
 
 The agent's `look` tool renders the current deck through the same viewer shell at upright-phone
-size and returns JPEG contact sheets (about 1.1 MP each, under the provider's downscale size) of
-slides the model has not seen in their current form, or a requested range. Change detection hashes
+size with reduced motion, so figures that honor it are shown settled, and returns JPEG contact
+sheets (about 1.1 MP each, under the provider's downscale size) of slides the model has not seen in
+their current form, or a requested range. With `frames`, it instead tiles 1-8 PNGs the model
+captured under `lab/` (for example a figure before, during and after a drag) into one sheet from
+the same budget, without touching the seen set. Change detection hashes
 authored slide content without Reveal's runtime state, and the host commits the seen set only after
 it has read every sheet. One model conversation (the initial and repair phases of an attempt)
 receives at most 24 sheets. A look failure is reported to the model without failing
@@ -965,11 +968,13 @@ alias, recording the resolved template ID and source receipt. No Python SDK
 participates in template publication.
 
 The template also bakes the Learning Deck Kit (`rust/assets/deckkit`, installed to
-`/opt/deckkit` by its `install.sh`). The kit owns deck presentation: the Daylight theme,
-bundled fonts, Reveal configuration, layout components, KaTeX pre-rendering, a
+`/opt/deckkit` by its `install.sh`). The kit supplies the deck scaffold: starting colors and
+bundled fonts, Reveal configuration, safe-area layout, components, KaTeX pre-rendering, a
 matplotlib style, and static diagram renderers (D3 and visx through server-side React, and
-Mermaid through Chromium), which inline SVG so decks ship no runtime chart scripts, with npm dependencies pinned by its lockfile. The deck prompt
-(`rust/assets/prompts/learning_decks/agent.md`) owns teaching only and stays byte-stable
+Mermaid through Chromium), with npm dependencies pinned by its lockfile. The deck agent designs
+each deck's look for its source and may ship its own figure scripts, so figures can move and
+respond to touch. The deck prompt
+(`rust/assets/prompts/learning_decks/agent.md`) owns teaching and design guidance and stays byte-stable
 across initial and repair requests; remaining time is stated in the task message. One
 kit file list feeds both the template revision and the private draft fingerprint. Workspace preparation fails as
 infrastructure when the kit is missing, so the template carrying a kit change must be

@@ -1,8 +1,11 @@
 # Newsly Deck Kit
 
-The kit owns the visual system (Daylight: warm paper, dark ink, one emerald accent, Newsreader /
-Inter / JetBrains Mono). You own the teaching. Do not write theme CSS, fonts, colors, or Reveal
-configuration; add a small `<style>` block only for deck-specific diagram geometry.
+The kit gives you a working deck: Reveal configuration, the reader's safe areas, a phone-sized type
+scale, components, and renderers. Its colors and fonts are starting values, not a house style.
+Design each deck for its source: override the `--k-*` variables (`--k-paper`, `--k-ink`,
+`--k-muted`, `--k-rule`, `--k-accent`, `--k-accent-soft`, `--k-warn`, `--k-serif`, `--k-sans`,
+`--k-mono`) in the deck's `<style>` and add the CSS your design needs. Do not change the Reveal
+configuration or the slide padding variables, which keep content clear of the reader's controls.
 
 Commands (run from the workspace root):
 
@@ -11,8 +14,9 @@ Commands (run from the workspace root):
 - `deckkit math`: render `<span class="tex">…</span>` / `<div class="tex-block">…</div>` with KaTeX
   in place and add the KaTeX stylesheet and fonts. Run after every edit that adds math.
 - Local files under `output/assets/` are limited to 40 per deck. The kit uses 8, and math adds 21
-  more (KaTeX), leaving 11 for figures in a deck with math. Prefer one SVG per figure; keep data
-  files and scripts in `lab/`, not `output/assets/`.
+  more (KaTeX), leaving 11 for figures in a deck with math. Prefer one SVG per figure. Keep data
+  files and build or experiment scripts in `lab/`; only figure code the deck runs in the reader
+  belongs in `output/assets/`, and it counts against the limit.
 - `deckkit svg <entry> <out.svg>`, `deckkit mermaid <in.mmd> <out.svg>`, and `deckkit inline`:
   render D3/visx and Mermaid diagrams to static SVG and place them in slides (see Visual tools).
 - Charts: `plt.style.use("/opt/deckkit/deck.mplstyle")`; portrait figures `figsize=(6.24, 5)`,
@@ -21,8 +25,8 @@ Commands (run from the workspace root):
 
 ## Visual tools
 
-Render every diagram and chart to static SVG in the VM; decks need no runtime chart scripts.
-Write D3/visx/Mermaid output to `lab/*.svg` and place it with an element such as
+Figures that explain a change should move and respond (see Interactive figures). For figures that
+do not need to move, render to static SVG in the VM. Write D3/visx/Mermaid output to `lab/*.svg` and place it with an element such as
 `<figure class="k-figure k-grow" data-deckkit-svg="lab/flow.svg"></figure>`, then run
 `deckkit inline` (again after every re-render). Inlined diagrams use the kit fonts and classes and
 do not count against the asset limit. Use `<img>` for matplotlib charts under `output/assets/`. Pick the tool by what the visual must explain:
@@ -37,7 +41,8 @@ do not count against the asset limit. Use `<img>` for matplotlib charts under `o
 
 `deckkit svg lab/fig.jsx lab/fig.svg` bundles the entry with esbuild and renders it
 with React on the server. Default-export a component (receives `{ theme }`), or export
-`svg({ theme })` returning an SVG string. `@deckkit/theme` exports the Daylight colors, fonts,
+`svg({ theme })` returning an SVG string. `@deckkit/theme` exports the kit's starting colors (pass
+your deck's own colors where they differ), fonts,
 `width` (628, the portrait content width) and label sizes (24/20). Draw at that width with a
 `viewBox`, keep labels at least 20px, and put one idea per diagram.
 
@@ -60,7 +65,7 @@ export default function Fig({ theme }) {
 }
 ```
 
-`deckkit mermaid lab/flow.mmd lab/flow.svg` renders Mermaid text with house colors and
+`deckkit mermaid lab/flow.mmd lab/flow.svg` renders Mermaid text with the kit's starting colors and
 SVG text labels. Keep node labels short (two to five words), prefer top-down layouts in portrait,
 and split diagrams with more than about eight nodes across slides. Sequence diagrams fit
 portrait with at most three or four participants and short messages. Style an emphasized node with
@@ -69,6 +74,38 @@ portrait with at most three or four participants and short messages. Style an em
 Every `<section>` is a flex column (top-aligned, consistent gap) inside the reader's safe area.
 Give each one a stable `id`. Content width is about 628px in portrait and 1136px in landscape.
 Portrait type is already phone-sized; if content does not fit, split the slide.
+
+## Interactive figures
+
+A figure may run its own script: plain JavaScript in `output/assets/*.js` or an inline `<script>`
+after the kit scripts, with D3 from jsdelivr when it helps. No inline event-handler attributes.
+
+```html
+<section id="chain"> … <div class="fig" data-prevent-swipe style="touch-action:none">…</div> </section>
+<script>
+(() => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const figures = { chain: { enter() { /* play to the settled state, or jump there when still */ } } };
+  const show = (slide) => figures[slide.id]?.enter();
+  Reveal.on("ready", (e) => show(e.currentSlide));
+  Reveal.on("slidechanged", (e) => show(e.currentSlide));
+})();
+</script>
+```
+
+- The settled state teaches without touch. `look` and `validate_deck` render with reduced
+  motion, so they see the settled state only if the figure honors it. To see motion, capture PNG
+  frames with Playwright under `lab/` and pass them to `look` as `frames`.
+- Use Pointer Events with `setPointerCapture`. `data-prevent-swipe` keeps a drag from changing
+  the slide. Call `stopPropagation()` on arrow keys a focused control handles.
+- Touch targets are at least 88 canvas pixels in portrait. Labels stay at least 20px.
+- Size figures with a `viewBox` or percentages so they fit both the 628px portrait and the 1136px
+  landscape content widths. Do not measure pixels when a slide appears: the reader sets the canvas
+  size shortly after load. If you must measure, do it again on Reveal's `resize` event.
+- Reveal scales slides with a CSS transform, so convert pointer positions with
+  `svg.getScreenCTM().inverse()` (or divide by `Reveal.getScale()` for HTML figures).
+- Fonts are files under `output/assets/fonts/`, never a link to a font service. In a deck with
+  math, prefer inline scripts: KaTeX leaves 11 asset files.
 
 ## Slide shapes
 

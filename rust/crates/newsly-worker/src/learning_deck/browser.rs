@@ -391,7 +391,7 @@ const specs = {
     let shared;
     let relevantLoads = new Set();
     for (const [name,spec] of Object.entries(specs)) {
-      const page = await browser.newPage({viewport:spec.viewport});
+      const page = await browser.newPage({viewport:spec.viewport,reducedMotion:'reduce'});
       page.setDefaultTimeout(15000);
       const pageErrors=[]; const failed=[];
       page.on('pageerror',error=>pageErrors.push(String(error)));

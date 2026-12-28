@@ -1,6 +1,8 @@
 // Screenshot slides as an upright iPhone reader sees them and build JPEG contact sheets.
 // The host `look` tool runs this; it is not an agent command.
 // usage: node look.mjs <viewer.html> <max-sheets> [from-to]
+//        node look.mjs --frames <frame.png>...   (one sheet of PNGs the agent captured itself)
+// Slides render with reduced motion, so figures that honor it are shown in their settled state.
 // Without a range, only slides whose content (authored HTML without Reveal's runtime state,
 // plus referenced local files) has not been shown before are captured. Prints one JSON line
 // describing the sheets written under .deckkit/look/. The seen set is written to
@@ -19,6 +21,7 @@ const { chromium } = require("/opt/newsly-agent/node_modules/playwright");
 const PER_SHEET = 8;
 const COLS = 4;
 const THUMB = { width: 240, height: 519 };
+const FRAME_MAX_BYTES = 5_000_000;
 const [viewer, maxSheetsArg, range] = process.argv.slice(2);
 const maxSheets = Math.max(0, Number.parseInt(maxSheetsArg, 10) || 0);
 const outDir = ".deckkit/look";
@@ -33,6 +36,61 @@ function localFileDigest(src) {
   } catch {
     return "missing";
   }
+}
+
+// Tile PNG frames into one sheet with the same cell geometry as slide sheets.
+async function writeSheet(page, cells, file) {
+  const rows = Math.ceil(cells.length / COLS);
+  const width = COLS * (THUMB.width + 12) + 12;
+  const height = rows * (THUMB.height + 36) + 12;
+  const html = cells
+    .map(
+      (cell) =>
+        `<figure><figcaption>${cell.label.replace(/[<&]/g, "")}</figcaption>` +
+        `<img src="data:image/png;base64,${cell.data}"></figure>`,
+    )
+    .join("");
+  await page.setViewportSize({ width, height });
+  await page.setContent(
+    `<style>body{margin:0;padding:12px 0 0 12px;background:#d9d4c8;display:grid;` +
+      `grid-template-columns:repeat(${COLS},${THUMB.width}px);gap:0 12px;font:13px monospace}` +
+      `figure{margin:0 0 12px}figcaption{height:22px;color:#1c1b18;overflow:hidden;white-space:nowrap}` +
+      `img{width:${THUMB.width}px;height:${THUMB.height}px;display:block;object-fit:contain;background:#fff}</style>${html}`,
+    { waitUntil: "load" },
+  );
+  await page.screenshot({ path: file, type: "jpeg", quality: 72 });
+}
+
+if (viewer === "--frames") {
+  const frames = process.argv.slice(3);
+  if (frames.length === 0 || frames.length > PER_SHEET) {
+    console.error(`--frames takes 1 to ${PER_SHEET} PNG files`);
+    process.exit(2);
+  }
+  const cells = frames.map((file) => {
+    // lstat: a symlink could point the host at files outside the workspace.
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat || !stat.isFile()) throw new Error(`frame is not a regular file: ${file}`);
+    if (stat.size > FRAME_MAX_BYTES) throw new Error(`frame is larger than 5 MB: ${file}`);
+    const bytes = fs.readFileSync(file);
+    if (!bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      throw new Error(`frame is not a PNG: ${file}`);
+    }
+    return { label: path.basename(file), data: bytes.toString("base64") };
+  });
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const file = `${outDir}/sheet-1.jpg`;
+    await writeSheet(await browser.newPage({ deviceScaleFactor: 1 }), cells, file);
+    console.log(
+      JSON.stringify({ slide_count: 0, captured: [], unchanged: 0, deferred: [], sheets: [{ file, slides: [] }], page_errors: [] }),
+    );
+  } finally {
+    await browser.close();
+  }
+  process.exit(0);
 }
 
 const seenBefore = (() => {
@@ -53,6 +111,7 @@ try {
     deviceScaleFactor: 1,
     isMobile: true,
     hasTouch: true,
+    reducedMotion: "reduce",
   });
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
@@ -119,26 +178,8 @@ try {
   const sheetPage = await browser.newPage({ deviceScaleFactor: 1 });
   for (let start = 0; start < shots.length; start += PER_SHEET) {
     const batch = shots.slice(start, start + PER_SHEET);
-    const rows = Math.ceil(batch.length / COLS);
-    const width = COLS * (THUMB.width + 12) + 12;
-    const height = rows * (THUMB.height + 36) + 12;
-    const cells = batch
-      .map(
-        (shot) =>
-          `<figure><figcaption>${shot.n} #${shot.id.replace(/[<&]/g, "")}</figcaption>` +
-          `<img src="data:image/png;base64,${shot.data}"></figure>`,
-      )
-      .join("");
-    await sheetPage.setViewportSize({ width, height });
-    await sheetPage.setContent(
-      `<style>body{margin:0;padding:12px 0 0 12px;background:#d9d4c8;display:grid;` +
-        `grid-template-columns:repeat(${COLS},${THUMB.width}px);gap:0 12px;font:13px monospace}` +
-        `figure{margin:0 0 12px}figcaption{height:22px;color:#1c1b18}` +
-        `img{width:${THUMB.width}px;height:${THUMB.height}px;display:block}</style>${cells}`,
-      { waitUntil: "load" },
-    );
     const file = `${outDir}/sheet-${sheets.length + 1}.jpg`;
-    await sheetPage.screenshot({ path: file, type: "jpeg", quality: 72 });
+    await writeSheet(sheetPage, batch.map((shot) => ({ label: `${shot.n} #${shot.id}`, data: shot.data })), file);
     sheets.push({ file, slides: batch.map((shot) => shot.n) });
   }
 
