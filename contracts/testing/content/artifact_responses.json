@@ -189,6 +189,7 @@
       "news_summary": "A useful preview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -689,6 +690,7 @@
       "news_summary": "A useful preview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -1186,6 +1188,7 @@
       "news_summary": "A useful preview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -1683,6 +1686,7 @@
       "news_summary": "A useful preview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
