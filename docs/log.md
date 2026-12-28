@@ -27,6 +27,12 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `daneel/ios-perf` — iOS shared hot paths
+
+- Faster UTC parsing in ServerDate preserves millisecond truncation and exact Date equality. Legacy formats and oversized fractions still use the original parsers. No encoding, authentication, or snapshot format changes.
+- Against ff2a5fa1 on iPhone 18 Pro Simulator (iOS 27.2, optimized, 20 samples each), median synthetic 25-story lens decode fell from 8.09 to 0.58 ms and a 3 × 25-story snapshot load from 30.34 to 2.16 ms. Host contention affected timings, including the unchanged encode control. These measurements exclude network and rendering.
+- Checked 16,017 inputs against the previous implementation, with zero differences. Added timestamp regression coverage. Handed separate warm image cache measurements and patch to vader to integrate with actor changes. Physical-device first paint remains unmeasured.
+
 ### 2026-12-27 — `vader/duo-gutter-nav` (from `art/duo-closed-gutter-nav`) — Unified closed Duo gutter rail and Learning Deck Duo viewport
 
 - **Status:** Rebased onto the redesign; awaiting closed Duo screenshots and owner OK before merge. ART wrote it on Dec 22 against `98837347`.

@@ -12,6 +12,8 @@ enum ServerDate {
         return formatter
     }()
 
+    private static let internetDate = Date.ISO8601FormatStyle()
+
     private static let iso8601Formatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
@@ -40,6 +42,12 @@ enum ServerDate {
             return nil
         }
 
+        // The wire and snapshot codecs historically truncate fractions to milliseconds.
+        // ISO8601FormatStyle parses finer precision and accepts timestamps with or without fractions.
+        if let date = parseInternetDate(rawValue) {
+            return date
+        }
+
         if let date = iso8601WithFractionalFormatter.date(from: rawValue) {
             return date
         }
@@ -53,6 +61,22 @@ enum ServerDate {
         }
 
         return utcSecondsFormatter.date(from: rawValue)
+    }
+
+    private static func parseInternetDate(_ value: String) -> Date? {
+        guard value.hasSuffix("Z") || value.hasSuffix("+00:00") else { return nil }
+        var timestamp = value
+        if let dot = value.firstIndex(of: ".") {
+            let fraction = value[value.index(after: dot)...].prefix { $0.isNumber }
+            guard fraction.count <= 9 else { return nil }
+            if fraction.count > 3 {
+                timestamp.removeSubrange(fraction.dropFirst(3).startIndex..<fraction.endIndex)
+            }
+        }
+        guard let date = try? internetDate.parse(timestamp) else { return nil }
+        // Match the legacy formatter’s Unix millisecond conversion exactly for cursor equality.
+        let milliseconds = (date.timeIntervalSince1970 * 1_000).rounded()
+        return Date(timeIntervalSince1970: milliseconds / 1_000)
     }
 
     /// Canonical encoder: ISO8601 UTC with fractional seconds and a `Z` suffix.

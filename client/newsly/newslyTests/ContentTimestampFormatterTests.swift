@@ -8,6 +8,17 @@ import XCTest
 @testable import newsly
 
 final class ContentTimestampFormatterTests: XCTestCase {
+    func testWireDatesPreserveLegacyMilliseconds() throws {
+        let legacy = ISO8601DateFormatter()
+        legacy.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for suffix in [".002999Z", ".123456Z", ".999999+00:00", ".013Z"] {
+            let raw = "2026-04-02T21:47:46" + suffix
+            let expected = try XCTUnwrap(legacy.date(from: raw))
+            XCTAssertEqual(ServerDate.parse(" " + raw + " "), expected)
+        }
+        XCTAssertNil(ServerDate.parse("2026-02-30T12:00:00"))
+    }
+
     func testServerDateSupportsUtcDesignatorAndLegacyNaiveUtc() {
         XCTAssertNotNil(ServerDate.parse("2026-04-02T21:47:46Z"))
         XCTAssertNotNil(ServerDate.parse("2026-04-02T21:47:46.871157"))
