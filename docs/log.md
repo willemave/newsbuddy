@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-27 — `vader/ios-perf` — Medium pictures and combined iOS speed work
+
+- **Status:** Implemented; not pushed or deployed, waiting for the owner's OK.
+- **Scope:** Combines `daneel/ios-perf` (timestamps) and `vader/ios-perf` (images, dates, grouping, long text) with `main`. Adds a medium JPEG per generated artwork in the image worker, `medium_image_url` on `BriefingSourceDto` and `ContentDetailResponse`, and its use in the Briefing grid and detail header. The full-screen viewer keeps the original.
+- **Decisions:**
+  - 1280 px longest side, JPEG quality 80. Production nginx serves `/static/images/` from disk, so files are made ahead of time rather than on request.
+  - The file name follows the original's, and the API returns a medium only while it matches, so replaced artwork never shows an old medium.
+  - The image worker converts stored originals once per start, newest first, one at a time and with no provider calls. It is safe to interrupt and repeat.
+  - The contract field is lenient: older saved snapshots and servers decode as nil and the app uses the original.
+- **Evidence:** On a copy of real local images, 1,022 originals (2,843 MB) became 135 MB (21 times smaller, 132 KB on average) in 50 s on an Apple silicon Mac, with a 132 MB peak in the worker process. The Simulator grid requested only medium and thumbnail files.
+- **Rollout:** Any server and app order works, and rollback needs no data change. The first image worker start uses extra CPU and disk until the pass ends. After a rollback the old worker deletes originals without their medium, which leaves unused files.
+- **Not covered:** the few `insight_report` rows with artwork are not converted; they keep using the original.
+- **Commits:** This commit.
+
 ### 2026-12-27 — `daneel/ios-perf` — iOS shared hot paths
 
 - Faster UTC parsing in ServerDate preserves millisecond truncation and exact Date equality. Legacy formats and oversized fractions still use the original parsers. No encoding, authentication, or snapshot format changes.

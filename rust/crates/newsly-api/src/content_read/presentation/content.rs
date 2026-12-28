@@ -73,6 +73,9 @@ pub(crate) fn present_content_detail(
     let content = ContentPresentation::new(row)?;
     let row = content.row;
     let mut metadata = content.metadata;
+    let medium_image_url = (content.content_type != ContentType::News)
+        .then(|| newsly_db::content_metadata::current_medium_image_url(row.id, &metadata))
+        .flatten();
     let summary_kind = parse_summary_kind(metadata.get("summary_kind"));
     let summary_version = parse_summary_version(metadata.get("summary_version"));
     let artifact = longform_artifact_fields(&metadata);
@@ -171,6 +174,7 @@ pub(crate) fn present_content_detail(
         news_summary: content.summary_text,
         image_url: content.image_url,
         thumbnail_url: content.thumbnail_url,
+        medium_image_url,
         detected_feed,
         can_subscribe: false,
     })

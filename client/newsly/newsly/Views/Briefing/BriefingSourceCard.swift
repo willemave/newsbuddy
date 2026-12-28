@@ -26,9 +26,13 @@ struct BriefingSourceCard: Equatable {
     /// Whole minutes behind `length`; nil when the length is unknown.
     let lengthMinutes: Int?
     let imageURL: URL?
+    let mediumImageURL: URL?
     let thumbnailURL: URL?
     let briefedAt: Date
     let publishedAt: Date?
+
+    /// The picture for a grid tile; the original only until a medium exists.
+    var artworkURL: URL? { mediumImageURL ?? imageURL ?? thumbnailURL }
 
     init?(segment: APIBriefingSegment, sourcesByKey: [String: APIBriefingSource]) {
         guard segment.sourceKeys.count == 1,
@@ -55,6 +59,7 @@ struct BriefingSourceCard: Equatable {
         self.title = title
         self.publisher = source.publisher.flatMap(Self.publisherName)
         self.imageURL = ServerImageURL.resolve(source.imageUrl)
+        self.mediumImageURL = ServerImageURL.resolve(source.mediumImageUrl)
         self.thumbnailURL = ServerImageURL.resolve(source.thumbnailUrl)
         self.briefedAt = segment.createdAt
         self.publishedAt = source.publishedAt

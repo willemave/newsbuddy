@@ -79,6 +79,43 @@ pub fn initialize_metadata(mut metadata: Map<String, Value>) -> Map<String, Valu
     metadata
 }
 
+/// The medium JPEG that belongs to a stored original, or `None` for remote images.
+///
+/// The name follows the original's, so a regenerated original can never match an older medium
+/// and the URL needs no version query.
+#[must_use]
+pub fn medium_image_url(image_url: &str) -> Option<String> {
+    let stem = image_url
+        .strip_prefix("/static/images/content/")?
+        .strip_suffix(".png")?;
+    (!stem.is_empty() && !stem.contains(['/', '?', '\\']))
+        .then(|| format!("/static/images/medium/{stem}.jpg"))
+}
+
+/// The unversioned original a content row shows, including rows from before image URLs were stored.
+#[must_use]
+pub fn stored_image_url(content_id: i64, runtime: &Map<String, Value>) -> Option<String> {
+    let url = runtime
+        .get("image_url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    url.map(str::to_owned).or_else(|| {
+        runtime
+            .get("image_generated_at")
+            .is_some_and(json_truthy)
+            .then(|| format!("/static/images/content/{content_id}.png"))
+    })
+}
+
+/// The recorded medium image, only while it still belongs to the current original.
+#[must_use]
+pub fn current_medium_image_url(content_id: i64, runtime: &Map<String, Value>) -> Option<String> {
+    let expected = medium_image_url(&stored_image_url(content_id, runtime)?)?;
+    (runtime.get("medium_image_url").and_then(Value::as_str) == Some(expected.as_str()))
+        .then_some(expected)
+}
+
 pub fn remove_field(metadata: &mut Map<String, Value>, key: &str) {
     metadata.remove(key);
     for namespace in ["domain", "processing"] {
@@ -352,6 +389,37 @@ mod tests {
         assert_eq!(runtime["summary"]["one_line"], "processing");
         assert_eq!(runtime["submitted_via"], "flat");
         assert!(summary_is_readable(&runtime, "article"));
+    }
+
+    #[test]
+    fn medium_image_is_shown_only_while_it_matches_the_original() {
+        let medium = |value: serde_json::Value| {
+            super::current_medium_image_url(7, &runtime_metadata(value.as_object().unwrap()))
+        };
+        assert_eq!(
+            medium(json!({"image_url": "/static/images/content/7-a.png",
+                "medium_image_url": "/static/images/medium/7-a.jpg"})),
+            Some("/static/images/medium/7-a.jpg".to_owned())
+        );
+        // The original was regenerated under a new name.
+        assert_eq!(
+            medium(json!({"image_url": "/static/images/content/7-b.png",
+                "medium_image_url": "/static/images/medium/7-a.jpg"})),
+            None
+        );
+        assert_eq!(
+            medium(json!({"image_url": "/static/images/content/7-a.png"})),
+            None
+        );
+        assert_eq!(
+            medium(json!({"image_generated_at": "2026-09-05T12:00:00Z",
+                "medium_image_url": "/static/images/medium/7.jpg"})),
+            Some("/static/images/medium/7.jpg".to_owned())
+        );
+        assert_eq!(
+            super::medium_image_url("https://cdn.example/static/images/content/7.png"),
+            None
+        );
     }
 
     #[test]

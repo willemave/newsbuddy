@@ -10,7 +10,8 @@ final class BriefingSourceCardTests: XCTestCase {
             publisher: "Latent Space",
             readingMinutes: 12,
             imageUrl: "https://cdn.example/hero.png",
-            thumbnailUrl: "https://cdn.example/thumb.png"
+            thumbnailUrl: "https://cdn.example/thumb.png",
+            mediumImageUrl: "https://cdn.example/medium.jpg"
         )
 
         let card = try XCTUnwrap(makeCard(sourceKeys: ["content:1"], sources: [source]))
@@ -24,6 +25,7 @@ final class BriefingSourceCardTests: XCTestCase {
         XCTAssertEqual(card.compactLength, "12m")
         XCTAssertEqual(card.imageURL?.absoluteString, "https://cdn.example/hero.png")
         XCTAssertEqual(card.thumbnailURL?.absoluteString, "https://cdn.example/thumb.png")
+        XCTAssertEqual(card.mediumImageURL?.absoluteString, "https://cdn.example/medium.jpg")
         XCTAssertEqual(card.briefedAt, Date(timeIntervalSince1970: 1_800_000_000))
     }
 
@@ -165,6 +167,25 @@ final class BriefingSourceCardTests: XCTestCase {
         )
     }
 
+    func testSourceFromBeforeMediumImagesStillDecodesAndMarkingReadKeepsTheMedium() throws {
+        let source = makeSource(
+            key: "content:1",
+            contentType: .article,
+            mediumImageUrl: "https://cdn.example/medium.jpg"
+        )
+        XCTAssertEqual(source.markedRead().mediumImageUrl, "https://cdn.example/medium.jpg")
+
+        var json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(source)) as? [String: Any]
+        )
+        XCTAssertNotNil(json.removeValue(forKey: "medium_image_url"))
+        let old = try JSONDecoder().decode(
+            APIBriefingSource.self,
+            from: JSONSerialization.data(withJSONObject: json)
+        )
+        XCTAssertNil(old.mediumImageUrl)
+    }
+
     private func passage(_ text: String) -> APIBriefingBlock {
         APIBriefingBlock(
             type: .passage, weight: nil,
@@ -186,7 +207,8 @@ final class BriefingSourceCardTests: XCTestCase {
         readingMinutes: Int? = nil,
         publishedAt: Date? = nil,
         imageUrl: String? = nil,
-        thumbnailUrl: String? = nil
+        thumbnailUrl: String? = nil,
+        mediumImageUrl: String? = nil
     ) -> APIBriefingSource {
         APIBriefingSource(
             sourceKey: key,
@@ -200,6 +222,7 @@ final class BriefingSourceCardTests: XCTestCase {
             url: nil,
             imageUrl: imageUrl,
             thumbnailUrl: thumbnailUrl,
+            mediumImageUrl: mediumImageUrl,
             publishedAt: publishedAt,
             contentType: contentType,
             durationSeconds: durationSeconds,

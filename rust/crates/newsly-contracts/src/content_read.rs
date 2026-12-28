@@ -187,6 +187,9 @@ pub struct ContentDetailResponse {
     pub news_summary: Option<String>,
     pub image_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    /// JPEG of the original at most 1280 px on its longest side; absent until it exists.
+    #[serde(default)]
+    pub medium_image_url: Option<String>,
     pub detected_feed: Option<DetectedFeed>,
     #[serde(default)]
     pub can_subscribe: bool,

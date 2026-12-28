@@ -2,7 +2,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 use chrono::NaiveDateTime;
-use newsly_db::content_metadata::set_field;
+use newsly_db::content_metadata::{
+    current_medium_image_url, medium_image_url, set_field, stored_image_url,
+};
 use newsly_providers::{ImageGenerationUsage, ImageGenerationUsageObserver};
 use serde_json::{Map, Value};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
@@ -83,6 +85,11 @@ pub(super) async fn apply_generated_image(
         "thumbnail_url",
         Value::String(plan.staged.thumbnail_url()),
     );
+    set_field(
+        &mut metadata,
+        "medium_image_url",
+        Value::String(plan.staged.medium_url()),
+    );
     set_field(&mut metadata, "artwork_status", Value::from("ready"));
     content.content_metadata = Value::Object(metadata);
     "completed".clone_into(&mut content.status);
@@ -151,6 +158,114 @@ async fn persist_locked_content(
     .execute(&mut **transaction)
     .await?;
     Ok(())
+}
+
+/// A stored original that has no medium image recorded for it.
+#[derive(Debug)]
+pub(super) struct MissingMediumImage {
+    pub(super) content_id: i64,
+    pub(super) image_url: String,
+    pub(super) medium_url: String,
+}
+
+impl MissingMediumImage {
+    fn find(content_id: i64, metadata: &Value) -> Option<Self> {
+        let runtime = runtime_metadata_view(metadata);
+        if current_medium_image_url(content_id, &runtime).is_some() {
+            return None;
+        }
+        let image_url = stored_image_url(content_id, &runtime)?;
+        let medium_url = medium_image_url(&image_url)?;
+        Some(Self {
+            content_id,
+            image_url,
+            medium_url,
+        })
+    }
+}
+
+/// One newest-first page of rows whose recorded medium does not match their original.
+#[derive(Debug)]
+pub(super) struct MissingMediumPage {
+    pub(super) images: Vec<MissingMediumImage>,
+    /// Continue below this row; `None` once every row was checked.
+    pub(super) next_before_id: Option<i64>,
+}
+
+pub(super) async fn load_missing_medium_images(
+    pool: &PgPool,
+    before_id: i64,
+) -> Result<MissingMediumPage, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (i64, Value)>(
+        r"
+        SELECT content.id::bigint, content.content_metadata
+        FROM contents AS content
+        CROSS JOIN LATERAL (
+            SELECT
+                COALESCE(
+                    content.content_metadata #>> '{domain,image_url}',
+                    content.content_metadata ->> 'image_url',
+                    '/static/images/content/' || content.id || '.png'
+                ) AS original,
+                COALESCE(
+                    content.content_metadata #>> '{domain,medium_image_url}',
+                    content.content_metadata ->> 'medium_image_url'
+                ) AS medium,
+                COALESCE(
+                    content.content_metadata #>> '{domain,image_generated_at}',
+                    content.content_metadata ->> 'image_generated_at'
+                ) AS generated_at
+        ) AS image
+        WHERE content.id < $1
+          AND content.content_type IN ('article', 'podcast')
+          AND image.generated_at IS NOT NULL
+          AND image.original LIKE '/static/images/content/%.png'
+          AND image.medium IS DISTINCT FROM regexp_replace(
+              image.original,
+              '^/static/images/content/(.*)[.]png$',
+              '/static/images/medium/\1.jpg'
+          )
+        ORDER BY content.id DESC
+        LIMIT 32
+        ",
+    )
+    .bind(before_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(MissingMediumPage {
+        next_before_id: rows.last().map(|(id, _)| *id),
+        images: rows
+            .iter()
+            .filter_map(|(id, metadata)| MissingMediumImage::find(*id, metadata))
+            .collect(),
+    })
+}
+
+/// Records a converted medium image unless the row has moved on to another original.
+pub(super) async fn record_medium_image(
+    pool: &PgPool,
+    medium: &MissingMediumImage,
+) -> Result<(), sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    let Some(content) = load_locked_content(&mut transaction, medium.content_id).await? else {
+        return Ok(());
+    };
+    let still_current = MissingMediumImage::find(content.id, &content.content_metadata)
+        .is_some_and(|current| current.medium_url == medium.medium_url);
+    if still_current {
+        let mut metadata = metadata_map(&content.content_metadata);
+        set_field(
+            &mut metadata,
+            "medium_image_url",
+            Value::String(medium.medium_url.clone()),
+        );
+        sqlx::query("UPDATE contents SET content_metadata = $2 WHERE id = $1::bigint")
+            .bind(content.id)
+            .bind(Value::Object(metadata))
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await
 }
 
 #[derive(Debug, Clone)]

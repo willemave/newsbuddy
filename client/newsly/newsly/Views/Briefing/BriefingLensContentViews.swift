@@ -147,7 +147,7 @@ final class BriefingLensRenderModel {
             BriefingEditorialGridLayout.Item(
                 sourceKey: model.card?.sourceKey ?? "segment:\(model.id)",
                 kind: model.card?.kind ?? .article,
-                hasArtwork: (model.card?.imageURL ?? model.card?.thumbnailURL) != nil,
+                hasArtwork: model.card?.artworkURL != nil,
                 lengthMinutes: model.card?.lengthMinutes,
                 summaryLength: model.segment.narrationText.count,
                 keyPointCount: model.card.flatMap { model.sourcesByKey[$0.sourceKey]?.keyPoints?.count } ?? 0,

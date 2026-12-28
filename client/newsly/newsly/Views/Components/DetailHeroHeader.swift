@@ -14,7 +14,11 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if content.contentType != .news, let url = ServerImageURL.resolve(content.imageUrl) {
-                imageHero(url, thumbnail: ServerImageURL.resolve(content.thumbnailUrl))
+                imageHero(
+                    original: url,
+                    medium: ServerImageURL.resolve(content.mediumImageUrl),
+                    thumbnail: ServerImageURL.resolve(content.thumbnailUrl)
+                )
             }
 
             Text(content.displayTitle)
@@ -43,19 +47,23 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
         .padding(.top, topPadding)
         .background(Color.surfacePrimary)
         .fullScreenCover(item: $selectedImageAsset) { asset in
-            FullImageView(imageURL: asset.imageURL, thumbnailURL: asset.thumbnailURL)
+            FullImageView(imageURL: asset.imageURL, thumbnailURL: asset.previewURL)
         }
     }
 
-    private func imageHero(_ url: URL, thumbnail: URL?) -> some View {
+    private func imageHero(original: URL, medium: URL?, thumbnail: URL?) -> some View {
         Button {
-            selectedImageAsset = DetailHeroImageAsset(imageURL: url, thumbnailURL: thumbnail)
+            selectedImageAsset = DetailHeroImageAsset(imageURL: original, previewURL: medium ?? thumbnail)
         } label: {
             Color.surfaceTertiary
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
                     GeometryReader { proxy in
-                        CachedAsyncImage(url: url, thumbnailUrl: thumbnail, targetSize: proxy.size) { image in
+                        CachedAsyncImage(
+                            url: medium ?? original,
+                            thumbnailUrl: thumbnail,
+                            targetSize: proxy.size
+                        ) { image in
                             image.resizable().scaledToFill()
                                 .frame(width: proxy.size.width, height: proxy.size.height)
                                 .overlay(Color.black.opacity(colorScheme == .dark ? 0.14 : 0))
@@ -134,7 +142,7 @@ struct DetailHeroHeader<ActionBar: View, PodcastControls: View>: View {
 
 private struct DetailHeroImageAsset: Identifiable {
     let imageURL: URL
-    let thumbnailURL: URL?
+    let previewURL: URL?
 
     var id: String { imageURL.absoluteString }
 }
