@@ -236,23 +236,25 @@ resolved_cli_version="$("${e2b_cli[@]}" --version)"
 
 templates_json="$("${e2b_cli[@]}" template list --format json)"
 template_json="$(jq -ce --arg alias "$template_name" '
-  [.[] | select((.aliases // []) | index($alias))]
+  [.[] | select((.names // .aliases // []) | any(. == $alias or endswith("/" + $alias)))]
   | if length == 1 then .[0]
     elif length == 0 then error("published alias was not returned by E2B")
     else error("published alias resolved to multiple E2B templates")
     end
 ' <<<"$templates_json")"
-jq -e '.templateID | type == "string" and length > 0' >/dev/null <<<"$template_json" ||
+template_id="$(jq -r '.templateId // .templateID // empty' <<<"$template_json")"
+[[ -n "$template_id" ]] ||
   die "E2B did not return a template ID for the published alias"
 
 receipt="$(jq -cn \
   --arg template_name "$template_name" \
+  --arg template_id "$template_id" \
   --arg cli "${cli_package}@${cli_version}" \
   --arg sdk "${sdk_package}@${sdk_version}" \
   --arg source_sha "$source_sha" \
   --arg dockerfile_sha256 "$dockerfile_sha256" \
   --argjson template "$template_json" \
-  '{status:"published", template_name:$template_name, template_id:$template.templateID, cli:$cli, sdk:$sdk, source_sha:$source_sha, dockerfile_sha256:$dockerfile_sha256, e2b:{cpu_count:$template.cpuCount, memory_mb:$template.memoryMB, envd_version:$template.envdVersion, created_at:$template.createdAt}}')"
+  '{status:"published", template_name:$template_name, template_id:$template_id, build_id:($template.buildId // null), cli:$cli, sdk:$sdk, source_sha:$source_sha, dockerfile_sha256:$dockerfile_sha256, e2b:{cpu_count:$template.cpuCount, memory_mb:$template.memoryMB, envd_version:$template.envdVersion, created_at:$template.createdAt, updated_at:($template.updatedAt // null)}}')"
 
 printf '%s\n' "$receipt"
 if [[ -n "$receipt_path" ]]; then
