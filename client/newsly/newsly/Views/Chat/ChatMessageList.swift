@@ -74,7 +74,7 @@ struct ChatMessageList: View {
                         .padding()
                     } else if !hasMessages {
                         emptyTimelineState
-                            .padding(.top, 40)
+                            .padding(.top, session?.articleTitle == nil ? 40 : 4)
                     } else {
                         if let session, let articleTitle = session.articleTitle {
                             ArticlePreviewCard(
@@ -114,7 +114,7 @@ struct ChatMessageList: View {
                 .animation(messageAnimation, value: timeline.last?.id)
                 .animation(messageAnimation, value: isShowingThinkingBubble)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(hasMessages ? .bottom : .top)
             .contentMargins(.bottom, 12, for: .scrollContent)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let distanceFromBottom =

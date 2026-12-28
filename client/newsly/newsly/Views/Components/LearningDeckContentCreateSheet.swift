@@ -4,15 +4,18 @@
 //
 
 import SwiftUI
+import os.log
+
+private let deckCreateLogger = Logger(subsystem: "com.newsly", category: "LearningDeckCreate")
 
 struct LearningDeckContentCreateSheet: View {
     let content: ContentDetail
     let focusRecorder: LearningDeckFocusRecorder
     let learningDeckService: LearningDeckService
     let onCreated: (LearningDeck) -> Void
-    let onNotice: (String, String) -> Void
 
     @State private var isSubmitting = false
+    @State private var showsCreateError = false
 
     var body: some View {
         LearningDeckCreateSheet(
@@ -21,6 +24,12 @@ struct LearningDeckContentCreateSheet: View {
             focusRecorder: focusRecorder,
             onCreate: createDeck
         )
+        .alert("Couldn’t create deck", isPresented: $showsCreateError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check your connection and try again.")
+        }
+        .interactiveDismissDisabled(isSubmitting)
     }
 
     @MainActor
@@ -38,7 +47,10 @@ struct LearningDeckContentCreateSheet: View {
         } catch where ClientFailure.classify(error) == .cancelled {
             return false
         } catch {
-            onNotice("Learning Deck", error.localizedDescription)
+            deckCreateLogger.error(
+                "Failed to create deck for contentId=\(content.id, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+            showsCreateError = true
             return false
         }
     }

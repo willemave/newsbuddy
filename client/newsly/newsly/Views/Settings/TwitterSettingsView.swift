@@ -4,13 +4,15 @@
 //
 
 import SwiftUI
+import os.log
+
+private let twitterSettingsLogger = Logger(subsystem: "com.newsly", category: "TwitterSettings")
 
 struct TwitterSettingsView: View {
     @Environment(AuthenticationController.self) private var authViewModel
     @Environment(RootDependencyFactory.self) private var dependencyFactory
     @Environment(XConnectionStore.self) private var xConnectionStore
-    @State private var showingAlert = false
-    @State private var alertMessage = ""
+    @State private var activeAlert: ViewAlert?
     @State private var isUpdatingXConnection = false
     @State private var showingConnectDisclosure = false
     @State private var showingDisconnectConfirmation = false
@@ -33,10 +35,17 @@ struct TwitterSettingsView: View {
         .background(Color.surfacePrimary)
         .navigationTitle("X / Twitter")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("X / Twitter", isPresented: $showingAlert) {
+        .alert(
+            activeAlert?.title ?? "",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { _ in
             Button("OK", role: .cancel) { }
-        } message: {
-            Text(alertMessage)
+        } message: { alert in
+            Text(alert.message)
         }
         .confirmationDialog(
             "Disconnect X?",
@@ -279,11 +288,16 @@ struct TwitterSettingsView: View {
             let user = try await dependencyFactory.authenticationService.getCurrentUser()
             authViewModel.updateUser(user)
             await xConnectionStore.refresh()
-            alertMessage = "X connected successfully."
-            showingAlert = true
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = "Failed to connect X: \(error.localizedDescription)"
-            showingAlert = true
+            twitterSettingsLogger.error(
+                "X connect failed: \(error.localizedDescription, privacy: .public)"
+            )
+            activeAlert = ViewAlert(
+                title: "Couldn’t connect X",
+                message: "Check your connection and try again."
+            )
         }
     }
 
@@ -298,11 +312,16 @@ struct TwitterSettingsView: View {
             let user = try await dependencyFactory.authenticationService.getCurrentUser()
             authViewModel.updateUser(user)
             await xConnectionStore.refresh()
-            alertMessage = "X disconnected."
-            showingAlert = true
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = "Failed to disconnect X: \(error.localizedDescription)"
-            showingAlert = true
+            twitterSettingsLogger.error(
+                "X disconnect failed: \(error.localizedDescription, privacy: .public)"
+            )
+            activeAlert = ViewAlert(
+                title: "Couldn’t disconnect X",
+                message: "Check your connection and try again."
+            )
         }
     }
 }

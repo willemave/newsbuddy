@@ -297,7 +297,7 @@ struct KnowledgeSavedRow: View {
     }
 }
 
-private struct KnowledgePreparationStatusSheet: View {
+struct KnowledgePreparationStatusSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let content: ContentSummary
@@ -308,6 +308,7 @@ private struct KnowledgePreparationStatusSheet: View {
     @State private var browserDestination: BrowserDestination?
     @State private var isReprocessing = false
     @State private var reprocessFailed = false
+    @State private var showingRemoveConfirmation = false
 
     private var isStalled: Bool {
         content.hasStalledKnowledgePreparation
@@ -323,20 +324,20 @@ private struct KnowledgePreparationStatusSheet: View {
         }
         switch content.savedLibraryItemState {
         case .processing: return "Still preparing"
-        case .unavailable: return "Couldn't prepare"
+        case .unavailable: return "Couldn’t prepare"
         case .ready: return "Ready to read"
         }
     }
 
     private var message: String {
         if isStalled {
-            return "This save has been preparing for over a day. Reprocess to start it over."
+            return "This save has been preparing for over a day."
         }
         switch content.savedLibraryItemState {
         case .processing:
-            return "This usually takes a minute or two. You can read the original in the meantime."
+            return "This usually takes a minute or two."
         case .unavailable:
-            return "Reprocess to run the full preparation again, or read the original source."
+            return "Try preparing it again, or open the original."
         case .ready:
             return "This save is ready."
         }
@@ -351,31 +352,24 @@ private struct KnowledgePreparationStatusSheet: View {
     }
 
     var body: some View {
-        EditorialSheetContainer(fallbackHeight: 380) {
-            VStack(spacing: 0) {
+        EditorialSheetContainer(fallbackHeight: 280) {
+            VStack(alignment: .leading, spacing: 0) {
                 MiniSheetHeader(
                     title: title,
                     titleAccessibilityIdentifier: "knowledge.status.screen"
                 )
 
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(content.displayTitle)
-                            .font(.appControl.weight(.semibold))
-                            .foregroundStyle(Color.onSurface)
-                            .lineLimit(2)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(message)
+                        .font(.appSubheadline)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        Text(message)
+                    if reprocessFailed {
+                        Text("Couldn’t restart preparation. Try again.")
                             .font(.appSubheadline)
-                            .foregroundStyle(Color.onSurfaceSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if reprocessFailed {
-                            Text("Couldn't restart preparation. Try again.")
-                                .font(.appSubheadline)
-                                .foregroundStyle(Color.statusDestructive)
-                                .accessibilityIdentifier("knowledge.status.reprocess_error")
-                        }
+                            .foregroundStyle(Color.statusDestructive)
+                            .accessibilityIdentifier("knowledge.status.reprocess_error")
                     }
 
                     VStack(spacing: 0) {
@@ -395,19 +389,26 @@ private struct KnowledgePreparationStatusSheet: View {
                         HairlineRule()
                         MiniSheetOptionRow(
                             title: "Remove from Knowledge",
-                            subtitle: "Delete this save",
                             isDestructive: true,
                             disabled: isReprocessing,
                             accessibilityIdentifier: "knowledge.status.remove"
                         ) {
-                            onRemove()
-                            dismiss()
+                            showingRemoveConfirmation = true
                         }
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.bottom, 20)
             }
+        }
+        .alert("Remove this save?", isPresented: $showingRemoveConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                onRemove()
+                dismiss()
+            }
+        } message: {
+            Text("It will be removed from Knowledge.")
         }
         .sheet(item: $browserDestination) { destination in
             SafariView(url: destination.url)
@@ -419,7 +420,6 @@ private struct KnowledgePreparationStatusSheet: View {
         if canReprocess {
             MiniSheetOptionRow(
                 title: isReprocessing ? "Reprocessing…" : "Reprocess",
-                subtitle: "Run the full preparation again",
                 disabled: isReprocessing,
                 accessibilityIdentifier: "knowledge.status.reprocess"
             ) {
@@ -428,7 +428,6 @@ private struct KnowledgePreparationStatusSheet: View {
         } else {
             MiniSheetOptionRow(
                 title: "Check progress",
-                subtitle: "Refresh this save's status",
                 accessibilityIdentifier: "knowledge.status.refresh"
             ) {
                 onRefresh()

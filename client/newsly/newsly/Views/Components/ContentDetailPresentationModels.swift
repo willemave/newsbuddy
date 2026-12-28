@@ -26,6 +26,43 @@ struct ViewAlert: Identifiable {
     let message: String
 }
 
+enum ContentDetailAlert: Identifiable {
+    case notice(title: String, message: String)
+    case retryAudio(ContentDetail)
+    case retryDeckLookup(ContentDetail)
+
+    var id: String {
+        switch self {
+        case .notice(let title, let message):
+            "notice:\(title):\(message)"
+        case .retryAudio(let content):
+            "retryAudio:\(content.id)"
+        case .retryDeckLookup(let content):
+            "retryDeckLookup:\(content.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .notice(let title, _):
+            title
+        case .retryAudio:
+            "Couldn’t load audio"
+        case .retryDeckLookup:
+            "Couldn’t open deck"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .notice(_, let message):
+            message
+        case .retryAudio, .retryDeckLookup:
+            "Check your connection and try again."
+        }
+    }
+}
+
 enum DetailDesign {
     static let horizontalPadding: CGFloat = Spacing.appHorizontalMargin
     static let sectionSpacing: CGFloat = 20

@@ -29,7 +29,7 @@ struct SourceRow: View {
 
                 if let url {
                     Text(formattedURL(url))
-                        .font(.appCaption.monospacedDigit())
+                        .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineLimit(1)
                 }

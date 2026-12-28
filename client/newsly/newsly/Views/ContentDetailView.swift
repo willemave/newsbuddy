@@ -106,9 +106,6 @@ private struct ContentDetailContentView: View {
     @Environment(\.isInOpenDisplayPane) private var isInOpenDisplayPane
     @Environment(\.uprightPaneActions) private var uprightPaneActions
     @Environment(\.onDetailVisibleContentChange) private var onDetailVisibleContentChange
-    /// A chat requested from inside a sheet waits for that sheet to finish
-    /// dismissing, because only one sheet can present from a host at a time.
-    @State private var pendingChatRoute: ChatSessionRoute?
     /// The closed Duo's status column, when the device has one.
     @State private var statusGutter: SideStatusGutter?
     @Environment(AppLifecycle.self) private var lifecycle
@@ -122,11 +119,10 @@ private struct ContentDetailContentView: View {
     @State private var activeSheet: DetailSheetDestination?
     @State private var pendingSheetDestination: DetailSheetDestination?
     @State private var pendingShareOption: ShareContentOption?
-    @State private var activeAlert: ViewAlert?
+    @State private var activeAlert: ContentDetailAlert?
     @State private var activeReaderContent: ContentDetail?
     @State private var deckReader: LearningDeckReaderDestination?
     @State private var deckLookupTask: Task<Void, Never>?
-    @State private var showsDeckLookupError = false
     @State private var activeBrowserDestination: BrowserDestination?
     @State private var pendingScrollTarget: ContentDetailScrollTarget?
     @State private var handledActivationGeneration: UInt64?
@@ -337,6 +333,9 @@ private struct ContentDetailContentView: View {
             pendingScrollTarget = nil
             isScrolledPastTop = false
             cancelDeckLookup()
+            if case .retryAudio = activeAlert {
+                activeAlert = nil
+            }
             if let contentId = contentId(at: newIndex, context: "visible") {
                 onDetailVisibleContentChange?(contentId)
             }
@@ -389,30 +388,32 @@ private struct ContentDetailContentView: View {
             viewModel.suspendAutomaticReads()
             cancelDeckLookup()
         }
-        .alert(item: $activeAlert) { alert in
-            Alert(
-                title: Text(alert.title),
-                message: Text(alert.message),
-                dismissButton: .cancel(Text("OK"))
-            )
-        }
-        .alert("Learning Deck", isPresented: $showsDeckLookupError) {
-            Button("Try Again") {
-                if let content = viewModel.content {
+        .alert(
+            activeAlert?.title ?? "",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .notice:
+                Button("OK", role: .cancel) {}
+            case .retryAudio(let content):
+                Button("Cancel", role: .cancel) {}
+                Button("Try again") {
+                    Task { await handlePodcastAudio(for: content) }
+                }
+            case .retryDeckLookup(let content):
+                Button("Cancel", role: .cancel) {}
+                Button("Try again") {
                     openDeckAction(for: content)
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Couldn't look up the Learning Deck.")
+        } message: { alert in
+            Text(alert.message)
         }
         .sheet(item: $activeSheet, onDismiss: {
-            chatCoordinator.chatError = nil
-            if let route = pendingChatRoute {
-                pendingChatRoute = nil
-                attachedChat.present(route, host: attachedChatHost)
-                return
-            }
             guard !presentPendingSheetIfNeeded() else { return }
             presentPendingShareIfNeeded()
         }) {
@@ -512,10 +513,11 @@ private struct ContentDetailContentView: View {
                 rate: rate
             )
         } catch {
-            activeAlert = ViewAlert(
-                title: "Audio",
-                message: "Failed to load podcast audio: \(error.localizedDescription)"
+            guard navigationContext.contentId(at: currentIndex) == content.id else { return }
+            detailLogger.error(
+                "[Audio] Failed to load podcast audio contentId=\(content.id, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
             )
+            activeAlert = .retryAudio(content)
         }
     }
 
@@ -662,7 +664,7 @@ private struct ContentDetailContentView: View {
             } catch {
                 guard !Task.isCancelled,
                       navigationContext.contentId(at: currentIndex) == content.id else { return }
-                showsDeckLookupError = true
+                activeAlert = .retryDeckLookup(content)
             }
         }
     }
@@ -670,7 +672,9 @@ private struct ContentDetailContentView: View {
     private func cancelDeckLookup() {
         deckLookupTask?.cancel()
         deckLookupTask = nil
-        showsDeckLookupError = false
+        if case .retryDeckLookup = activeAlert {
+            activeAlert = nil
+        }
     }
 
     // MARK: - Sheets
@@ -699,9 +703,6 @@ private struct ContentDetailContentView: View {
                     learningDeckService: dependencyFactory.learningDeckService,
                     onCreated: { _ in
                         dependencyFactory.toastService.show("Deck started", type: .info, duration: 2)
-                    },
-                    onNotice: { title, message in
-                        activeAlert = ViewAlert(title: title, message: message)
                     }
                 )
             }
@@ -772,7 +773,13 @@ private struct ContentDetailContentView: View {
             if let route {
                 openAttachedChat(route)
             } else if let error = chatCoordinator.chatError {
-                activeAlert = ViewAlert(title: "Chat", message: error)
+                detailLogger.error(
+                    "[Chat] Failed to start chat contentId=\(content.id, privacy: .public) error=\(error, privacy: .public)"
+                )
+                activeAlert = .notice(
+                    title: "Couldn’t start chat",
+                    message: "Check your connection and try again."
+                )
             }
         }
     }
@@ -792,18 +799,12 @@ private struct ContentDetailContentView: View {
         }
     }
 
-    /// Opens the chat attached to this content. From inside a sheet it waits
-    /// for that sheet to dismiss; the sheet's `onDismiss` then presents it.
+    /// Opens the chat attached to this content.
     private func openAttachedChat(_ route: ChatSessionRoute?, host requestedHost: AttachedChatHost? = nil) {
         guard let route else { return }
         // Dig Deeper is async: if the reader closed while the chat was being
         // created, attach to this detail instead of an absent reader.
         let host = requestedHost == .reader && activeReaderContent == nil ? nil : requestedHost
-        if activeSheet != nil, host != .reader {
-            pendingChatRoute = route
-            activeSheet = nil
-            return
-        }
         attachedChat.present(route, host: host ?? attachedChatHost)
     }
 

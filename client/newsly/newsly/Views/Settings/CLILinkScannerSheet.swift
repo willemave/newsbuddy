@@ -34,34 +34,40 @@ struct CLILinkScannerSheet: View {
                             .foregroundStyle(Color.onSurfaceSecondary)
                             .multilineTextAlignment(.center)
 
-                        Button("Open Settings") {
+                        EditorialSheetPrimaryButton(title: "Open Settings") {
                             guard let url = URL(string: UIApplication.openSettingsURLString) else {
                                 return
                             }
                             UIApplication.shared.open(url)
                         }
-                        .buttonStyle(.glassProminent)
                     }
-                    .padding(24)
+                    .padding(Spacing.appHorizontalMargin)
                 }
             }
-            .navigationTitle("Link CLI")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Color.surfacePrimary.ignoresSafeArea())
+            .appNavigationTitle("Link CLI", accessibilityIdentifier: "settings.cli_link.sheet")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
                         dismiss()
                     }
+                    .font(.appControl.weight(.semibold))
+                    .foregroundStyle(Color.brandPrimary)
+                    .buttonStyle(.plain)
+                    .fixedSize()
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(24)
         .task {
             await requestCameraAccessIfNeeded()
         }
-        .alert("Camera Access", isPresented: $showingPermissionError) {
+        .alert("Camera access needed", isPresented: $showingPermissionError) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Camera access is unavailable. Enable it in Settings to scan CLI QR codes.")
+            Text("Enable camera access in Settings to scan CLI QR codes.")
         }
     }
 

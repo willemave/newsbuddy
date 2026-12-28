@@ -49,41 +49,25 @@ struct LearningDeckCreateSheet: View {
                 }
 
                 VStack(spacing: 4) {
-                    Button {
+                    EditorialSheetPrimaryButton(
+                        title: isSubmitting ? "Creating…" : "Create deck",
+                        disabled: !canSubmit,
+                        accessibilityIdentifier: "learning_deck.create.submit"
+                    ) {
                         Task {
                             let didCreate = await onCreate(normalizedInterestsText)
                             if didCreate {
                                 dismiss()
                             }
                         }
-                    } label: {
-                        Text(isSubmitting ? "Creating…" : "Create deck")
-                            .font(.appControl.weight(.semibold))
-                            .foregroundStyle(Color.surfacePrimary)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(
-                                Color.brandPrimary,
-                                in: RoundedRectangle(
-                                    cornerRadius: CornerRadius.control,
-                                    style: .continuous
-                                )
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmit)
-                    .opacity(canSubmit ? 1 : 0.65)
-                    .accessibilityIdentifier("learning_deck.create.submit")
 
-                    Button("Cancel") {
+                    EditorialSheetCancelButton(
+                        disabled: isSubmitting,
+                        accessibilityIdentifier: "learning_deck.create.cancel"
+                    ) {
                         dismiss()
                     }
-                    .font(.appSubheadline.weight(.medium))
-                    .foregroundStyle(Color.onSurfaceSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
-                    .disabled(isSubmitting)
-                    .accessibilityIdentifier("learning_deck.create.cancel")
                 }
             }
             .padding(.horizontal, Spacing.appHorizontalMargin)

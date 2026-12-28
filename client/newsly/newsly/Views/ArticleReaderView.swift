@@ -29,7 +29,6 @@ struct ArticleReaderView: View {
     @State private var webState: ArticleWebView.LoadState = .loading
     @State private var webReloadID = 0
     @State private var showsDeckCreate = false
-    @State private var deckNotice: ViewAlert?
     @AppStorage("articleReaderBodyFontSize", store: SharedContainer.userDefaults)
     private var storedBodyFontSize: Double = 18
 
@@ -111,21 +110,11 @@ struct ArticleReaderView: View {
                 learningDeckService: dependencyFactory.learningDeckService,
                 onCreated: { _ in
                     dependencyFactory.toastService.show("Deck started", type: .info, duration: 2)
-                },
-                onNotice: { title, message in
-                    deckNotice = ViewAlert(title: title, message: message)
                 }
             )
         }
         // The app's toast layer sits under this full-screen cover.
         .withToast(service: dependencyFactory.toastService)
-        .alert(item: $deckNotice) { notice in
-            Alert(
-                title: Text(notice.title),
-                message: Text(notice.message),
-                dismissButton: .cancel(Text("OK"))
-            )
-        }
     }
 
     private var readerText: some View {

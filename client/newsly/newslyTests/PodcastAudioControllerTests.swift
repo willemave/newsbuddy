@@ -162,6 +162,56 @@ final class PodcastAudioControllerTests: XCTestCase {
         XCTAssertNil(playbackService.speakingTarget)
     }
 
+    func testStaleFailureAfterCancellationDoesNotThrowOrClearRestartedLoading() async throws {
+        let content = try makeContent(id: 46)
+        let episode = makeEpisode(id: 146, contentID: content.id)
+        let service = DeferredPodcastAudioEpisodeService(
+            episodesByContentID: [content.id: episode],
+            deferredCreationContentIDs: [content.id]
+        )
+        let playbackService = makePlaybackService()
+        let controller = PodcastAudioController(
+            playbackService: playbackService,
+            audioEpisodeService: service
+        )
+
+        // Start generation 1.
+        let firstTask = Task { @MainActor in
+            try await controller.handleAudio(for: content, currentContentId: content.id)
+        }
+        let didBeginFirst = await waitUntil(attempts: 200) {
+            service.pendingCreationCount(for: content.id) == 1
+        }
+        XCTAssertTrue(didBeginFirst)
+
+        // Cancel generation 1, then immediately start generation 3 for the same content.
+        controller.stopIfSpeaking(forContentId: content.id)
+        XCTAssertFalse(controller.isLoading(for: content))
+
+        let restartedTask = Task { @MainActor in
+            try await controller.handleAudio(for: content, currentContentId: content.id)
+        }
+        let didBeginRestart = await waitUntil(attempts: 200) {
+            service.pendingCreationCount(for: content.id) == 2
+        }
+        XCTAssertTrue(didBeginRestart)
+        XCTAssertTrue(controller.isLoading(for: content))
+
+        // Fail generation 1 with a non-cancellation error: it must not throw or clear generation 3.
+        service.failOldestCreation(
+            for: content.id,
+            error: NSError(domain: "PodcastAudioControllerTests", code: 500)
+        )
+        try await firstTask.value
+        XCTAssertTrue(controller.isLoading(for: content))
+
+        // Now resolve generation 3 cleanly.
+        service.resolveCreation(for: content.id)
+        try await restartedTask.value
+        XCTAssertEqual(playbackService.speakingTarget, .audioEpisode(episode.id))
+        playbackService.stop()
+    }
+
     private func makePlaybackService() -> NarrationPlaybackService {
         let suiteName = "PodcastAudioControllerTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -248,7 +298,7 @@ private final class DeferredPodcastAudioEpisodeService: PodcastAudioEpisodeServi
     private let episodesByContentID: [Int: AudioEpisode]
     private let deferredCreationContentIDs: Set<Int>
     private let deferredStreamEpisodeIDs: Set<Int>
-    private var creationContinuations: [Int: CheckedContinuation<AudioEpisode, Error>] = [:]
+    private var creationContinuations: [Int: [CheckedContinuation<AudioEpisode, Error>]] = [:]
     private var streamContinuations: [Int: CheckedContinuation<AuthorizedMediaResource, Error>] = [:]
 
     private(set) var streamEpisodeIDs: [Int] = []
@@ -282,7 +332,11 @@ private final class DeferredPodcastAudioEpisodeService: PodcastAudioEpisodeServi
     }
 
     func isCreationPending(for contentID: Int) -> Bool {
-        creationContinuations[contentID] != nil
+        pendingCreationCount(for: contentID) > 0
+    }
+
+    func pendingCreationCount(for contentID: Int) -> Int {
+        creationContinuations[contentID]?.count ?? 0
     }
 
     func isStreamPending(for episodeID: Int) -> Bool {
@@ -294,7 +348,24 @@ private final class DeferredPodcastAudioEpisodeService: PodcastAudioEpisodeServi
             XCTFail("Missing episode fixture for content \(contentID)")
             return
         }
-        creationContinuations.removeValue(forKey: contentID)?.resume(returning: episode)
+        popOldestCreationContinuation(for: contentID)?.resume(returning: episode)
+    }
+
+    func failOldestCreation(for contentID: Int, error: Error) {
+        popOldestCreationContinuation(for: contentID)?.resume(throwing: error)
+    }
+
+    private func popOldestCreationContinuation(for contentID: Int) -> CheckedContinuation<AudioEpisode, Error>? {
+        guard var list = creationContinuations[contentID], !list.isEmpty else {
+            return nil
+        }
+        let first = list.removeFirst()
+        if list.isEmpty {
+            creationContinuations.removeValue(forKey: contentID)
+        } else {
+            creationContinuations[contentID] = list
+        }
+        return first
     }
 
     func resolveStream(for episodeID: Int) {
@@ -309,7 +380,7 @@ private final class DeferredPodcastAudioEpisodeService: PodcastAudioEpisodeServi
         }
         guard deferredCreationContentIDs.contains(contentID) else { return episode }
         return try await withCheckedThrowingContinuation { continuation in
-            creationContinuations[contentID] = continuation
+            creationContinuations[contentID, default: []].append(continuation)
         }
     }
 

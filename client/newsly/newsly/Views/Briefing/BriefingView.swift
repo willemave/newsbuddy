@@ -1,4 +1,7 @@
 import SwiftUI
+import os.log
+
+private let briefingViewLogger = Logger(subsystem: "com.newsly", category: "BriefingView")
 
 private struct BriefingMarkAllReadPrompt: Identifiable {
     let lensKey: String
@@ -10,14 +13,23 @@ private struct BriefingMarkAllReadPrompt: Identifiable {
 
 private enum BriefingViewAlert: Identifiable {
     case markAllRead(BriefingMarkAllReadPrompt)
-    case markAllReadFailed(categoryTitle: String, message: String)
+    case markAllReadFailed(BriefingMarkAllReadPrompt)
 
     var id: String {
         switch self {
         case .markAllRead(let prompt):
             return "mark-all-read:\(prompt.lensKey)"
-        case .markAllReadFailed(let categoryTitle, _):
-            return "mark-all-read-failed:\(categoryTitle)"
+        case .markAllReadFailed(let prompt):
+            return "mark-all-read-failed:\(prompt.lensKey)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .markAllRead(let prompt):
+            return "Mark all in “\(prompt.title)” as read?"
+        case .markAllReadFailed(let prompt):
+            return "Couldn’t mark “\(prompt.title)” as read"
         }
     }
 }
@@ -240,23 +252,32 @@ struct BriefingView: View {
                     .accessibilityIdentifier("briefing.category.mark_all.progress")
             }
         }
-        .alert(item: $activeAlert) { alert in
+        .alert(
+            activeAlert?.title ?? "",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { alert in
             switch alert {
             case .markAllRead(let prompt):
-                Alert(
-                    title: Text("Mark all in “\(prompt.title)” as read?"),
-                    message: Text(markAllReadMessage(for: prompt)),
-                    primaryButton: .destructive(Text("Mark All as Read")) {
-                        markAllSourcesRead(in: prompt)
-                    },
-                    secondaryButton: .cancel()
-                )
-            case .markAllReadFailed(let categoryTitle, let message):
-                Alert(
-                    title: Text("Couldn’t mark “\(categoryTitle)” as read"),
-                    message: Text(message),
-                    dismissButton: .default(Text("OK"))
-                )
+                Button("Mark all as read", role: .destructive) {
+                    markAllSourcesRead(in: prompt)
+                }
+                Button("Cancel", role: .cancel) {}
+            case .markAllReadFailed(let prompt):
+                Button("Cancel", role: .cancel) {}
+                Button("Try again") {
+                    markAllSourcesRead(in: prompt)
+                }
+            }
+        } message: { alert in
+            switch alert {
+            case .markAllRead(let prompt):
+                Text(markAllReadMessage(for: prompt))
+            case .markAllReadFailed:
+                Text("Check your connection and try again.")
             }
         }
         .sensoryFeedback(.success, trigger: markAllReadFeedbackTrigger)
@@ -302,8 +323,6 @@ struct BriefingView: View {
                         }
                     }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
             }
         }
         .sheet(isPresented: digSheetPresented) {
@@ -868,11 +887,13 @@ struct BriefingView: View {
             do {
                 try await viewModel.markAllSourcesRead(in: prompt.lensKey)
                 markAllReadFeedbackTrigger += 1
+            } catch where ClientFailure.classify(error) == .cancelled {
+                return
             } catch {
-                activeAlert = .markAllReadFailed(
-                    categoryTitle: prompt.title,
-                    message: error.localizedDescription
+                briefingViewLogger.error(
+                    "Mark all read failed lens=\(prompt.lensKey, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
                 )
+                activeAlert = .markAllReadFailed(prompt)
             }
         }
     }

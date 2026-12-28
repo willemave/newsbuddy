@@ -28,97 +28,79 @@ struct SourceDetailSheet: View {
         _limit = State(initialValue: config.limit.map(String.init) ?? "")
     }
 
+    private var sheetTitle: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        if let name = config.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return "Source details"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    // Info card
-                    infoCard
+                VStack(alignment: .leading, spacing: 24) {
+                    settingsGroup
 
                     if let stats = config.stats, stats.hasVisibleStats {
                         if let issue = stats.issueSummary {
-                            sourceIssueBanner(issue)
+                            sourceIssueNote(issue)
                         }
-                        statsCard(stats)
+                        activityGroup(stats)
                     }
 
-                    // Settings card
-                    settingsCard
-
-                    // Error message
                     if let error = viewModel.errorMessage {
-                        errorBanner(error)
+                        Text(error)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Color.statusDestructive)
                     }
 
-                    // Delete button
-                    deleteButton
-
-                    Spacer(minLength: 40)
+                    deleteRow
                 }
-                .padding()
+                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
-            .background(Color.surfacePrimary)
-            .navigationTitle("Source Details")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Color.surfacePrimary.ignoresSafeArea())
+            .appNavigationTitle(sheetTitle, accessibilityIdentifier: "source.detail.sheet")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { dismiss() }
+                        .font(.appControl)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .buttonStyle(.plain)
+                        .fixedSize()
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) {
                     saveButton
+                        .fixedSize()
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
-            .alert("Delete Source", isPresented: $showingDeleteAlert) {
+            .alert("Delete this source?", isPresented: $showingDeleteAlert) {
                 Button("Cancel", role: .cancel) { }
-                Button("Delete", role: .destructive) {
+                Button("Delete source", role: .destructive) {
                     Task {
                         await viewModel.deleteConfig(config)
                         dismiss()
                     }
                 }
             } message: {
-                Text("Are you sure you want to delete this source? This action cannot be undone.")
+                Text("This can’t be undone.")
             }
         }
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(24)
     }
 
-    // MARK: - Info Card
+    // MARK: - Settings Group
 
-    private var infoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Information")
-                .font(.appSubheadline.weight(.semibold))
-                .foregroundStyle(Color.onSurfaceSecondary)
-
-            HStack {
-                Text("Type")
-                    .font(.appControl)
-                    .foregroundStyle(Color.onSurface)
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    SourceTypeIcon(type: config.scraperType)
-                        .accessibilityHidden(true)
-                    Text(config.scraperType.capitalized)
-                        .font(.appSubheadline.monospacedDigit())
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                }
-            }
-        }
-        .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-    }
-
-    // MARK: - Settings Card
-
-    private var settingsCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Settings")
-                .font(.appSubheadline.weight(.semibold))
-                .foregroundStyle(Color.onSurfaceSecondary)
-
-            // Active toggle
+    private var settingsGroup: some View {
+        VStack(spacing: 0) {
             Button {
                 isActive.toggle()
             } label: {
@@ -134,152 +116,127 @@ struct SourceDetailSheet: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Active")
             .accessibilityValue(isActive ? "On" : "Off")
 
-            Divider()
+            HairlineRule()
 
-            // Display name
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Display Name")
-                    .font(.appFootnote)
-                    .foregroundStyle(Color.onSurfaceSecondary)
+            inlineFieldRow(
+                label: "Name",
+                placeholder: "Optional",
+                text: $displayName,
+                accessibilityLabel: "Display name"
+            )
 
-                FormTextField(
-                    placeholder: "Display Name",
-                    text: $displayName,
-                    backgroundColor: .surfacePrimary,
-                    accessibilityLabel: "Display name"
-                )
-                .font(.appControl)
-            }
+            HairlineRule()
 
-            // Feed URL
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Feed URL")
-                    .font(.appFootnote)
-                    .foregroundStyle(Color.onSurfaceSecondary)
+            inlineFieldRow(
+                label: "Feed URL",
+                placeholder: "https://…",
+                text: $feedURL,
+                keyboardType: .URL,
+                autocapitalize: false,
+                accessibilityLabel: "Feed URL"
+            )
 
-                FormTextField(
-                    placeholder: "Feed URL",
-                    text: $feedURL,
-                    keyboardType: .URL,
-                    textInputAutocapitalization: .never,
-                    autocorrectionDisabled: true,
-                    backgroundColor: .surfacePrimary,
-                    accessibilityLabel: "Feed URL"
-                )
-                .font(.appControl)
-            }
-
-            // Limit (podcasts only)
             if config.scraperType == APIScraperType.podcast_rss.rawValue {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Episode Limit (1-100)")
-                        .font(.appFootnote)
-                        .foregroundStyle(Color.onSurfaceSecondary)
-
-                    FormTextField(
-                        placeholder: "Optional",
-                        text: $limit,
-                        keyboardType: .numberPad,
-                        backgroundColor: .surfacePrimary,
-                        accessibilityLabel: "Episode limit"
-                    )
-                    .font(.appControl)
-                }
+                HairlineRule()
+                inlineFieldRow(
+                    label: "Episode limit",
+                    placeholder: "1–100",
+                    text: $limit,
+                    keyboardType: .numberPad,
+                    accessibilityLabel: "Episode limit"
+                )
             }
         }
-        .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
-    private func statsCard(_ stats: ScraperConfigStats) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Stats")
-                .font(.appSubheadline.weight(.semibold))
-                .foregroundStyle(Color.onSurfaceSecondary)
+    private func inlineFieldRow(
+        label: String,
+        placeholder: String,
+        text: Binding<String>,
+        keyboardType: UIKeyboardType = .default,
+        autocapitalize: Bool = true,
+        accessibilityLabel: String
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.appControl)
+                .foregroundStyle(Color.onSurface)
+                .fixedSize()
 
-            statLine("Items", value: "\(stats.totalCount)")
-            statLine("Ready", value: "\(stats.completedCount)")
-            statLine("Unread", value: "\(stats.unreadCount)")
-            statLine("Processing", value: "\(stats.processingCount)")
-            if stats.failedCount > 0 {
-                statLine("Needs Attention", value: "\(stats.failedCount)")
-            }
+            TextField(
+                accessibilityLabel,
+                text: text,
+                prompt: Text(placeholder).foregroundStyle(Color.onSurfaceTertiary)
+            )
+            .font(.appControl)
+            .foregroundStyle(Color.onSurfaceSecondary)
+            .multilineTextAlignment(.trailing)
+            .keyboardType(keyboardType)
+            .textInputAutocapitalization(autocapitalize ? .words : .never)
+            .autocorrectionDisabled(!autocapitalize)
+            .accessibilityLabel(accessibilityLabel)
+        }
+        .frame(minHeight: 48)
+    }
+
+    // MARK: - Activity Group
+
+    private func activityGroup(_ stats: ScraperConfigStats) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Activity")
+                .font(.appFootnote)
+                .foregroundStyle(Color.onSurfaceSecondary)
+                .padding(.bottom, 6)
+
+            statLine("Items", value: "\(stats.totalCount)", monospacedDigits: true)
+            HairlineRule()
+            statLine("Unread", value: "\(stats.unreadCount)", monospacedDigits: true)
 
             if let latestProcessed = formattedTimestamp(stats.latestProcessedDate) {
-                statLine("Last Processed", value: latestProcessed)
-            }
-            if let latestPublished = formattedTimestamp(stats.latestPublicationDate) {
-                statLine("Latest Published", value: latestPublished)
-            }
-            if let nextExpected = formattedTimestamp(stats.nextExpectedDate) {
-                statLine("Next Expected", value: nextExpected)
+                HairlineRule()
+                statLine("Last processed", value: latestProcessed)
             }
             if let cadence = stats.cadenceSummary {
+                HairlineRule()
                 statLine("Cadence", value: cadence)
             }
         }
-        .padding()
-        .background(Color.surfaceSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
-    // MARK: - Error Banner
-
-    private func sourceIssueBanner(_ issue: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Source needs attention", systemImage: "exclamationmark.triangle.fill")
+    private func sourceIssueNote(_ issue: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Source needs attention")
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.statusDestructive)
             Text(issue)
-                .font(.appControl)
-                .foregroundStyle(Color.onSurface)
-            Text("Update the source URL, pause the source, or remove it if these items aren't accessible.")
                 .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
     }
 
-    private func errorBanner(_ error: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.statusDestructive)
-                .accessibilityHidden(true)
+    // MARK: - Delete Row
 
-            Text(error)
-                .font(.appSubheadline)
-                .foregroundStyle(Color.onSurface)
-
-            Spacer()
-        }
-        .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
-    }
-
-    // MARK: - Delete Button
-
-    private var deleteButton: some View {
+    private var deleteRow: some View {
         Button(role: .destructive) {
             showingDeleteAlert = true
         } label: {
-            HStack {
-                Spacer()
-                Label("Delete Source", systemImage: "trash")
-                    .font(.appControl.weight(.medium))
-                Spacer()
-            }
-            .padding(.vertical, 12)
+            Text("Delete source")
+                .font(.sheetRowTitle)
+                .foregroundStyle(Color.statusDestructive)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(Color.statusDestructive)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("source.detail.delete")
     }
 
     // MARK: - Save Button
@@ -292,10 +249,16 @@ struct SourceDetailSheet: View {
                 ProgressView()
             } else {
                 Text("Save")
-                    .fontWeight(.semibold)
+                    .font(.appControl.weight(.semibold))
             }
         }
-        .disabled(isSaving || !hasChanges || feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !limitIsValid)
+        .buttonStyle(.plain)
+        .foregroundStyle(isSaveDisabled ? Color.onSurfaceTertiary : Color.brandPrimary)
+        .disabled(isSaveDisabled)
+    }
+
+    private var isSaveDisabled: Bool {
+        isSaving || !hasChanges || feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !limitIsValid
     }
 
     // MARK: - Helpers
@@ -336,17 +299,18 @@ struct SourceDetailSheet: View {
         }
     }
 
-    private func statLine(_ title: String, value: String) -> some View {
+    private func statLine(_ title: String, value: String, monospacedDigits: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .font(.appControl)
                 .foregroundStyle(Color.onSurface)
             Spacer()
             Text(value)
-                .font(.appSubheadline.monospacedDigit())
+                .font(monospacedDigits ? .appSubheadline.monospacedDigit() : .appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
                 .multilineTextAlignment(.trailing)
         }
+        .padding(.vertical, 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(value)")
     }

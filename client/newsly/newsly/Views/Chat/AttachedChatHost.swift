@@ -54,6 +54,8 @@ private struct AttachedChatHostModifier: ViewModifier {
                     .presentationDetents([.medium, .large])
                     .presentationContentInteraction(.scrolls)
                     .presentationDragIndicator(.visible)
+                    .presentationBackground(Color.surfacePrimary)
+                    .presentationCornerRadius(24)
             }
     }
 

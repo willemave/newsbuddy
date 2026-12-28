@@ -64,8 +64,10 @@ struct E2EVisualStateView: View {
             E2ELearningDeckReaderVisualState()
         case "assistant-source-activity":
             E2EAssistantSourceActivityVisualState()
-        case "modal-share", "modal-download", "modal-knowledge-actions", "modal-feedback", "modal-filters":
+        case "modal-share", "modal-download", "modal-feedback", "modal-filters":
             E2EMiniSheetVisualState(state: state)
+        case "modal-knowledge-status", "modal-chapters", "modal-dig", "modal-audio-error", "modal-news-thumb":
+            E2EModalReviewVisualState(state: state)
         case "briefing-tier-error":
             E2EBriefingTierErrorVisualState()
         case "briefing-tier-empty":
@@ -217,7 +219,6 @@ private struct E2EMiniSheetVisualState: View {
                         )
                     case "modal-feedback":
                         SettingsFeedbackSheet(onSubmit: { _ in })
-                            .editorialSheetPresentation()
                     case "modal-filters":
                         FilterSheet(
                             selectedContentType: $selectedContentType,
@@ -225,7 +226,6 @@ private struct E2EMiniSheetVisualState: View {
                             contentTypes: ["article", "podcast"],
                             availableDates: ["2026-10-04", "2026-10-03"]
                         )
-                        .editorialSheetPresentation()
                     default:
                         DetailShareSheet(
                             onQueueShare: { _ in },
@@ -381,8 +381,7 @@ private struct E2EDetailActionBarVisualState: View {
                 content: source,
                 focusRecorder: dependencyFactory.makeLearningDeckFocusRecorder(),
                 learningDeckService: dependencyFactory.learningDeckService,
-                onCreated: { _ in },
-                onNotice: { _, _ in }
+                onCreated: { _ in }
             )
         }
     }

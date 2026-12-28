@@ -475,15 +475,23 @@ final class NarrationPlaybackService {
             let errorDescription = item.error?.localizedDescription
             Task { @MainActor [weak self] in
                 guard let self, self.playbackSessionID == playbackSessionID else { return }
-                if let streamPlayer = self.streamPlayer {
-                    self.refreshBufferingState(for: streamPlayer)
-                }
                 self.logStreamItemStatus(
                     isReady: isReady,
                     isFailed: isFailed,
                     statusDescription: statusDescription,
                     errorDescription: errorDescription
                 )
+                if isFailed {
+                    self.handleStreamFailure(
+                        item: item,
+                        playbackSessionID: playbackSessionID,
+                        target: target
+                    )
+                    return
+                }
+                if let streamPlayer = self.streamPlayer {
+                    self.refreshBufferingState(for: streamPlayer)
+                }
             }
         }
     }

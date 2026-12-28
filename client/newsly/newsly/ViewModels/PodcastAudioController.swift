@@ -22,7 +22,7 @@ extension AudioEpisodeService: PodcastAudioEpisodeServicing {}
 final class PodcastAudioController {
     let playbackService: NarrationPlaybackService
 
-    private var loadingAudioEpisodeContentIds: Set<Int> = []
+    private var loadingAudioGenerationByContentId: [Int: Int] = [:]
     private var audioEpisodeByContentId: [Int: AudioEpisode] = [:]
     private var audioRequestGeneration = 0
     private let audioEpisodeService: any PodcastAudioEpisodeServicing
@@ -56,7 +56,7 @@ final class PodcastAudioController {
     }
 
     func isLoading(for content: ContentDetail) -> Bool {
-        if loadingAudioEpisodeContentIds.contains(content.id) {
+        if loadingAudioGenerationByContentId[content.id] != nil {
             return true
         }
         guard let target = target(for: content) else { return false }
@@ -100,7 +100,7 @@ final class PodcastAudioController {
     func stopIfSpeaking(forContentId contentId: Int?) {
         audioRequestGeneration += 1
         if let contentId {
-            loadingAudioEpisodeContentIds.remove(contentId)
+            loadingAudioGenerationByContentId.removeValue(forKey: contentId)
         }
         guard let contentId,
               let target = target(forContentId: contentId),
@@ -140,8 +140,12 @@ final class PodcastAudioController {
             "Flow started | contentId=\(content.id) type=\(content.contentType.rawValue, privacy: .public) rate=\(playbackRate)"
         )
 
-        loadingAudioEpisodeContentIds.insert(content.id)
-        defer { loadingAudioEpisodeContentIds.remove(content.id) }
+        loadingAudioGenerationByContentId[content.id] = requestGeneration
+        defer {
+            if loadingAudioGenerationByContentId[content.id] == requestGeneration {
+                loadingAudioGenerationByContentId.removeValue(forKey: content.id)
+            }
+        }
 
         do {
             let episode: AudioEpisode
@@ -184,6 +188,7 @@ final class PodcastAudioController {
         } catch where ClientFailure.classify(error) == .cancelled {
             return
         } catch {
+            guard requestGeneration == audioRequestGeneration else { return }
             podcastAudioLogger.error(
                 "Flow failed | contentId=\(content.id) elapsedMs=\(self.elapsedMilliseconds(since: startedAt)) error=\(error.localizedDescription, privacy: .public)"
             )

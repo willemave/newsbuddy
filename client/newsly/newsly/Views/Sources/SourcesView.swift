@@ -19,6 +19,12 @@ enum SourceListKind {
     }
 }
 
+private struct FeedTypeChoice: Identifiable {
+    let title: String
+    let value: String
+    var id: String { value }
+}
+
 private enum SourcesSheetDestination: Identifiable {
     case addSource
     case sourceDetail(ScraperConfig)
@@ -44,9 +50,9 @@ struct SourcesView: View {
     @State private var addSourceError: String?
     @State private var isAddingSource = false
     private let feedTypeOptions = [
-        FormChoiceOption(title: "Substack", value: APIScraperType.substack.rawValue),
-        FormChoiceOption(title: "RSS/Atom", value: APIScraperType.atom.rawValue),
-        FormChoiceOption(title: "YouTube", value: APIScraperType.youtube.rawValue),
+        FeedTypeChoice(title: "Substack", value: APIScraperType.substack.rawValue),
+        FeedTypeChoice(title: "RSS", value: APIScraperType.atom.rawValue),
+        FeedTypeChoice(title: "YouTube", value: APIScraperType.youtube.rawValue),
     ]
 
     init(kind: SourceListKind, viewModel: ScraperSettingsViewModel) {
@@ -90,7 +96,9 @@ struct SourcesView: View {
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.loadConfigsWithDeferredStats() }
-        .sheet(item: $activeSheet) { destination in
+        .sheet(item: $activeSheet, onDismiss: {
+            resetAddForm()
+        }) { destination in
             switch destination {
             case .addSource:
                 addSourceSheet
@@ -105,7 +113,7 @@ struct SourcesView: View {
     private var loadingView: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Loading sources...")
+            Text("Loading sources…")
                 .font(.appSubheadline)
                 .foregroundStyle(Color.onSurfaceSecondary)
         }
@@ -145,7 +153,7 @@ struct SourcesView: View {
                 .font(.appCaption)
                 .foregroundStyle(Color.onSurfaceSecondary)
             Spacer(minLength: 8)
-            Button("Try Again") {
+            Button("Try again") {
                 Task { await viewModel.loadConfigsWithDeferredStats() }
             }
             .font(.appCaption.weight(.semibold))
@@ -158,110 +166,134 @@ struct SourcesView: View {
     // MARK: - Add Source Sheet
 
     private var addSourceSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    if kind == .feed {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Type")
-                                .font(.appFootnote.weight(.semibold))
-                                .foregroundStyle(Color.onSurfaceSecondary)
+        EditorialSheetContainer(fallbackHeight: kind == .feed ? 350 : 340) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(kind == .feed ? "Add feed source" : "Add podcast source")
+                    .font(.appTitle3)
+                    .foregroundStyle(Color.onSurface)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("\(kind.prefix).add.sheet")
+                    .padding(.top, 22)
 
-                            FormChoicePillGroup(
-                                options: feedTypeOptions,
-                                selection: $newFeedType,
-                                font: .appSubheadline
-                            )
-                        }
-                    }
+                if kind == .feed {
+                    sourceTypeSegmentPicker
+                }
 
-                    // URL field
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Feed URL")
-                            .font(.appFootnote.weight(.semibold))
-                            .foregroundStyle(Color.onSurfaceSecondary)
+                VStack(spacing: 10) {
+                    sheetTextField(
+                        placeholder: kind == .feed ? "Feed URL" : "Podcast feed URL",
+                        text: $newFeedURL,
+                        keyboardType: .URL,
+                        autocapitalize: false,
+                        accessibilityLabel: kind == .feed ? "Feed URL" : "Podcast feed URL"
+                    )
 
-                        FormTextField(
-                            placeholder: kind == .feed ? "https://example.com/feed" : "https://example.com/podcast/feed",
-                            text: $newFeedURL,
-                            keyboardType: .URL,
-                            textInputAutocapitalization: .never,
-                            autocorrectionDisabled: true,
-                            accessibilityLabel: kind == .feed ? "Feed URL" : "Podcast feed URL"
-                        )
-                        .font(.appControl)
-                    }
-
-                    // Name field
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Display name")
-                            .font(.appFootnote.weight(.semibold))
-                            .foregroundStyle(Color.onSurfaceSecondary)
-
-                        FormTextField(
-                            placeholder: "Optional",
-                            text: $newFeedName,
-                            accessibilityLabel: "Display name"
-                        )
-                        .font(.appControl)
-                    }
+                    sheetTextField(
+                        placeholder: "Name (optional)",
+                        text: $newFeedName,
+                        accessibilityLabel: "Name, optional"
+                    )
 
                     if kind == .podcast {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Episode limit")
-                                .font(.appFootnote.weight(.semibold))
-                                .foregroundStyle(Color.onSurfaceSecondary)
-                            FormTextField(
-                                placeholder: "1-100, optional", text: $newLimit,
-                                keyboardType: .numberPad, accessibilityLabel: "Episode limit"
-                            )
-                            .font(.appControl)
-                        }
+                        sheetTextField(
+                            placeholder: "Episode limit (1–100, optional)",
+                            text: $newLimit,
+                            keyboardType: .numberPad,
+                            accessibilityLabel: "Episode limit, optional"
+                        )
                     }
-
-                    if let addSourceError {
-                        addSourceErrorBanner(addSourceError)
-                    }
-
-                    Spacer(minLength: 24)
                 }
-                .padding()
-            }
-            .background(Color.surfacePrimary)
-            .navigationTitle(kind == .feed ? "Add Feed Source" : "Add Podcast Source")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+
+                if let addSourceError {
+                    Text(addSourceError)
+                        .font(.appSubheadline)
+                        .foregroundStyle(Color.statusDestructive)
+                }
+
+                VStack(spacing: 4) {
+                    EditorialSheetPrimaryButton(
+                        title: isAddingSource ? "Adding…" : "Add source",
+                        disabled: isAddingSource || newFeedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        accessibilityIdentifier: "\(kind.prefix).add.submit"
+                    ) {
+                        Task { await submitAddSource() }
+                    }
+
+                    EditorialSheetCancelButton(
+                        disabled: isAddingSource,
+                        accessibilityIdentifier: "\(kind.prefix).add.cancel"
+                    ) {
                         resetAddForm()
                         activeSheet = nil
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        Task { await submitAddSource() }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(isAddingSource || newFeedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
             }
+            .padding(.horizontal, Spacing.appHorizontalMargin)
+            .padding(.bottom, 20)
         }
+        .disabled(isAddingSource)
+        .interactiveDismissDisabled(isAddingSource)
     }
 
-    private func addSourceErrorBanner(_ error: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.statusDestructive)
-                .accessibilityHidden(true)
-
-            Text(error)
-                .font(.appSubheadline)
-                .foregroundStyle(Color.onSurface)
-
-            Spacer()
+    private var sourceTypeSegmentPicker: some View {
+        HStack(spacing: 2) {
+            ForEach(feedTypeOptions) { option in
+                let isSelected = newFeedType == option.value
+                Button {
+                    newFeedType = option.value
+                } label: {
+                    Text(option.title)
+                        .font(.appSubheadline.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.onSurface : Color.onSurfaceSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(
+                            isSelected ? Color.surfaceTertiary : Color.clear,
+                            in: RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .padding()
-        .background(Color.statusDestructive.opacity(0.1), in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .padding(3)
+        .background(
+            Color.surfaceSecondary,
+            in: RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                .stroke(Color.outlineVariant, lineWidth: 1)
+        )
+    }
+
+    private func sheetTextField(
+        placeholder: String,
+        text: Binding<String>,
+        keyboardType: UIKeyboardType = .default,
+        autocapitalize: Bool = true,
+        accessibilityLabel: String
+    ) -> some View {
+        TextField(
+            accessibilityLabel,
+            text: text,
+            prompt: Text(placeholder).foregroundStyle(Color.onSurfaceTertiary)
+        )
+        .font(.appControl)
+        .foregroundStyle(Color.onSurface)
+        .keyboardType(keyboardType)
+        .textInputAutocapitalization(autocapitalize ? .words : .never)
+        .autocorrectionDisabled(!autocapitalize)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 46)
+        .background(
+            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                .fill(Color.surfacePrimary)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                .stroke(Color.outlineVariant, lineWidth: 1)
+        )
+        .accessibilityLabel(accessibilityLabel)
     }
 
     @MainActor
@@ -291,7 +323,7 @@ struct SourcesView: View {
         )
 
         guard didAdd else {
-            addSourceError = viewModel.errorMessage ?? "Failed to add source"
+            addSourceError = "Couldn’t add source. Check the URL and try again."
             return
         }
 

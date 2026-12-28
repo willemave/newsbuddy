@@ -7,12 +7,15 @@
 
 import SwiftUI
 import UIKit
+import os.log
+
+private let appLogger = Logger(subsystem: "com.newsly", category: "App")
 
 @main
 struct newslyApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var runtime: AppRuntime
-    @State private var cliLinkAlertMessage: String?
+    @State private var cliLinkAlert: ViewAlert?
 
     private let dependencyFactory: RootDependencyFactory
 
@@ -136,10 +139,14 @@ struct newslyApp: App {
             .onOpenURL { url in
                 handleIncomingURL(url)
             }
-            .alert("CLI Link", isPresented: cliLinkAlertIsPresented) {
+            .alert(
+                cliLinkAlert?.title ?? "",
+                isPresented: cliLinkAlertIsPresented,
+                presenting: cliLinkAlert
+            ) { _ in
                 Button("OK", role: .cancel) { }
-            } message: {
-                Text(cliLinkAlertMessage ?? "")
+            } message: { alert in
+                Text(alert.message)
             }
         }
     }
@@ -165,10 +172,10 @@ struct newslyApp: App {
 
     private var cliLinkAlertIsPresented: Binding<Bool> {
         Binding(
-            get: { cliLinkAlertMessage != nil },
+            get: { cliLinkAlert != nil },
             set: { isPresented in
                 if !isPresented {
-                    cliLinkAlertMessage = nil
+                    cliLinkAlert = nil
                 }
             }
         )
@@ -192,18 +199,29 @@ struct newslyApp: App {
 
         Task { @MainActor in
             guard case .authenticated = authViewModel.authState else {
-                cliLinkAlertMessage = "Sign in to Newsbuddy before linking the CLI."
+                cliLinkAlert = ViewAlert(
+                    title: "Sign in to link CLI",
+                    message: "Sign in to Newsbuddy, then open the link again."
+                )
                 return
             }
 
             do {
-                let response = try await dependencyFactory.cliLinkService.approve(
+                _ = try await dependencyFactory.cliLinkService.approve(
                     scannedCode: url.absoluteString,
                     deviceName: UIDevice.current.name
                 )
-                cliLinkAlertMessage = "CLI linked with key prefix \(response.keyPrefix)."
+                dependencyFactory.toastService.show("CLI linked", type: .info, duration: 2)
+            } catch where ClientFailure.classify(error) == .cancelled {
+                return
             } catch {
-                cliLinkAlertMessage = error.localizedDescription
+                appLogger.error(
+                    "CLI link URL approval failed: \(error.localizedDescription, privacy: .public)"
+                )
+                cliLinkAlert = ViewAlert(
+                    title: "Couldn’t link CLI",
+                    message: "Check your connection and try again."
+                )
             }
         }
     }

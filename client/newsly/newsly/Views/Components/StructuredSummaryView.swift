@@ -7,6 +7,9 @@
 
 import SwiftUI
 import UIKit
+import os.log
+
+private let structuredSummaryLogger = Logger(subsystem: "com.newsly", category: "StructuredSummary")
 
 // MARK: - Design Tokens
 private enum SummaryDesign {
@@ -24,7 +27,7 @@ struct StructuredSummaryView: View {
     @State private var isCounterArgsExpanded = false
     @Environment(AttachedChatController.self) private var attachedChat: AttachedChatController?
     @Environment(\.attachedChatHost) private var attachedChatHost
-    @State private var topicChatError: String?
+    @State private var showsTopicChatError = false
 
     var body: some View {
         let hasQuotes = !summary.quotes.isEmpty
@@ -122,15 +125,12 @@ struct StructuredSummaryView: View {
             }
         }
         .alert(
-            "Couldn't Start Chat",
-            isPresented: Binding(
-                get: { topicChatError != nil },
-                set: { if !$0 { topicChatError = nil } }
-            )
+            "Couldn’t start chat",
+            isPresented: $showsTopicChatError
         ) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(topicChatError ?? "Please try again.")
+            Text("Check your connection and try again.")
         }
     }
 
@@ -269,8 +269,13 @@ struct StructuredSummaryView: View {
     private func startChatSession(topic: String) async -> ChatSessionSummary? {
         do {
             return try await startTopicSession(topic)
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return nil
         } catch {
-            topicChatError = error.localizedDescription
+            structuredSummaryLogger.error(
+                "Topic chat start failed: \(error.localizedDescription, privacy: .public)"
+            )
+            showsTopicChatError = true
             return nil
         }
     }

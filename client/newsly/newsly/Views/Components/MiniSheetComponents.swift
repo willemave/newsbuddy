@@ -8,32 +8,49 @@ import SwiftUI
 struct MiniSheetHeader: View {
     private let title: String
     private let titleAccessibilityIdentifier: String
+    private let trailingActionTitle: String?
+    private let trailingAction: (() -> Void)?
 
     init(
         title: String,
-        titleAccessibilityIdentifier: String
+        titleAccessibilityIdentifier: String,
+        trailingActionTitle: String? = nil,
+        trailingAction: (() -> Void)? = nil
     ) {
         self.title = title
         self.titleAccessibilityIdentifier = titleAccessibilityIdentifier
+        self.trailingActionTitle = trailingActionTitle
+        self.trailingAction = trailingAction
     }
 
     var body: some View {
-        Text(title)
-            .font(.appTitle3)
-            .foregroundStyle(Color.onSurface)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier(titleAccessibilityIdentifier)
-            .padding(.horizontal, Spacing.appHorizontalMargin)
-            .padding(.top, 22)
-            .padding(.bottom, 10)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .font(.appTitle3)
+                .foregroundStyle(Color.onSurface)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(titleAccessibilityIdentifier)
+
+            if let trailingActionTitle, let trailingAction {
+                Button(trailingActionTitle, action: trailingAction)
+                    .font(.appControl.weight(.semibold))
+                    .foregroundStyle(Color.brandPrimary)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.horizontal, Spacing.appHorizontalMargin)
+        .padding(.top, 22)
+        .padding(.bottom, 10)
     }
 }
 
 struct MiniSheetOptionRow: View {
     private let title: String
-    private let subtitle: String
-    private let badge: String?
+    private let subtitle: String?
+    private let isSelected: Bool
     private let isDestructive: Bool
     private let disabled: Bool
     private let accessibilityIdentifier: String?
@@ -41,8 +58,8 @@ struct MiniSheetOptionRow: View {
 
     init(
         title: String,
-        subtitle: String,
-        badge: String? = nil,
+        subtitle: String? = nil,
+        isSelected: Bool = false,
         isDestructive: Bool = false,
         disabled: Bool = false,
         accessibilityIdentifier: String? = nil,
@@ -50,7 +67,7 @@ struct MiniSheetOptionRow: View {
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.badge = badge
+        self.isSelected = isSelected
         self.isDestructive = isDestructive
         self.disabled = disabled
         self.accessibilityIdentifier = accessibilityIdentifier
@@ -66,22 +83,22 @@ struct MiniSheetOptionRow: View {
                         .foregroundStyle(isDestructive ? Color.statusDestructive : Color.onSurface)
                         .multilineTextAlignment(.leading)
 
-                    Text(subtitle)
-                        .font(.sheetRowSubtitle)
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.sheetRowSubtitle)
+                            .foregroundStyle(Color.onSurfaceSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
 
                 Spacer(minLength: 0)
 
-                if let badge {
-                    Text(badge)
-                        .font(.appFootnote.weight(.semibold))
-                        .foregroundStyle(Color.onSurfaceSecondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(Color.surfaceTertiary, in: Capsule())
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.appSymbol(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.brandPrimary)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.vertical, 12)
@@ -95,6 +112,50 @@ struct MiniSheetOptionRow: View {
     }
 }
 
+struct EditorialSheetPrimaryButton: View {
+    let title: String
+    var disabled: Bool = false
+    var accessibilityIdentifier: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.appControl.weight(.semibold))
+                .foregroundStyle(disabled ? Color.onSurfaceTertiary : Color.surfacePrimary)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(
+                    disabled ? Color.surfaceTertiary : Color.brandPrimary,
+                    in: RoundedRectangle(
+                        cornerRadius: CornerRadius.control,
+                        style: .continuous
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityIdentifier(ifPresent: accessibilityIdentifier)
+    }
+}
+
+struct EditorialSheetCancelButton: View {
+    var title: String = "Cancel"
+    var disabled: Bool = false
+    var accessibilityIdentifier: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .font(.appSubheadline.weight(.medium))
+            .foregroundStyle(Color.onSurfaceSecondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .accessibilityIdentifier(ifPresent: accessibilityIdentifier)
+    }
+}
+
 /// Content-fitted compact modal container shared by editorial action sheets.
 /// Measures its natural content height so short sheets end cleanly below the
 /// last control instead of leaving half a sheet empty, while keeping `.large`
@@ -105,23 +166,27 @@ struct MiniSheetOptionRow: View {
 /// top-right cutout when expanded.
 struct EditorialSheetContainer<Content: View>: View {
     private let fallbackHeight: CGFloat
+    private let maxCompactHeight: CGFloat
     @ViewBuilder private let content: () -> Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var measuredContentHeight: CGFloat?
     @State private var selectedDetent: PresentationDetent
 
     init(
         fallbackHeight: CGFloat = 300,
+        maxCompactHeight: CGFloat = 520,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.fallbackHeight = fallbackHeight
+        self.maxCompactHeight = maxCompactHeight
         self.content = content
         _selectedDetent = State(initialValue: .height(fallbackHeight))
     }
 
     private var compactDetent: PresentationDetent {
-        .height(ceil(measuredContentHeight ?? fallbackHeight))
+        .height(min(ceil(measuredContentHeight ?? fallbackHeight), maxCompactHeight))
     }
 
     private var detents: Set<PresentationDetent> {
@@ -129,7 +194,9 @@ struct EditorialSheetContainer<Content: View>: View {
     }
 
     private var ignoresTrailingSafeArea: Bool {
-        !dynamicTypeSize.isAccessibilitySize && selectedDetent != .large
+        verticalSizeClass != .compact
+            && !dynamicTypeSize.isAccessibilitySize
+            && selectedDetent != .large
     }
 
     var body: some View {
@@ -139,11 +206,13 @@ struct EditorialSheetContainer<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     ceil(proxy.size.height)
                 } action: { _, height in
-                    guard height > 0, height != measuredContentHeight else { return }
+                    guard height > 0 else { return }
+                    let clamped = min(height, maxCompactHeight)
+                    guard clamped != measuredContentHeight else { return }
                     let previousCompact = compactDetent
-                    measuredContentHeight = height
+                    measuredContentHeight = clamped
                     if !dynamicTypeSize.isAccessibilitySize && selectedDetent == previousCompact {
-                        selectedDetent = .height(height)
+                        selectedDetent = .height(clamped)
                     }
                 }
         }
@@ -158,43 +227,5 @@ struct EditorialSheetContainer<Content: View>: View {
         .onChange(of: dynamicTypeSize.isAccessibilitySize, initial: true) { _, isAccessibility in
             selectedDetent = isAccessibility ? .large : compactDetent
         }
-    }
-}
-
-/// Compact modal presentation for sheets that do not yet use `EditorialSheetContainer`.
-struct EditorialSheetPresentationModifier: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private let mediumDetent: PresentationDetent
-    @State private var selectedDetent: PresentationDetent
-
-    init(mediumDetent: PresentationDetent = .medium) {
-        self.mediumDetent = mediumDetent
-        _selectedDetent = State(initialValue: mediumDetent)
-    }
-
-    private var detents: Set<PresentationDetent> {
-        dynamicTypeSize.isAccessibilitySize ? [.large] : [mediumDetent, .large]
-    }
-
-    private var ignoresTrailingSafeArea: Bool {
-        !dynamicTypeSize.isAccessibilitySize && selectedDetent != .large
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .ignoresSafeArea(.container, edges: ignoresTrailingSafeArea ? .trailing : [])
-            .presentationDetents(detents, selection: $selectedDetent)
-            .presentationContentInteraction(.scrolls)
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(24)
-            .onChange(of: dynamicTypeSize.isAccessibilitySize) { _, isAccessibility in
-                selectedDetent = isAccessibility ? .large : mediumDetent
-            }
-    }
-}
-
-extension View {
-    func editorialSheetPresentation(mediumDetent: PresentationDetent = .medium) -> some View {
-        modifier(EditorialSheetPresentationModifier(mediumDetent: mediumDetent))
     }
 }

@@ -6,6 +6,9 @@
 import SwiftUI
 import UIKit
 import AuthenticationServices
+import os.log
+
+private let settingsLogger = Logger(subsystem: "com.newsly", category: "Settings")
 
 private enum SettingsSheetDestination: String, Identifiable {
     #if DEBUG && targetEnvironment(simulator)
@@ -13,6 +16,7 @@ private enum SettingsSheetDestination: String, Identifiable {
     #endif
     case cliLinkScanner
     case feedback
+    case markAllRead
 
     var id: String { rawValue }
 }
@@ -24,9 +28,8 @@ struct SettingsView: View {
     @Environment(XConnectionStore.self) private var xConnectionStore
     @Environment(RootDependencyFactory.self) private var dependencyFactory
     private let showsDismissButton: Bool
-    @State private var showingAlert = false
-    @State private var alertMessage = ""
-    @State private var showMarkAllDialog = false
+    @State private var activeAlert: ViewAlert?
+    @State private var pendingAlert: ViewAlert?
     @State private var isProcessingMarkAll = false
     @State private var activeSheet: SettingsSheetDestination?
     @State private var isApprovingCLILink = false
@@ -62,7 +65,7 @@ struct SettingsView: View {
                 onSignOut: authViewModel.logout,
                 onDeleteAccount: { showingDeleteAccountConfirmation = true },
                 onGiveFeedback: { activeSheet = .feedback },
-                onMarkAll: { showMarkAllDialog = true },
+                onMarkAll: { activeSheet = .markAllRead },
                 onOpenDebugMenu: openDebugMenu
             )
             .readingWidth()
@@ -88,37 +91,36 @@ struct SettingsView: View {
                 .sharedBackgroundVisibility(.hidden)
             }
         }
-        .alert("Settings", isPresented: $showingAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(alertMessage)
-        }
         .alert(
-            "Mark all as read",
-            isPresented: $showMarkAllDialog,
-        ) {
-            ForEach(MarkAllTarget.allCases, id: \.self) { target in
-                Button(target.buttonTitle) {
-                    Task { await markAllContent(for: target) }
-                }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("Choose which unread content should be marked as read.")
+            activeAlert?.title ?? "",
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { if !$0 { activeAlert = nil } }
+            ),
+            presenting: activeAlert
+        ) { _ in
+            Button("OK", role: .cancel) { }
+        } message: { alert in
+            Text(alert.message)
         }
         .confirmationDialog(
             "Permanently delete your account?",
             isPresented: $showingDeleteAccountConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Delete Account", role: .destructive) {
+            Button("Delete account", role: .destructive) {
                 Task { await deleteAccount() }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("You will confirm with Apple. Newsbuddy will revoke connected services and permanently remove your account, content, conversations, and generated files.")
         }
-        .sheet(item: $activeSheet) { destination in
+        .sheet(item: $activeSheet, onDismiss: {
+            if let alert = pendingAlert {
+                pendingAlert = nil
+                activeAlert = alert
+            }
+        }) { destination in
             switch destination {
             #if DEBUG && targetEnvironment(simulator)
             case .debugMenu:
@@ -134,6 +136,11 @@ struct SettingsView: View {
             case .feedback:
                 SettingsFeedbackSheet { message in
                     try await submitFeedback(message: message)
+                }
+            case .markAllRead:
+                SettingsMarkAllReadSheet { target in
+                    activeSheet = nil
+                    Task { await markAllContent(for: target) }
                 }
             }
         }
@@ -161,9 +168,16 @@ struct SettingsView: View {
                 readingExperience
             )
             authViewModel.updateUser(updatedUser)
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = "Could not update News Layout: \(error.localizedDescription)"
-            showingAlert = true
+            settingsLogger.error(
+                "Failed to update news layout: \(error.localizedDescription, privacy: .public)"
+            )
+            activeAlert = ViewAlert(
+                title: "Couldn’t update news layout",
+                message: "Check your connection and try again."
+            )
         }
     }
 
@@ -178,9 +192,16 @@ struct SettingsView: View {
         } catch let authorizationError as ASAuthorizationError
             where authorizationError.code == .canceled {
             return
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = "Account deletion failed: \(error.localizedDescription)"
-            showingAlert = true
+            settingsLogger.error(
+                "Account deletion failed: \(error.localizedDescription, privacy: .public)"
+            )
+            activeAlert = ViewAlert(
+                title: "Couldn’t delete account",
+                message: "Check your connection and try again."
+            )
         }
     }
 
@@ -192,24 +213,33 @@ struct SettingsView: View {
         defer { isApprovingCLILink = false }
 
         do {
-            let response = try await dependencyFactory.cliLinkService.approve(
+            _ = try await dependencyFactory.cliLinkService.approve(
                 scannedCode: scannedCode,
                 deviceName: UIDevice.current.name
             )
             activeSheet = nil
-            alertMessage = "CLI linked with key prefix \(response.keyPrefix)."
-            showingAlert = true
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = error.localizedDescription
-            showingAlert = true
+            settingsLogger.error(
+                "CLI link approval failed: \(error.localizedDescription, privacy: .public)"
+            )
+            let failureAlert = ViewAlert(
+                title: "Couldn’t link CLI",
+                message: "Check your connection and try again."
+            )
+            if activeSheet != nil {
+                pendingAlert = failureAlert
+                activeSheet = nil
+            } else {
+                activeAlert = failureAlert
+            }
         }
     }
 
     @MainActor
     private func submitFeedback(message: String) async throws {
         try await dependencyFactory.feedbackService.submit(message: message)
-        alertMessage = "Thanks for the feedback."
-        showingAlert = true
     }
 
     @MainActor
@@ -222,20 +252,50 @@ struct SettingsView: View {
         do {
             if let response = try await dependencyFactory.contentService.markAllAsRead(
                 contentType: target.rawValue
-            ) {
-                if response.markedCount > 0 {
-                    await badgeStatsStore.refreshStats()
-                    alertMessage = "Marked \(response.markedCount) \(target.description(for: response.markedCount)) as read."
-                } else {
-                    alertMessage = "No unread \(target.description(for: 0)) found."
-                }
-            } else {
-                alertMessage = "No unread \(target.description(for: 0)) found."
+            ), response.markedCount > 0 {
+                await badgeStatsStore.refreshStats()
             }
+        } catch where ClientFailure.classify(error) == .cancelled {
+            return
         } catch {
-            alertMessage = "Failed to mark as read: \(error.localizedDescription)"
+            settingsLogger.error(
+                "Failed to mark all \(target.rawValue, privacy: .public) as read: \(error.localizedDescription, privacy: .public)"
+            )
+            activeAlert = ViewAlert(
+                title: "Couldn’t mark as read",
+                message: "Check your connection and try again."
+            )
         }
+    }
+}
 
-        showingAlert = true
+private struct SettingsMarkAllReadSheet: View {
+    let onSelect: (MarkAllTarget) -> Void
+
+    var body: some View {
+        EditorialSheetContainer(fallbackHeight: 230) {
+            VStack(alignment: .leading, spacing: 0) {
+                MiniSheetHeader(
+                    title: "Mark all as read",
+                    titleAccessibilityIdentifier: "settings.mark_all.title"
+                )
+
+                VStack(spacing: 0) {
+                    ForEach(Array(MarkAllTarget.allCases.enumerated()), id: \.element.id) { index, target in
+                        if index > 0 {
+                            HairlineRule()
+                        }
+                        MiniSheetOptionRow(
+                            title: target.choiceTitle,
+                            accessibilityIdentifier: "settings.mark_all.\(target.rawValue)"
+                        ) {
+                            onSelect(target)
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.bottom, 12)
+            }
+        }
     }
 }

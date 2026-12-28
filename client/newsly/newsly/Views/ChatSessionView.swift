@@ -81,6 +81,7 @@ private struct ChatSessionContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.persistentBottomChromeInset) private var persistentBottomChromeInset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isInOpenDisplayPane) private var isInOpenDisplayPane
 
     private let lifecycle: AppLifecycle
     private let route: ChatSessionRoute
@@ -144,6 +145,7 @@ private struct ChatSessionContent: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 bottomDock
             }
+            .background(Color.surfacePrimary.ignoresSafeArea())
             .offset(x: edgeBackDragOffset)
             .animation(
                 edgeBackDragOffset == 0
@@ -230,47 +232,68 @@ private struct ChatSessionContent: View {
 
     private var chatHeader: some View {
         HStack(spacing: 12) {
-            if isAttached {
-                // Leading, like the back button it replaces: on the open
-                // display the trailing corner sits under the floating clock.
+            if isAttached && isInOpenDisplayPane {
+                // On the open display, the trailing corner sits under the
+                // floating clock, so keep the close control leading there.
                 attachedCloseButton
-            } else {
+            } else if !isAttached {
                 FloatingBackButton(style: .surface) {
                     closeChat()
                 }
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text((viewModel.session ?? route.session)?.displayTitle ?? "Chat")
+                let session = viewModel.session ?? route.session
+                let headerTitle = session?.displayTitle ?? "Chat"
+                Text(headerTitle)
                     .font(.appHeadline)
                     .foregroundStyle(Color.onSurface)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .accessibilityIdentifier("chat.header")
 
-                if let session = viewModel.session ?? route.session {
-                    Text(session.displaySubtitle ?? session.providerDisplayName)
+                if let subtitle = deduplicatedHeaderSubtitle(for: session, title: headerTitle) {
+                    Text(subtitle)
                         .font(.appCaption)
                         .foregroundStyle(Color.onSurfaceSecondary)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isAttached && !isInOpenDisplayPane {
+                attachedCloseButton
+            }
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .padding(.vertical, 8)
+        .padding(.top, isAttached ? 16 : 8)
+        .padding(.bottom, 8)
+        .background(Color.surfacePrimary)
         .accessibilityElement(children: .contain)
+    }
+
+    private func deduplicatedHeaderSubtitle(
+        for session: ChatSessionSummary?,
+        title: String
+    ) -> String? {
+        guard let session else { return nil }
+        let candidate = (session.displaySubtitle ?? session.providerDisplayName)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty else { return nil }
+        let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard candidate.caseInsensitiveCompare(normalizedTitle) != .orderedSame else {
+            return nil
+        }
+        return candidate
     }
 
     private var attachedCloseButton: some View {
         Button(action: closeChat) {
             Image(systemName: "xmark")
-                .font(.appSymbol(size: 15, weight: .semibold))
-                .foregroundStyle(Color.onSurface)
-                .frame(width: DetailDesign.floatingBackButtonSize, height: DetailDesign.floatingBackButtonSize)
-                .background(Color.surfaceSecondary, in: Circle())
-                .overlay(Circle().strokeBorder(Color.outlineVariant, lineWidth: 1))
-                .contentShape(Circle())
+                .font(.appSymbol(size: 17, weight: .medium))
+                .foregroundStyle(Color.onSurfaceSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close chat")

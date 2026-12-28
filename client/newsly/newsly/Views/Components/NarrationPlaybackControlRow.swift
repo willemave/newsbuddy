@@ -34,8 +34,8 @@ struct NarrationPlaybackSnapshot: Equatable {
         self.isPreparing = isWaiting
         self.isPlaying = isCurrentTarget && playbackService.isSpeaking && !isWaiting
         self.canSeek = isCurrentTarget && !isWaiting && progressState.duration > 0
-        self.currentTime = progressState.currentTime
-        self.duration = progressState.duration
+        self.currentTime = isCurrentTarget ? progressState.currentTime : 0
+        self.duration = isCurrentTarget ? progressState.duration : 0
         self.progress = canSeek
             ? min(max(progressState.currentTime / progressState.duration, 0), 1)
             : 0
@@ -94,7 +94,6 @@ struct NarrationLoadingRing: View {
 
     let diameter: CGFloat
     var iconSize: CGFloat? = nil
-    var arcLineWidth: CGFloat = 2.5
 
     @State private var isAnimating = false
 
@@ -111,7 +110,7 @@ struct NarrationLoadingRing: View {
                 .trim(from: 0, to: 0.28)
                 .stroke(
                     Color.brandPrimary,
-                    style: StrokeStyle(lineWidth: arcLineWidth, lineCap: .round)
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(reduceMotion ? -90 : (isAnimating ? 270 : -90)))
                 .opacity(reduceMotion ? (isAnimating ? 0.35 : 1) : 1)

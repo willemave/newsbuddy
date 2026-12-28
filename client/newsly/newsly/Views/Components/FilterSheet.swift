@@ -10,32 +10,49 @@ import SwiftUI
 struct FilterSheet: View {
     @Binding var selectedContentType: String
     @Binding var selectedDate: String
-    @Environment(\.dismiss) private var dismiss
-    
+
     let contentTypes: [String]
     let availableDates: [String]
-    
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Form {
-                    // Content Type Section
-                    Section(header: Text("Content Type").font(.appSubheadline)) {
-                        Picker("Content Type", selection: $selectedContentType) {
-                            Text("All Types").tag("all")
-                            ForEach(contentTypes, id: \.self) { type in
-                                Text(type.replacingOccurrences(of: "_", with: " ").capitalized)
-                                    .tag(type)
-                            }
+        EditorialSheetContainer(fallbackHeight: 340) {
+            VStack(alignment: .leading, spacing: 0) {
+                MiniSheetHeader(
+                    title: "Filters",
+                    titleAccessibilityIdentifier: "filters.sheet"
+                )
+
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Content type")
+                            .font(.appFootnote)
+                            .foregroundStyle(Color.onSurfaceSecondary)
+                            .padding(.bottom, 6)
+
+                        MiniSheetOptionRow(
+                            title: "All types",
+                            isSelected: selectedContentType == "all",
+                            action: { selectedContentType = "all" }
+                        )
+
+                        ForEach(contentTypes, id: \.self) { type in
+                            HairlineRule()
+                            MiniSheetOptionRow(
+                                title: displayLabel(for: type),
+                                isSelected: selectedContentType == type,
+                                action: { selectedContentType = type }
+                            )
                         }
-                        .pickerStyle(InlinePickerStyle())
-                        .labelsHidden()
                     }
-                    
-                    // Date Section
-                    Section(header: Text("Date").font(.appSubheadline)) {
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Date")
+                            .font(.appFootnote)
+                            .foregroundStyle(Color.onSurfaceSecondary)
+                            .padding(.bottom, 6)
+
                         Menu {
-                            Button("All Dates") {
+                            Button("All dates") {
                                 selectedDate = ""
                             }
                             ForEach(availableDates, id: \.self) { date in
@@ -44,36 +61,30 @@ struct FilterSheet: View {
                                 }
                             }
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
                                 Text(selectedDateTitle)
+                                    .font(.sheetRowTitle)
                                     .foregroundStyle(Color.onSurface)
-                                Spacer()
+                                Spacer(minLength: 0)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.appSymbol(size: 13, weight: .semibold))
                                     .foregroundStyle(Color.onSurfaceSecondary)
                                     .accessibilityHidden(true)
                             }
+                            .padding(.vertical, 12)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Date")
                         .accessibilityValue(selectedDateTitle)
                     }
-                    
                 }
-                .font(.appControl)
-            }
-            .navigationTitle("Filters")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
+                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.bottom, 20)
             }
         }
     }
-    
+
     private static let inputDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -88,6 +99,12 @@ struct FilterSheet: View {
         return formatter
     }()
 
+    private func displayLabel(for type: String) -> String {
+        let normalized = type.replacingOccurrences(of: "_", with: " ")
+        guard let first = normalized.first else { return normalized }
+        return first.uppercased() + normalized.dropFirst()
+    }
+
     private func formatDate(_ dateString: String) -> String {
         guard let date = Self.inputDateFormatter.date(from: dateString) else {
             return dateString
@@ -96,6 +113,6 @@ struct FilterSheet: View {
     }
 
     private var selectedDateTitle: String {
-        selectedDate.isEmpty ? "All Dates" : formatDate(selectedDate)
+        selectedDate.isEmpty ? "All dates" : formatDate(selectedDate)
     }
 }

@@ -115,6 +115,23 @@ final class NarrationPlaybackServiceTests: XCTestCase {
         XCTAssertFalse(service.isBuffering)
     }
 
+    func testSnapshotDoesNotLeakAnotherTargetsProgressWhilePreparing() throws {
+        let service = makeService()
+        _ = try service.playAudioStream(resource(id: 61), for: .audioEpisode(61))
+        service.progress.update(currentTime: 24, duration: 95)
+
+        let otherTargetSnapshot = NarrationPlaybackSnapshot(
+            playbackService: service,
+            target: .audioEpisode(62),
+            isPreparing: true
+        )
+        XCTAssertTrue(otherTargetSnapshot.isPreparing)
+        XCTAssertEqual(otherTargetSnapshot.currentTime, 0)
+        XCTAssertEqual(otherTargetSnapshot.duration, 0)
+        XCTAssertEqual(otherTargetSnapshot.loadingDurationLabel, "")
+        service.stop()
+    }
+
     private func makeService() -> NarrationPlaybackService {
         let suiteName = "NarrationPlaybackServiceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

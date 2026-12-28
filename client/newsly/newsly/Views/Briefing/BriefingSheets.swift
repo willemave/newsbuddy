@@ -7,7 +7,12 @@ struct BriefingDigSheet: View {
     @State private var safariItem: BriefingSafariItem?
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            MiniSheetHeader(
+                title: "Dig deeper",
+                titleAccessibilityIdentifier: "briefing.dig_sheet"
+            )
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     fragmentHeader
@@ -15,18 +20,17 @@ struct BriefingDigSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.top, 12)
+                .padding(.top, 4)
                 .padding(.bottom, 32)
             }
-            .background(Color.surfacePrimary)
-            .navigationTitle("Dig Deeper")
-            .navigationBarTitleDisplayMode(.inline)
-            .animation(
-                AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
-                value: viewModel.stateKey
-            )
-            .accessibilityIdentifier("briefing.dig_sheet")
         }
+        .background(Color.surfacePrimary.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(24)
+        .animation(
+            AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle),
+            value: viewModel.stateKey
+        )
         .sheet(item: $safariItem) { item in
             SafariView(url: item.url)
                 .ignoresSafeArea()
@@ -34,7 +38,7 @@ struct BriefingDigSheet: View {
     }
 
     private var fragmentHeader: some View {
-        Label(viewModel.fragment ?? "Dig Deeper", systemImage: "magnifyingglass")
+        Label(viewModel.fragment ?? "Dig deeper", systemImage: "magnifyingglass")
             .font(.appControl.weight(.semibold))
             .foregroundStyle(Color.onSurfaceSecondary)
             .lineLimit(2)
@@ -70,10 +74,13 @@ struct BriefingDigSheet: View {
                 Text(message)
                     .font(.appControl)
                     .foregroundStyle(Color.statusDestructive)
-                Button("Try Again") {
+                Button("Try again") {
                     viewModel.retry()
                 }
-                .buttonStyle(.bordered)
+                .font(.appControl.weight(.semibold))
+                .foregroundStyle(Color.brandPrimary)
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("briefing.dig_retry")
             }
             .transition(.opacity)
@@ -152,13 +159,22 @@ struct BriefingNarrationChapterSheet: View {
     let onSelect: (Int) -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 0) {
+        EditorialSheetContainer(fallbackHeight: 340) {
+            VStack(spacing: 0) {
+                MiniSheetHeader(
+                    title: "Chapters",
+                    titleAccessibilityIdentifier: "briefing.narration.chapter_sheet"
+                )
+
+                VStack(spacing: 0) {
                     ForEach(
                         Array(narration.chapters.enumerated()),
                         id: \.element.id
                     ) { index, chapter in
+                        if index > 0 {
+                            HairlineRule()
+                        }
+
                         Button {
                             onSelect(index)
                             dismiss()
@@ -168,89 +184,50 @@ struct BriefingNarrationChapterSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(chapterAccessibilityLabel(chapter, index: index))
                         .accessibilityIdentifier("briefing.narration.chapter.\(index + 1)")
-
-                        if index < narration.chapters.count - 1 {
-                            RowDivider()
-                        }
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.bottom, 24)
+                .padding(.bottom, 20)
             }
-            .background(Color.surfacePrimary)
-            .navigationTitle("Chapters")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-            }
-            .accessibilityIdentifier("briefing.narration.chapter_sheet")
         }
     }
 
     private func chapterRow(_ chapter: AudioEpisode, index: Int) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.brandPrimary.opacity(index == selectedIndex ? 0.16 : 0.09))
-                    .frame(width: 36, height: 36)
-
-                chapterStatusIcon(chapter, index: index)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
+        let isCurrent = index == selectedIndex
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(chapter.title)
-                    .font(
-                        .appControl.weight(index == selectedIndex ? .semibold : .regular)
-                    )
+                    .font(isCurrent ? .sheetRowTitle : .appControl)
                     .foregroundStyle(Color.onSurface)
+                    .multilineTextAlignment(.leading)
 
                 let detail = chapterDetail(chapter)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .font(.sheetRowSubtitle)
+                        .foregroundStyle(
+                            chapter.isFailed ? Color.statusDestructive : Color.onSurfaceSecondary
+                        )
+                        .multilineTextAlignment(.leading)
                 }
             }
 
             Spacer(minLength: 8)
 
-            if index == selectedIndex {
+            if isPreparing && isCurrent {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(Color.brandPrimary)
+            } else if isCurrent {
                 Image(systemName: "checkmark")
-                    .font(.appSymbol(size: 12, weight: .bold))
+                    .font(.appSymbol(size: 13, weight: .semibold))
                     .foregroundStyle(Color.brandPrimary)
+                    .accessibilityHidden(true)
             }
         }
-        .frame(minHeight: 58)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func chapterStatusIcon(_ chapter: AudioEpisode, index: Int) -> some View {
-        if isPreparing && index == selectedIndex {
-            ProgressView()
-                .controlSize(.small)
-                .tint(Color.brandPrimary)
-        } else {
-            Image(systemName: chapterStatusSystemName(chapter))
-                .font(.appSymbol(size: 12, weight: .semibold))
-                .foregroundStyle(
-                    chapter.isFailed ? Color.statusDestructive : Color.brandPrimary
-                )
-        }
-    }
-
-    private func chapterStatusSystemName(_ chapter: AudioEpisode) -> String {
-        if chapter.isCompleted {
-            return "play.fill"
-        }
-        if chapter.isFailed {
-            return "arrow.clockwise"
-        }
-        return "clock"
     }
 
     private func chapterDetail(_ chapter: AudioEpisode) -> String {
@@ -259,7 +236,7 @@ struct BriefingNarrationChapterSheet: View {
             parts.append(subtitle)
         }
         if let duration = chapter.durationSeconds, duration > 0 {
-            parts.append("~\(max(1, Int((Double(duration) / 60).rounded()))) min")
+            parts.append("\(max(1, Int((Double(duration) / 60).rounded()))) min")
         }
         if chapter.isGenerating {
             parts.append("preparing")
@@ -298,7 +275,7 @@ struct BriefingSourceDeckCreateSheet: View {
         )) {
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: {
-            Text(errorMessage ?? "")
+            Text(errorMessage ?? "Check your connection and try again.")
         }
         .interactiveDismissDisabled(viewModel.isCreatingDeck)
     }
@@ -307,11 +284,13 @@ struct BriefingSourceDeckCreateSheet: View {
         guard let identity = BriefingSourceActionViewModel.knowledgeSource(for: source) else {
             return false
         }
-        if let deck = await viewModel.createDeck(source: identity, focus: focus), !Task.isCancelled {
+        let deck = await viewModel.createDeck(source: identity, focus: focus)
+        guard !Task.isCancelled else { return false }
+        if let deck {
             onCreated(deck)
             return true
         }
-        errorMessage = viewModel.errorMessage
+        errorMessage = "Check your connection and try again."
         return false
     }
 }

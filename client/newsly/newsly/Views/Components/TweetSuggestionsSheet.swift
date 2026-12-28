@@ -19,13 +19,16 @@ struct TweetSuggestionsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Creativity Slider + Voice Input (combined)
-                    controlsSection
+        VStack(spacing: 0) {
+            MiniSheetHeader(
+                title: "Tweet suggestions",
+                titleAccessibilityIdentifier: "content.tweet.sheet",
+                trailingActionTitle: "Done",
+                trailingAction: dismiss.callAsFunction
+            )
 
-                    // Suggestions Cards
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
                     if viewModel.isLoading {
                         loadingView
                     } else if let error = viewModel.errorMessage {
@@ -33,88 +36,52 @@ struct TweetSuggestionsSheet: View {
                     } else {
                         suggestionsSection
                     }
+                }
+                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.bottom, 16)
+            }
 
-                    // Regenerate Button
-                    regenerateButton
-                }
-                .padding()
-            }
-            .navigationTitle("Tweet Suggestions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        dismiss()
-                    }
-                }
-
-                // Model selector (trailing)
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Section {
-                            Text("Current: \(viewModel.selectedProvider.displayName)")
-                                .font(.appFootnote)
-                        }
-                        Section("Switch Model") {
-                            ForEach(ChatModelProvider.tweetProviders, id: \.self) { provider in
-                                Button {
-                                    Task {
-                                        await viewModel.switchProvider(to: provider)
-                                    }
-                                } label: {
-                                    Label(provider.displayName, systemImage: provider.iconName)
-                                }
-                                .disabled(provider == viewModel.selectedProvider)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(viewModel.selectedProvider.displayName)
-                            Image(systemName: "chevron.down")
-                                .font(.appFootnote)
-                        }
-                        .font(.appSubheadline)
-                        .foregroundColor(Color.onSurface)
-                    }
-                    .disabled(viewModel.isLoading || viewModel.isRegenerating)
-                }
-            }
-            .task {
-                await viewModel.initialize(contentId: contentId)
-            }
-            .font(.appControl)
+            bottomControls
         }
-        .accessibilityIdentifier("content.tweet.sheet")
+        .background(Color.surfacePrimary.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(24)
+        .task {
+            await viewModel.initialize(contentId: contentId)
+        }
         .onDisappear {
             viewModel.cancelVoiceRecording()
         }
     }
 
-    // MARK: - Controls Section (Creativity + Voice)
+    // MARK: - Suggestions Section
 
-    private var controlsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header row: Creativity label + badge
-            HStack {
-                Text("Creativity")
-                    .font(.appControl.weight(.semibold))
-
-                Spacer()
-
-                Text(viewModel.creativityLabel)
-                    .font(.appSubheadline)
-                    .foregroundColor(Color.onSurfaceSecondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(creativityColor.opacity(0.2))
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous))
+    private var suggestionsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(viewModel.suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                if index > 0 {
+                    HairlineRule()
+                }
+                TweetSuggestionRow(
+                    suggestion: suggestion,
+                    onShare: { viewModel.shareToTwitter(suggestion: suggestion) },
+                    onCopy: { viewModel.copyToClipboard(suggestion: suggestion) }
+                )
             }
+        }
+    }
 
-            // Slider row with voice button
-            HStack(spacing: 16) {
-                Text("1")
+    // MARK: - Bottom Controls (Tone + Voice + More suggestions)
+
+    private var bottomControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HairlineRule()
+
+            HStack(spacing: 12) {
+                Text("Plain")
                     .font(.appFootnote)
-                    .foregroundColor(Color.onSurfaceSecondary)
+                    .foregroundStyle(Color.onSurfaceSecondary)
+
                 Slider(
                     value: Binding(
                         get: { Double(viewModel.creativity) },
@@ -127,36 +94,61 @@ struct TweetSuggestionsSheet: View {
                     in: 1...10,
                     step: 1
                 )
-                .tint(creativityColor)
+                .tint(Color.brandPrimary)
                 .disabled(viewModel.isLoading || viewModel.isRegenerating)
-                Text("10")
+                .accessibilityLabel("Tone")
+                .accessibilityValue(viewModel.creativityLabel)
+
+                Text("Bold")
                     .font(.appFootnote)
-                    .foregroundColor(Color.onSurfaceSecondary)
+                    .foregroundStyle(Color.onSurfaceSecondary)
 
                 if viewModel.voiceDictationAvailable {
                     voiceButton
                 }
             }
 
-            // Transcribing status (only shown when active)
             if viewModel.isTranscribing {
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     ProgressView()
-                        .scaleEffect(0.7)
-                    Text("Transcribing...")
-                        .font(.appSubheadline)
-                        .foregroundColor(Color.onSurfaceSecondary)
+                        .controlSize(.small)
+                    Text("Transcribing…")
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.onSurfaceSecondary)
                 }
             }
-        }
-        .padding()
-        .background(Color.surfaceSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
-    }
 
-    private var creativityColor: Color {
-        // Single accent for the creativity meter.
-        .brandPrimary
+            Button {
+                Task {
+                    await viewModel.regenerate()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if viewModel.isRegenerating {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(viewModel.isRegenerating ? "Generating…" : "More suggestions")
+                        .font(.appControl.weight(.semibold))
+                        .foregroundStyle(Color.onSurface)
+                }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(
+                    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                        .fill(Color.surfacePrimary)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                        .stroke(Color.outlineVariant, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isLoading || viewModel.isRegenerating)
+            .opacity(viewModel.isLoading || viewModel.isRegenerating ? 0.55 : 1)
+        }
+        .padding(.horizontal, Spacing.appHorizontalMargin)
+        .padding(.bottom, 20)
+        .background(Color.surfacePrimary)
     }
 
     private var voiceButton: some View {
@@ -169,16 +161,23 @@ struct TweetSuggestionsSheet: View {
                 }
             }
         } label: {
-            if viewModel.voiceState == .starting {
-                ProgressView()
-                    .frame(width: 40, height: 40)
-            } else {
-                Image(systemName: viewModel.isRecording ? "stop.circle.fill" : "mic.circle.fill")
-                    .font(.appSymbol(size: 40))
-                    .foregroundColor(viewModel.isRecording ? .statusDestructive : .brandPrimary)
-                    .symbolEffect(.pulse, isActive: viewModel.isRecording && !reduceMotion)
+            Group {
+                if viewModel.voiceState == .starting {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: viewModel.isRecording ? "stop.fill" : "mic")
+                        .font(.appSymbol(size: 17, weight: .medium))
+                        .foregroundStyle(
+                            viewModel.isRecording ? Color.statusDestructive : Color.onSurfaceSecondary
+                        )
+                        .symbolEffect(.pulse, isActive: viewModel.isRecording && !reduceMotion)
+                }
             }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(
             viewModel.voiceState == .starting
                 || viewModel.isTranscribing
@@ -190,47 +189,27 @@ struct TweetSuggestionsSheet: View {
         .accessibilityValue(viewModel.voiceState.accessibilityValue)
     }
 
-    // MARK: - Suggestions Section
-
-    private var suggestionsSection: some View {
-        VStack(spacing: 16) {
-            ForEach(viewModel.suggestions) { suggestion in
-                TweetSuggestionCard(
-                    suggestion: suggestion,
-                    isSelected: viewModel.selectedSuggestionId == suggestion.id,
-                    onSelect: { viewModel.selectSuggestion(suggestion) },
-                    onShare: { viewModel.shareToTwitter(suggestion: suggestion) },
-                    onCopy: { viewModel.copyToClipboard(suggestion: suggestion) }
-                )
-            }
-        }
-    }
-
     // MARK: - Loading View
 
     private var loadingView: some View {
-        VStack(spacing: 16) {
+        HStack(spacing: 10) {
             ProgressView()
-                .scaleEffect(1.5)
-            Text("Generating tweet suggestions...")
+            Text("Generating tweet suggestions…")
                 .font(.appControl)
-                .foregroundColor(Color.onSurfaceSecondary)
+                .foregroundStyle(Color.onSurfaceSecondary)
         }
-        .frame(minHeight: 200)
+        .frame(maxWidth: .infinity, minHeight: 180)
     }
 
     // MARK: - Error View
 
     private func errorView(message: String) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.appLargeTitle)
-                .foregroundColor(.brandPrimary)
+        VStack(alignment: .leading, spacing: 14) {
             Text(message)
                 .font(.appControl)
-                .foregroundColor(Color.onSurfaceSecondary)
-                .multilineTextAlignment(.center)
-            Button(viewModel.hasVoiceError ? "Try Voice Again" : "Try Again") {
+                .foregroundStyle(Color.onSurfaceSecondary)
+
+            Button(viewModel.hasVoiceError ? "Try voice again" : "Try again") {
                 Task {
                     if viewModel.hasVoiceError {
                         await viewModel.retryVoiceRecording()
@@ -239,123 +218,64 @@ struct TweetSuggestionsSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .font(.appControl.weight(.semibold))
+            .foregroundStyle(Color.brandPrimary)
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
             .accessibilityIdentifier(
                 viewModel.hasVoiceError
                     ? "content.tweet.voice_retry"
                     : "content.tweet.generate_retry"
             )
         }
-        .frame(minHeight: 200)
-    }
-
-    // MARK: - Regenerate Button
-
-    private var regenerateButton: some View {
-        Button {
-            Task {
-                await viewModel.regenerate()
-            }
-        } label: {
-            HStack {
-                if viewModel.isRegenerating {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                        .tint(.white)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                }
-                Text("Regenerate")
-            }
-            .frame(maxWidth: .infinity)
-            .padding()
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(Color.brandPrimary)
-        .disabled(viewModel.isLoading || viewModel.isRegenerating)
+        .frame(maxWidth: .infinity, minHeight: 160, alignment: .leading)
     }
 }
 
-// MARK: - Tweet Suggestion Card
+// MARK: - Tweet Suggestion Row
 
-struct TweetSuggestionCard: View {
+private struct TweetSuggestionRow: View {
     let suggestion: TweetSuggestion
-    let isSelected: Bool
-    let onSelect: () -> Void
     let onShare: () -> Void
     let onCopy: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Style Label Badge
-            if let styleLabel = suggestion.styleLabel, !styleLabel.isEmpty {
-                Text(styleLabel.capitalized)
-                    .font(.appFootnote)
-                    .fontWeight(.medium)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(styleColor(for: styleLabel))
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
-            }
-
-            // Tweet Text
+        let isOverLimit = suggestion.text.count > 280
+        VStack(alignment: .leading, spacing: 10) {
             Text(suggestion.text)
-                .font(.appControl)
-                .foregroundColor(Color.onSurface)
+                .font(.editorialReadingBody)
+                .foregroundStyle(Color.onSurface)
+                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // Character Count
-            HStack {
-                Text("\(suggestion.text.count)/280")
-                    .font(.appFootnote)
-                    .foregroundColor(suggestion.text.count > 280 ? .statusDestructive : Color.onSurfaceSecondary)
+            HStack(spacing: 16) {
+                Text("\(suggestion.text.count) / 280")
+                    .font(.appFootnote.monospacedDigit())
+                    .foregroundStyle(
+                        isOverLimit
+                            ? Color.statusDestructive
+                            : Color.onSurfaceTertiary
+                    )
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                // Action Buttons
-                HStack(spacing: 16) {
-                    Button {
-                        onCopy()
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.appBody)
-                    }
-                    .foregroundColor(Color.onSurfaceSecondary)
+                Button("Copy", action: onCopy)
+                    .font(.appSubheadline.weight(.medium))
+                    .foregroundStyle(Color.onSurfaceSecondary)
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
 
-                    Button {
-                        onShare()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "paperplane.fill")
-                            Text("Tweet")
-                        }
-                        .font(.appSubheadline)
-                        .fontWeight(.medium)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.brandPrimary)
-                }
+                Button("Post", action: onShare)
+                    .font(.appSubheadline.weight(.semibold))
+                    .foregroundStyle(isOverLimit ? Color.onSurfaceTertiary : Color.brandPrimary)
+                    .buttonStyle(.plain)
+                    .disabled(isOverLimit)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
         }
-        .padding()
-        .background(
-            RoundedRectangle(cornerRadius: CornerRadius.control)
-                .fill(Color.surfaceSecondary)
-                .appShadow(.subtle)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: CornerRadius.control)
-                .stroke(isSelected ? Color.brandPrimary : Color.clear, lineWidth: 2)
-        )
-        .onTapGesture {
-            onSelect()
-        }
-    }
-
-    private func styleColor(for _: String) -> Color {
-        // Style labels are neutral metadata, not per-style hues.
-        .onSurfaceSecondary
+        .padding(.vertical, 14)
     }
 }
 
