@@ -221,6 +221,8 @@ struct ContentDetail: Identifiable {
     let bodyFormat: String?
     let imageUrl: String?
     let thumbnailUrl: String?
+    /// Server JPEG sized for on-page display; nil until the server has made one.
+    let mediumImageUrl: String?
     let newsArticleURL: String?
     let newsDiscussionURL: String?
     let newsKeyPoints: [String]?
@@ -277,6 +279,7 @@ struct ContentDetail: Identifiable {
         bodyFormat = response.bodyFormat
         imageUrl = response.imageUrl
         thumbnailUrl = response.thumbnailUrl
+        mediumImageUrl = response.mediumImageUrl
         newsArticleURL = response.newsArticleUrl
         newsDiscussionURL = response.newsDiscussionUrl
         newsKeyPoints = response.newsKeyPoints
@@ -340,6 +343,7 @@ struct ContentDetail: Identifiable {
         bodyFormat = response.bodyFormat
         imageUrl = nil
         thumbnailUrl = nil
+        mediumImageUrl = nil
         newsArticleURL = response.newsArticleUrl
         newsDiscussionURL = response.newsDiscussionUrl
         newsKeyPoints = response.newsKeyPoints

@@ -121,6 +121,7 @@
       "news_summary": "Overview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -241,6 +242,7 @@
       "news_summary": "Point.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -344,6 +346,7 @@
       "news_summary": "Narrative.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -471,6 +474,7 @@
       "news_summary": null,
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -603,6 +607,7 @@
       "news_summary": null,
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -717,6 +722,7 @@
       "news_summary": "News summary.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -809,6 +815,7 @@
       "news_summary": null,
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -904,6 +911,7 @@
       "news_summary": null,
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -1022,6 +1030,7 @@
       "news_summary": "Preview only.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -1129,6 +1138,7 @@
       "news_summary": "Incomplete.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },
@@ -1385,6 +1395,7 @@
       "news_summary": "A useful preview.",
       "image_url": null,
       "thumbnail_url": null,
+      "medium_image_url": null,
       "detected_feed": null,
       "can_subscribe": false
     },

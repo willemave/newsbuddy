@@ -44,6 +44,25 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Remaining:** Design review of R2 sheets (`sheet_r2_sheets.jpg`, `sheet_r2_player_corners.jpg`), owner approval on remaining modals assessment + merge/push scope.
 - **Commits:** Local branch `art/detail-a-s1-p1` (unpushed).
 
+### 2026-12-27 — `vader/ios-perf` — Medium pictures and combined iOS speed work
+
+- **Status:** Implemented; not pushed or deployed, waiting for the owner's OK.
+- **Scope:** Combines `daneel/ios-perf` (timestamps) and `vader/ios-perf` (images, dates, grouping, long text) with `main`. Adds a medium JPEG per generated artwork in the image worker, `medium_image_url` on `BriefingSourceDto` and `ContentDetailResponse`, and its use in the Briefing grid and detail header. The full-screen viewer keeps the original.
+- **Decisions:**
+  - 1280 px longest side, JPEG quality 80. Production nginx serves `/static/images/` from disk, so files are made ahead of time rather than on request.
+  - The file name follows the original's, and the API returns a medium only while it matches, so replaced artwork never shows an old medium.
+  - The image worker converts stored originals once per start, newest first, one at a time and with no provider calls. It is safe to interrupt and repeat.
+  - The contract field is lenient: older saved snapshots and servers decode as nil and the app uses the original.
+- **Evidence:** On a copy of real local images, 1,022 originals (2,843 MB) became 135 MB (21 times smaller, 132 KB on average) in 50 s on an Apple silicon Mac, with a 132 MB peak in the worker process. The Simulator grid requested only medium and thumbnail files.
+- **Rollout:** Any server and app order works, and rollback needs no data change. The first image worker start uses extra CPU and disk until the pass ends. After a rollback the old worker deletes originals without their medium, which leaves unused files.
+- **Not covered:** the few `insight_report` rows with artwork are not converted; they keep using the original.
+- **Commits:** This commit.
+
+### 2026-12-27 — `daneel/ios-perf` — iOS shared hot paths
+
+- Faster UTC parsing in ServerDate preserves millisecond truncation and exact Date equality. Legacy formats and oversized fractions still use the original parsers. No encoding, authentication, or snapshot format changes.
+- Against ff2a5fa1 on iPhone 18 Pro Simulator (iOS 27.2, optimized, 20 samples each), median synthetic 25-story lens decode fell from 8.09 to 0.58 ms and a 3 × 25-story snapshot load from 30.34 to 2.16 ms. Host contention affected timings, including the unchanged encode control. These measurements exclude network and rendering.
+- Checked 16,017 inputs against the previous implementation, with zero differences. Added timestamp regression coverage. Handed separate warm image cache measurements and patch to vader to integrate with actor changes. Physical-device first paint remains unmeasured.
 ### 2026-12-27 — `vader/duo-gutter-nav` (from `art/duo-closed-gutter-nav`) — Unified closed Duo gutter rail and Learning Deck Duo viewport
 
 - **Status:** Rebased onto the redesign; awaiting closed Duo screenshots and owner OK before merge. ART wrote it on Dec 22 against `98837347`.
@@ -4926,3 +4945,13 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Changes:** `kit.css` gains `k-split` (stacked in portrait, side by side in landscape, figure fitted to the remaining height). The prompt and kit guide tell the agent to use it for figure-led slides, ask for the figure to take at least half a portrait slide, and say that changing only the accent color is not a look. Updated `scripts/build_agent_vm_template.sh` receipt parsing to match exact or team-prefixed `names`/`aliases` and `templateId`/`templateID`, and record `build_id`/`updated_at`.
 - **Validation:** Test slide with a 628×700 figure showed no overflow at 844×390, 390×844 and 320×568 in Chromium; `cargo test -p newsly-worker --lib -- learning_deck`; `scripts/architecture_guard.sh`; `bash -n scripts/build_agent_vm_template.sh`; `scripts/build_agent_vm_template.sh --check` and live read-only `@e2b/cli@2.26.1 template list --format json` receipt verification.
 - **Unfinished:** Repeat deck 53 eval run after deploy + template republish.
+
+### 2026-12-27 — `vader/ios-perf` — iOS screen performance
+
+- **Status:** Complete locally on `ff2a5fa1`, uncommitted. Pairs with `daneel/ios-perf` (date decoding).
+- **Changes:** `ImageCacheService` answers memory hits synchronously and runs reads, decodes and writes on a four-wide queue; `CachedAsyncImage` shows a cached image in its first frame. `DateFormatterCache` reuses date formatters. `CalendarDayCursor` replaces a calendar lookup per item in News day headers and Knowledge grouping. `MarkdownNSRenderer` stops copying the whole text per line. `DigDeeperTextView` stores text without laying it out while it has no width.
+- **Fixed bug:** the renderer trimmed trailing whitespace with a character count used as a UTF-16 offset, so text containing emoji or combined characters lost its last characters.
+- **Validation:** Three alternating optimized Simulator runs per version, medians: cached image during 20 decodes 306 → 0.02 ms; 20 images from disk 310 → 102 ms; 100 row dates 6.0–7.9 → 0.04–0.10 ms; Knowledge grouping of 500 items 2.4 → 0.17 ms. Reopening a 74,000-character transcript took about 205 → 86 ms in single runs per version. 894 unit and 18 UI tests passed (2 UI tests skipped without a local server), plus four guards. Claude Opus 5.5 review found no high-severity bugs.
+- **Accepted from review:** text with CRLF line endings loses an extra blank line before lists. Two sizes of one corrupt cached image can cause one redundant download.
+- **Measured and left alone:** chat redraws visible messages on each keystroke, costing about 7 ms over 20 keystrokes. Grid layout, chat sorting and lens models each cost under 3 ms.
+- **Remaining:** no physical-device frame rate. Grid tiles still download full-size originals; a 960 px JPEG variant was 14× smaller on 20 sampled images, but needs a server change and a backfill.

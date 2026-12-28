@@ -678,6 +678,13 @@ and usage together. Summary completion keeps articles and podcasts behind the im
 Successful image publication marks the source completed and enqueues it for Briefing, so Briefing
 never publishes long-form content without artwork.
 
+Each original also has a medium JPEG (longest side at most 1280 px) at
+`medium/{original stem}.jpg`, recorded as `medium_image_url`. The name follows the original's, and
+the API returns it only while it matches the original the row shows, so clients never see a medium of
+replaced artwork; otherwise the field is null and clients use the original. The image worker writes
+it with new artwork, and converts stored originals that lack one in a single pass after each start,
+with no provider calls. A medium has no cleanup-ledger entry: it is deleted with its original.
+
 Podcast summarization produces a bounded editorial scene in the same model response
 as the reader summary. The summary finalizer stores the scene in internal processing
 metadata next to the summary. The image worker combines that scene with the full

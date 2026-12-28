@@ -13225,6 +13225,7 @@
           "url",
           "image_url",
           "thumbnail_url",
+          "medium_image_url",
           "favicon_url",
           "favicon_has_dark_glyph",
           "published_at",
@@ -13294,6 +13295,13 @@
               "string",
               "null"
             ]
+          },
+          "medium_image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JPEG of the original at most 1280 px on its longest side; absent until it exists."
           },
           "favicon_url": {
             "type": [
@@ -14003,6 +14011,7 @@
           "news_summary",
           "image_url",
           "thumbnail_url",
+          "medium_image_url",
           "detected_feed",
           "can_subscribe"
         ],
@@ -14268,6 +14277,13 @@
               "string",
               "null"
             ]
+          },
+          "medium_image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JPEG of the original at most 1280 px on its longest side; absent until it exists."
           },
           "detected_feed": {
             "oneOf": [

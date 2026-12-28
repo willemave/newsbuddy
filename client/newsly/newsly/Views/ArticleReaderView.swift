@@ -282,8 +282,9 @@ struct ArticleReaderView: View {
             let accessibilityPublishedDate = content.publishedDate.flatMap {
                 ContentTimestampFormatter.publishedDateAccessibilityLabel(from: $0)
             }
-            let trailingParts = [publishedDate, estimatedReadTime].compactMap { $0 }
-            let accessibilityParts = [sourceLabel, accessibilityPublishedDate, estimatedReadTime]
+            let readTime = estimatedReadTime
+            let trailingParts = [publishedDate, readTime].compactMap { $0 }
+            let accessibilityParts = [sourceLabel, accessibilityPublishedDate, readTime]
                 .compactMap { $0 }
 
             Group {

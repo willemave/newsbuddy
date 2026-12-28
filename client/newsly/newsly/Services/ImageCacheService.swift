@@ -25,11 +25,14 @@ actor ImageCacheService {
     
     // MARK: - Private Properties
     
-    private let memoryCache: NSCache<NSString, UIImage>
+    /// NSCache is thread-safe, so memory hits need no actor hop and never wait behind decodes.
+    private nonisolated(unsafe) let memoryCache: NSCache<NSString, UIImage>
     private let fileManager = FileManager.default
     private let session: URLSession
     private let cacheDirectory: URL
-    private var inFlightImagePreparations: [String: Task<UIImage?, Never>] = [:]
+    private let decodeQueue: OperationQueue
+    private var inFlightDiskReads: [String: Task<UIImage?, Never>] = [:]
+    private var inFlightDownloads: [String: Task<UIImage?, Never>] = [:]
     private var inFlightDataDownloads: [String: Task<Data?, Never>] = [:]
     private var diskCleanupTask: Task<Void, Never>?
     private var lastDiskCleanupDate: Date?
@@ -45,6 +48,12 @@ actor ImageCacheService {
         memoryCache.totalCostLimit = 50 * 1024 * 1024 // 50MB memory limit
         self.memoryCache = memoryCache
         self.session = session
+        let decodeQueue = OperationQueue()
+        decodeQueue.name = "com.newsly.image-decode"
+        decodeQueue.qualityOfService = .userInitiated
+        // Each decode holds a full-size bitmap; four at once bounds that memory.
+        decodeQueue.maxConcurrentOperationCount = 4
+        self.decodeQueue = decodeQueue
 
         // Set up cache directory
         let cachesDirectory = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first!
@@ -68,185 +77,185 @@ actor ImageCacheService {
     }
     
     // MARK: - Public API
-    
+
+    /// An already decoded image, or nil. Never waits, so views can show it in their first frame.
+    nonisolated func cachedImage(
+        for url: URL,
+        targetPixelSize: Int? = nil,
+        cacheIdentifier: String? = nil
+    ) -> UIImage? {
+        memoryCache.object(
+            forKey: memoryKey(
+                for: url,
+                targetPixelSize: targetPixelSize,
+                cacheIdentifier: cacheIdentifier
+            ) as NSString
+        )
+    }
+
     /// Return an image from cache, optionally downloading it once for all concurrent callers.
-    func image(
+    nonisolated func image(
         for url: URL,
         downloadIfMissing: Bool = false,
         targetPixelSize: Int? = nil,
         cacheIdentifier: String? = nil
     ) async -> UIImage? {
-        let memoryKey = cacheKey(
+        if let cached = cachedImage(
             for: url,
             targetPixelSize: targetPixelSize,
             cacheIdentifier: cacheIdentifier
-        )
-        if let cached = memoryCache.object(forKey: memoryKey as NSString) {
+        ) {
             return cached
         }
 
-        func loadImage() async -> UIImage? {
-            let diskKey = diskCacheKey(for: url, cacheIdentifier: cacheIdentifier)
-            let decoded: UIImage
-            if let cached = loadFromDisk(key: diskKey, targetPixelSize: targetPixelSize) {
-                decoded = cached
-            } else if downloadIfMissing, let downloaded = await downloadDecodedImage(
+        let request = ImageRequest(
+            url: url,
+            targetPixelSize: targetPixelSize,
+            memoryKey: memoryKey(
                 for: url,
                 targetPixelSize: targetPixelSize,
-                cacheIdentifier: cacheIdentifier,
-                diskKey: diskKey
-            ) {
-                decoded = downloaded
-            } else {
-                return nil
+                cacheIdentifier: cacheIdentifier
+            ),
+            sourceKey: sourceCacheKey(for: url, cacheIdentifier: cacheIdentifier)
+        )
+        return await loadImage(for: request, downloadIfMissing: downloadIfMissing)
+    }
+
+    // MARK: - Private Methods
+
+    private struct ImageRequest {
+        let url: URL
+        let targetPixelSize: Int?
+        let memoryKey: String
+        let sourceKey: String
+    }
+
+    private func loadImage(for request: ImageRequest, downloadIfMissing: Bool) async -> UIImage? {
+        // A disk miss does not suspend, so joining or starting the download is atomic with it.
+        if let stored = await storedImage(for: request) { return stored }
+        guard downloadIfMissing else { return nil }
+        return await downloadedImage(for: request)
+    }
+
+    private func storedImage(for request: ImageRequest) async -> UIImage? {
+        if let image = memoryCache.object(forKey: request.memoryKey as NSString) { return image }
+        if let task = inFlightDiskReads[request.memoryKey] { return await task.value }
+
+        let fileURL = diskCacheURL(forSourceKey: request.sourceKey)
+        guard hasFreshDiskEntry(at: fileURL) else { return nil }
+
+        let task = Task { () -> UIImage? in
+            let image = await onDecodeQueue {
+                Self.readImage(at: fileURL, targetPixelSize: request.targetPixelSize)
             }
-            let image = await decoded.byPreparingForDisplay() ?? decoded
-            storeInMemory(image, forKey: memoryKey)
+            if let image { storeInMemory(image, forKey: request.memoryKey) }
             return image
         }
-
-        guard downloadIfMissing else { return await loadImage() }
-        if let task = inFlightImagePreparations[memoryKey] {
-            return await task.value
-        }
-
-        let task = Task { await loadImage() }
-        inFlightImagePreparations[memoryKey] = task
+        inFlightDiskReads[request.memoryKey] = task
         let image = await task.value
-        inFlightImagePreparations[memoryKey] = nil
+        inFlightDiskReads[request.memoryKey] = nil
         return image
     }
-    
-    // MARK: - Private Methods
-    
-    private func cacheKey(
+
+    private func downloadedImage(for request: ImageRequest) async -> UIImage? {
+        if let image = memoryCache.object(forKey: request.memoryKey as NSString) { return image }
+        if let task = inFlightDownloads[request.memoryKey] { return await task.value }
+
+        let task = Task { await downloadAndStoreImage(for: request) }
+        inFlightDownloads[request.memoryKey] = task
+        let image = await task.value
+        inFlightDownloads[request.memoryKey] = nil
+        return image
+    }
+
+    private func downloadAndStoreImage(for request: ImageRequest) async -> UIImage? {
+        // Coalesce the raw transfer across requested decode sizes.
+        let transfer: Task<Data?, Never>
+        let ownsTransfer: Bool
+        if let inFlight = inFlightDataDownloads[request.sourceKey] {
+            transfer = inFlight
+            ownsTransfer = false
+        } else {
+            transfer = Task { await self.downloadData(for: request.url) }
+            inFlightDataDownloads[request.sourceKey] = transfer
+            ownsTransfer = true
+        }
+        // Released only after the bytes are on disk, so another size never downloads them again.
+        defer {
+            if ownsTransfer { inFlightDataDownloads[request.sourceKey] = nil }
+        }
+
+        guard let data = await transfer.value else { return nil }
+        let image = await onDecodeQueue {
+            Self.decodedImage(from: data, targetPixelSize: request.targetPixelSize)
+        }
+        guard let image else {
+            imageCacheLogger.error(
+                "Discarded undecodable image response | url=\(request.url.absoluteString, privacy: .public)"
+            )
+            return nil
+        }
+        storeInMemory(image, forKey: request.memoryKey)
+
+        if ownsTransfer {
+            let fileURL = diskCacheURL(forSourceKey: request.sourceKey)
+            await onDecodeQueue { Self.write(data, to: fileURL) }
+            scheduleDiskCleanupIfNeeded(reason: "write")
+        }
+        return image
+    }
+
+    /// Runs blocking file and decode work off the actor, a few images at a time.
+    private func onDecodeQueue<Value>(_ work: @escaping () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            decodeQueue.addOperation { continuation.resume(returning: work()) }
+        }
+    }
+
+    private nonisolated func memoryKey(
         for url: URL,
         targetPixelSize: Int?,
         cacheIdentifier: String?
     ) -> String {
-        // Hash the stable source identity when one is available; otherwise use the URL.
+        // Only disk filenames need a digest. Memory and in-flight lookups use the same identity.
         let sizeKey = targetPixelSize.map { "px:\($0)" } ?? "original"
-        let sourceKey = sourceCacheKey(for: url, cacheIdentifier: cacheIdentifier)
-        let data = Data("\(sourceKey)|\(sizeKey)".utf8)
-        let hash = SHA256.hash(data: data)
-        return hash.compactMap { String(format: "%02x", $0) }.joined()
+        return "\(sourceCacheKey(for: url, cacheIdentifier: cacheIdentifier))|\(sizeKey)"
     }
 
-    private func diskCacheKey(for url: URL, cacheIdentifier: String?) -> String {
-        let data = Data(sourceCacheKey(for: url, cacheIdentifier: cacheIdentifier).utf8)
-        let hash = SHA256.hash(data: data)
-        return hash.compactMap { String(format: "%02x", $0) }.joined()
-    }
-
-    private func sourceCacheKey(for url: URL, cacheIdentifier: String?) -> String {
+    private nonisolated func sourceCacheKey(for url: URL, cacheIdentifier: String?) -> String {
         if let cacheIdentifier, !cacheIdentifier.isEmpty {
             return "identifier:\(cacheIdentifier)"
         }
         return "url:\(url.absoluteString)"
     }
 
+    private func diskCacheURL(forSourceKey sourceKey: String) -> URL {
+        let digest = SHA256.hash(data: Data(sourceKey.utf8))
+        let name = digest.map { String(format: "%02x", $0) }.joined()
+        return cacheDirectory.appendingPathComponent("\(name).image")
+    }
+
     private func storeInMemory(_ image: UIImage, forKey key: String) {
         let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
         memoryCache.setObject(image, forKey: key as NSString, cost: cost)
     }
-    
-    private func diskCacheURL(for key: String) -> URL {
-        cacheDirectory.appendingPathComponent("\(key).image")
-    }
-    
-    private func loadFromDisk(key: String, targetPixelSize: Int?) -> UIImage? {
-        guard let data = loadDataFromDisk(key: key) else {
-            return nil
-        }
-        guard let image = decodedImage(from: data, targetPixelSize: targetPixelSize) else {
-            // Evict the corrupt bytes before a download can replace them.
-            try? fileManager.removeItem(at: diskCacheURL(for: key))
-            return nil
-        }
-        return image
-    }
 
-    private func loadDataFromDisk(key: String) -> Data? {
-        let fileURL = diskCacheURL(for: key)
-        
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            return nil
+    private func hasFreshDiskEntry(at fileURL: URL) -> Bool {
+        guard let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path) else {
+            return false
         }
-        
-        // Check if file is too old
-        if let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
-           let modificationDate = attributes[.modificationDate] as? Date,
-           Date().timeIntervalSince(modificationDate) > maxCacheAge {
-            // Remove stale entry
-            do {
-                try fileManager.removeItem(at: fileURL)
-            } catch {
-                imageCacheLogger.error(
-                    "Failed to remove stale cached image | path=\(fileURL.path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-                )
-            }
-            return nil
+        guard let modificationDate = attributes[.modificationDate] as? Date,
+              Date().timeIntervalSince(modificationDate) > maxCacheAge else {
+            return true
         }
-        
         do {
-            return try Data(contentsOf: fileURL)
+            try fileManager.removeItem(at: fileURL)
         } catch {
             imageCacheLogger.error(
-                "Failed to read cached image data | path=\(fileURL.path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-            )
-            return nil
-        }
-    }
-    
-    private func saveDataToDisk(_ data: Data, key: String) {
-        let fileURL = diskCacheURL(for: key)
-
-        do {
-            // Atomic so a crash or termination mid-write never leaves a truncated image behind.
-            try data.write(to: fileURL, options: .atomic)
-            scheduleDiskCleanupIfNeeded(reason: "write")
-        } catch {
-            imageCacheLogger.error(
-                "Failed to write image cache data | path=\(fileURL.path, privacy: .public) bytes=\(data.count) error=\(error.localizedDescription, privacy: .public)"
+                "Failed to remove stale cached image | path=\(fileURL.path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
             )
         }
-    }
-    
-    private func downloadDecodedImage(
-        for url: URL,
-        targetPixelSize: Int?,
-        cacheIdentifier: String?,
-        diskKey: String
-    ) async -> UIImage? {
-        // Coalesce the raw transfer across requested decode sizes.
-        let downloadKey = sourceCacheKey(for: url, cacheIdentifier: cacheIdentifier)
-        let task: Task<Data?, Never>
-        let ownsDownload: Bool
-        if let inFlight = inFlightDataDownloads[downloadKey] {
-            task = inFlight
-            ownsDownload = false
-        } else {
-            task = Task { await self.downloadData(for: url) }
-            inFlightDataDownloads[downloadKey] = task
-            ownsDownload = true
-        }
-
-        let data = await task.value
-        if ownsDownload {
-            inFlightDataDownloads[downloadKey] = nil
-        }
-        guard let data, !Task.isCancelled else { return nil }
-        guard let decoded = decodedImage(from: data, targetPixelSize: targetPixelSize) else {
-            imageCacheLogger.error(
-                "Discarded undecodable image response | url=\(url.absoluteString, privacy: .public)"
-            )
-            return nil
-        }
-
-        if ownsDownload {
-            saveDataToDisk(data, key: diskKey)
-        }
-        return decoded
+        return false
     }
 
     private func downloadData(for url: URL) async -> Data? {
@@ -269,14 +278,46 @@ actor ImageCacheService {
         }
     }
 
-    private func decodedImage(from data: Data, targetPixelSize: Int?) -> UIImage? {
-        if let targetPixelSize, targetPixelSize > 0 {
-            return downsampledImage(from: data, maxPixelSize: targetPixelSize) ?? UIImage(data: data)
+    // MARK: - Decode queue work
+
+    private static func readImage(at fileURL: URL, targetPixelSize: Int?) -> UIImage? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            imageCacheLogger.error(
+                "Failed to read cached image data | path=\(fileURL.path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+            )
+            return nil
         }
-        return UIImage(data: data)
+        guard let image = decodedImage(from: data, targetPixelSize: targetPixelSize) else {
+            // Evict the corrupt bytes before a download can replace them.
+            try? FileManager.default.removeItem(at: fileURL)
+            return nil
+        }
+        return image
     }
 
-    private func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {
+    private static func write(_ data: Data, to fileURL: URL) {
+        do {
+            // Atomic so a crash or termination mid-write never leaves a truncated image behind.
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            imageCacheLogger.error(
+                "Failed to write image cache data | path=\(fileURL.path, privacy: .public) bytes=\(data.count) error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
+
+    private static func decodedImage(from data: Data, targetPixelSize: Int?) -> UIImage? {
+        let downsampled = targetPixelSize.flatMap { size in
+            size > 0 ? downsampledImage(from: data, maxPixelSize: size) : nil
+        }
+        guard let image = downsampled ?? UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
+
+    private static func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
             return nil
@@ -294,7 +335,7 @@ actor ImageCacheService {
         }
         return UIImage(cgImage: image)
     }
-    
+
     private func scheduleDiskCleanupIfNeeded(reason: String, force: Bool = false) {
         let now = Date()
         if !force,

@@ -54,7 +54,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     
     var body: some View {
         Group {
-            if let image = loadedImage {
+            if let image = loadedImage ?? memoryImage {
                 content(Image(uiImage: image))
             } else if let thumbnail = thumbnailImage {
                 content(Image(uiImage: thumbnail))
@@ -82,6 +82,17 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
 
     private var targetPixelSize: Int? {
         ImageRequestSizing.targetPixelSize(for: targetSize, scale: cachedImageScale)
+    }
+
+    /// Shows an already decoded image in the first frame, without a placeholder flash.
+    private var memoryImage: UIImage? {
+        url.flatMap {
+            ImageCacheService.shared.cachedImage(
+                for: $0,
+                targetPixelSize: targetPixelSize,
+                cacheIdentifier: cacheIdentifier
+            )
+        }
     }
 
     private func loadImage() async {

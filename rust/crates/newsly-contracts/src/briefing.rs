@@ -231,6 +231,9 @@ pub struct BriefingSourceDto {
     pub url: Option<String>,
     pub image_url: Option<String>,
     pub thumbnail_url: Option<String>,
+    /// JPEG of the original at most 1280 px on its longest side; absent until it exists.
+    #[serde(default)]
+    pub medium_image_url: Option<String>,
     /// Server-cached, normalized 64x64 publisher favicon URL (`/static/images/favicons/...`).
     #[serde(default)]
     pub favicon_url: Option<String>,

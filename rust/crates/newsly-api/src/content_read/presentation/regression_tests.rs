@@ -64,6 +64,31 @@ fn detail_and_list_baselines() {
 }
 
 #[test]
+fn detail_shows_a_medium_image_only_for_the_current_original() {
+    let medium = |kind: &str, original: &str| {
+        let fixture = serde_json::json!({"content_type": kind, "metadata": {
+            "image_generated_at": "2026-09-07T12:00:00Z",
+            "image_url": original,
+            "medium_image_url": "/static/images/medium/42-a.jpg"
+        }});
+        present_content_detail(row(&fixture))
+            .unwrap()
+            .medium_image_url
+    };
+    let current = Some("/static/images/medium/42-a.jpg".to_owned());
+    assert_eq!(
+        medium("article", "/static/images/content/42-a.png"),
+        current
+    );
+    assert_eq!(
+        medium("podcast", "/static/images/content/42-a.png"),
+        current
+    );
+    assert_eq!(medium("article", "/static/images/content/42-b.png"), None);
+    assert_eq!(medium("news", "/static/images/content/42-a.png"), None);
+}
+
+#[test]
 fn reader_headlines_preserve_source_title_in_detail_and_use_preview_fallback() {
     for kind in ["article", "podcast"] {
         let fixture = serde_json::json!({"content_type":kind,"metadata":{"summary":{"title":"Reader headline","feed_preview":{"title":"Other preview"}}}});

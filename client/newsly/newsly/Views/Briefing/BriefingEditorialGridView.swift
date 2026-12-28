@@ -228,8 +228,7 @@ struct BriefingEditorialTile: View {
 
     // MARK: Artwork
 
-    private var artworkURL: URL? { card.imageURL ?? card.thumbnailURL }
-    private var hasArtwork: Bool { artworkURL != nil }
+    private var hasArtwork: Bool { card.artworkURL != nil }
 
     private var artworkAspectRatio: CGFloat {
         switch style {
@@ -255,7 +254,7 @@ struct BriefingEditorialTile: View {
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 CachedAsyncImage(
-                    url: artworkURL,
+                    url: card.artworkURL,
                     thumbnailUrl: card.thumbnailURL,
                     targetSize: artworkTargetSize
                 ) { image in

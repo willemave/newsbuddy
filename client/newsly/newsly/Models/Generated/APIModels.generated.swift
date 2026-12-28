@@ -301,6 +301,7 @@ struct APIContentDetailResponse: Codable {
     let newsSummary: String?
     let imageUrl: String?
     let thumbnailUrl: String?
+    let mediumImageUrl: String?
     let detectedFeed: APIDetectedFeed?
     let canSubscribe: Bool
 
@@ -348,6 +349,7 @@ struct APIContentDetailResponse: Codable {
         newsSummary: String?,
         imageUrl: String?,
         thumbnailUrl: String?,
+        mediumImageUrl: String? = nil,
         detectedFeed: APIDetectedFeed?,
         canSubscribe: Bool = false
     ) {
@@ -394,6 +396,7 @@ struct APIContentDetailResponse: Codable {
         self.newsSummary = newsSummary
         self.imageUrl = imageUrl
         self.thumbnailUrl = thumbnailUrl
+        self.mediumImageUrl = mediumImageUrl
         self.detectedFeed = detectedFeed
         self.canSubscribe = canSubscribe
     }
@@ -442,6 +445,7 @@ struct APIContentDetailResponse: Codable {
         case newsSummary = "news_summary"
         case imageUrl = "image_url"
         case thumbnailUrl = "thumbnail_url"
+        case mediumImageUrl = "medium_image_url"
         case detectedFeed = "detected_feed"
         case canSubscribe = "can_subscribe"
     }
@@ -523,6 +527,7 @@ struct APIContentDetailResponse: Codable {
         newsSummary = try container.decode(String?.self, forKey: .newsSummary)
         imageUrl = try container.decode(String?.self, forKey: .imageUrl)
         thumbnailUrl = try container.decode(String?.self, forKey: .thumbnailUrl)
+        mediumImageUrl = try container.decodeIfPresent(String.self, forKey: .mediumImageUrl) ?? nil
         detectedFeed = try container.decode(APIDetectedFeed?.self, forKey: .detectedFeed)
         canSubscribe = try container.decode(Bool.self, forKey: .canSubscribe)
     }
@@ -572,6 +577,7 @@ struct APIContentDetailResponse: Codable {
         try container.encode(newsSummary, forKey: .newsSummary)
         try container.encode(imageUrl, forKey: .imageUrl)
         try container.encode(thumbnailUrl, forKey: .thumbnailUrl)
+        try container.encode(mediumImageUrl, forKey: .mediumImageUrl)
         try container.encode(detectedFeed, forKey: .detectedFeed)
         try container.encode(canSubscribe, forKey: .canSubscribe)
     }
@@ -2722,6 +2728,7 @@ struct APIBriefingSource: Codable {
     let url: String?
     let imageUrl: String?
     let thumbnailUrl: String?
+    let mediumImageUrl: String?
     let faviconUrl: String?
     let faviconHasDarkGlyph: Bool
     let publishedAt: Date?
@@ -2743,6 +2750,7 @@ struct APIBriefingSource: Codable {
         url: String?,
         imageUrl: String?,
         thumbnailUrl: String?,
+        mediumImageUrl: String? = nil,
         faviconUrl: String? = nil,
         faviconHasDarkGlyph: Bool = false,
         publishedAt: Date?,
@@ -2763,6 +2771,7 @@ struct APIBriefingSource: Codable {
         self.url = url
         self.imageUrl = imageUrl
         self.thumbnailUrl = thumbnailUrl
+        self.mediumImageUrl = mediumImageUrl
         self.faviconUrl = faviconUrl
         self.faviconHasDarkGlyph = faviconHasDarkGlyph
         self.publishedAt = publishedAt
@@ -2785,6 +2794,7 @@ struct APIBriefingSource: Codable {
         case url = "url"
         case imageUrl = "image_url"
         case thumbnailUrl = "thumbnail_url"
+        case mediumImageUrl = "medium_image_url"
         case faviconUrl = "favicon_url"
         case faviconHasDarkGlyph = "favicon_has_dark_glyph"
         case publishedAt = "published_at"
@@ -2808,6 +2818,7 @@ struct APIBriefingSource: Codable {
         url = try container.decode(String?.self, forKey: .url)
         imageUrl = try container.decode(String?.self, forKey: .imageUrl)
         thumbnailUrl = try container.decode(String?.self, forKey: .thumbnailUrl)
+        mediumImageUrl = try container.decodeIfPresent(String.self, forKey: .mediumImageUrl) ?? nil
         faviconUrl = try container.decodeIfPresent(String.self, forKey: .faviconUrl) ?? nil
         faviconHasDarkGlyph = try container.decodeIfPresent(Bool.self, forKey: .faviconHasDarkGlyph) ?? false
         if let publishedAtRaw = try container.decode(String?.self, forKey: .publishedAt) {
@@ -2838,6 +2849,7 @@ struct APIBriefingSource: Codable {
         try container.encode(url, forKey: .url)
         try container.encode(imageUrl, forKey: .imageUrl)
         try container.encode(thumbnailUrl, forKey: .thumbnailUrl)
+        try container.encode(mediumImageUrl, forKey: .mediumImageUrl)
         try container.encode(faviconUrl, forKey: .faviconUrl)
         try container.encode(faviconHasDarkGlyph, forKey: .faviconHasDarkGlyph)
         try container.encode(publishedAt.map(ServerDate.format), forKey: .publishedAt)

@@ -378,7 +378,8 @@ struct MarkdownNSRenderer {
             }
 
             // --- Thematic break ---
-            if trimmed.range(of: #"^[-*_]{3,}$"#, options: .regularExpression) != nil {
+            if let first = trimmed.first, "-*_".contains(first),
+               trimmed.range(of: #"^[-*_]{3,}$"#, options: .regularExpression) != nil {
                 appendSpacing(12, to: result)
                 i += 1
                 continue
@@ -403,7 +404,7 @@ struct MarkdownNSRenderer {
                 let text = line.hasPrefix("> ") ? String(line.dropFirst(2)) : ""
                 let rendered = renderInline(text)
                 applyBlockquoteStyle(to: rendered)
-                if result.length > 0 && !result.string.hasSuffix("\n") {
+                if result.length > 0 && !result.endsWithNewline {
                     result.append(NSAttributedString(string: "\n"))
                 }
                 result.append(rendered)
@@ -418,7 +419,7 @@ struct MarkdownNSRenderer {
                 let bullet = indent > 0 ? "  ◦ " : "• "
                 let rendered = renderInline(bullet + text)
                 applyListStyle(to: rendered)
-                if result.length > 0 && !result.string.hasSuffix("\n") {
+                if result.length > 0 && !result.endsWithNewline {
                     result.append(NSAttributedString(string: "\n"))
                 }
                 result.append(rendered)
@@ -427,10 +428,11 @@ struct MarkdownNSRenderer {
             }
 
             // --- Ordered list item ---
-            if trimmed.range(of: #"^(\d+)\.\s+(.+)$"#, options: .regularExpression) != nil {
+            if trimmed.first?.isNumber == true,
+               trimmed.range(of: #"^(\d+)\.\s+(.+)$"#, options: .regularExpression) != nil {
                 let rendered = renderInline(trimmed)
                 applyListStyle(to: rendered)
-                if result.length > 0 && !result.string.hasSuffix("\n") {
+                if result.length > 0 && !result.endsWithNewline {
                     result.append(NSAttributedString(string: "\n"))
                 }
                 result.append(rendered)
@@ -446,7 +448,7 @@ struct MarkdownNSRenderer {
             }
 
             // --- Regular paragraph text ---
-            if result.length > 0 && !result.string.hasSuffix("\n") {
+            if result.length > 0 && !result.endsWithNewline {
                 let previousLine = i > 0
                     ? rawLines[i - 1].trimmingCharacters(in: .whitespaces)
                     : ""
@@ -468,9 +470,12 @@ struct MarkdownNSRenderer {
         }
 
         // Trim trailing whitespace/newlines
-        let str = result.string
-        if let lastNonWhitespace = str.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards) {
-            let end = str.distance(from: str.startIndex, to: lastNonWhitespace.upperBound)
+        let lastNonWhitespace = result.mutableString.rangeOfCharacter(
+            from: CharacterSet.whitespacesAndNewlines.inverted,
+            options: .backwards
+        )
+        if lastNonWhitespace.location != NSNotFound {
+            let end = NSMaxRange(lastNonWhitespace)
             if end < result.length {
                 result.deleteCharacters(in: NSRange(location: end, length: result.length - end))
             }
@@ -630,7 +635,7 @@ struct MarkdownNSRenderer {
             rows.map { $0[index].count }.max() ?? 0
         }
 
-        if result.length > 0, !result.string.hasSuffix("\n") {
+        if result.length > 0, !result.endsWithNewline {
             result.append(NSAttributedString(string: "\n"))
         }
 
@@ -742,7 +747,7 @@ struct MarkdownNSRenderer {
     /// Option A editorial accent: a short accent rule rendered on its own line
     /// directly above a section heading, anchoring it against the body copy.
     private func appendHeadingAccentRule(to result: NSMutableAttributedString) {
-        if result.length > 0, !result.string.hasSuffix("\n") {
+        if result.length > 0, !result.endsWithNewline {
             result.append(NSAttributedString(string: "\n"))
         }
 
@@ -896,6 +901,13 @@ struct MarkdownNSRenderer {
         }
 
         return result
+    }
+}
+
+private extension NSMutableAttributedString {
+    /// Reads one character; `string` would copy the whole text on every call.
+    var endsWithNewline: Bool {
+        length > 0 && mutableString.character(at: length - 1) == 0x0A
     }
 }
 

@@ -120,11 +120,9 @@ enum ContentTimestampFormatter {
         calendar: Calendar = .current,
         locale: Locale = .autoupdatingCurrent
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "H:mm"
-        return formatter.string(from: date)
+        DateFormatterCache.shared
+            .formatter(.fixed("H:mm"), locale: locale, timeZone: calendar.timeZone)
+            .string(from: date)
     }
 
     private static func localizedDate(
@@ -133,11 +131,9 @@ enum ContentTimestampFormatter {
         calendar: Calendar,
         locale: Locale
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = calendar.timeZone
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
+        DateFormatterCache.shared
+            .formatter(.localizedTemplate(template), locale: locale, timeZone: calendar.timeZone)
+            .string(from: date)
     }
 
     static func detailMetaText(from rawValue: String?, now: Date = AppClock.now) -> String? {

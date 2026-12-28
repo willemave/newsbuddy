@@ -565,11 +565,13 @@ untyped_fields = [
 lenient_fields = [
   "BriefingFirstRunProgress.tiers",
   "BriefingFirstRunTierProgress.source_names",
+  "BriefingSourceDto.medium_image_url",
   "BriefingSourceDto.favicon_url",
   "BriefingSourceDto.favicon_has_dark_glyph",
   "ContentDetailResponse.bullet_points",
   "ContentDetailResponse.quotes",
   "ContentDetailResponse.topics",
+  "ContentDetailResponse.medium_image_url",
   "MixedSearchFeedResultResponse.is_subscribed",
   "AssistantFeedOption.is_subscribed",
   "AssistantFeedOption.publishing_activity",

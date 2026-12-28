@@ -23,6 +23,7 @@ struct ContentPresentation {
     discussion_url: Option<String>,
     image_url: Option<String>,
     thumbnail_url: Option<String>,
+    medium_image_url: Option<String>,
 }
 
 impl ContentPresentation {
@@ -51,6 +52,9 @@ impl ContentPresentation {
         );
         let (image_url, thumbnail_url) =
             resolve_content_image_urls(row.id, content_type, &metadata);
+        let medium_image_url = (content_type != ContentType::News)
+            .then(|| newsly_db::content_metadata::current_medium_image_url(row.id, &metadata))
+            .flatten();
         Ok(Self {
             row,
             content_type,
@@ -63,6 +67,7 @@ impl ContentPresentation {
             discussion_url,
             image_url,
             thumbnail_url,
+            medium_image_url,
         })
     }
 }
@@ -149,11 +154,8 @@ pub(crate) fn present_content_detail(
         full_markdown: None,
         body_available: row.body_available,
         body_kind: row.body_available.then(|| {
-            if content.content_type == ContentType::Podcast {
-                "transcript".to_owned()
-            } else {
-                "article".to_owned()
-            }
+            let is_podcast = content.content_type == ContentType::Podcast;
+            if is_podcast { "transcript" } else { "article" }.to_owned()
         }),
         body_format: row.body_format,
         news_article_url: content
@@ -171,6 +173,7 @@ pub(crate) fn present_content_detail(
         news_summary: content.summary_text,
         image_url: content.image_url,
         thumbnail_url: content.thumbnail_url,
+        medium_image_url: content.medium_image_url,
         detected_feed,
         can_subscribe: false,
     })
