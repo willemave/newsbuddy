@@ -585,7 +585,9 @@ fn present_index(
         .collect::<Result<Vec<_>, _>>()?;
     let ready_keys = summaries
         .iter()
-        .filter(|summary| summary.segment_count > 0)
+        .filter(|summary| {
+            summary.segment_count > 0 && summary.key != newsly_db::FIRST_RUN_NEWS_LENS_KEY
+        })
         .map(|summary| summary.key.clone())
         .collect::<Vec<_>>();
     let first_run = projection
@@ -594,6 +596,7 @@ fn present_index(
     if first_run.is_some() {
         summaries.retain(|summary| {
             summary.tier != BriefingTier::News
+                || summary.key == newsly_db::FIRST_RUN_NEWS_LENS_KEY
                 || summary.segment_count > 0
                 || projection.pending_lens_keys.contains(&summary.key)
         });
@@ -1106,13 +1109,17 @@ struct LensCursorWire {
     presentation: Option<String>,
 }
 
+fn is_valid_cursor_lens_id(lens_id: i64) -> bool {
+    lens_id > 0 || lens_id == newsly_db::FIRST_RUN_NEWS_LENS_ID
+}
+
 fn encode_lens_cursor(
     lens_id: i64,
     segment_id: i64,
     created_at: NaiveDateTime,
     presentation: Option<&str>,
 ) -> Result<String, InvalidCursor> {
-    if lens_id <= 0 || segment_id <= 0 {
+    if !is_valid_cursor_lens_id(lens_id) || segment_id <= 0 {
         return Err(InvalidCursor);
     }
     pagination_cursor::encode(&LensCursorWire {
@@ -1129,7 +1136,7 @@ fn decode_lens_cursor(value: &str) -> Result<BriefingLensCursorProjection, Inval
     }
     let payload = pagination_cursor::decode::<LensCursorWire>(value)?;
     let created_at = pagination_cursor::decode_timestamp(&payload.created_at)?;
-    if payload.lens_id <= 0 || payload.segment_id <= 0 {
+    if !is_valid_cursor_lens_id(payload.lens_id) || payload.segment_id <= 0 {
         return Err(InvalidCursor);
     }
     Ok(BriefingLensCursorProjection {
@@ -1444,6 +1451,30 @@ mod warm_progress_tests {
             present_first_run(&run, vec![]).phase,
             newsly_contracts::BriefingFirstRunPhase::WaitingForContent
         );
+    }
+
+    #[test]
+    fn lens_cursor_round_trips_provisional_first_run_news_lens_and_rejects_other_non_positive_ids()
+    {
+        let timestamp = chrono::DateTime::parse_from_rfc3339("2026-12-28T10:00:00Z")
+            .unwrap()
+            .naive_utc();
+        let encoded = encode_lens_cursor(
+            newsly_db::FIRST_RUN_NEWS_LENS_ID,
+            701,
+            timestamp,
+            Some("stories"),
+        )
+        .expect("provisional first-run lens ID encodes");
+        let decoded = decode_lens_cursor(&encoded).expect("provisional first-run cursor decodes");
+        assert_eq!(decoded.lens_id, newsly_db::FIRST_RUN_NEWS_LENS_ID);
+        assert_eq!(decoded.segment_id, 701);
+        assert_eq!(decoded.created_at, timestamp);
+        assert_eq!(decoded.presentation.as_deref(), Some("stories"));
+
+        assert!(encode_lens_cursor(0, 701, timestamp, None).is_err());
+        assert!(encode_lens_cursor(-2, 701, timestamp, None).is_err());
+        assert!(encode_lens_cursor(newsly_db::FIRST_RUN_NEWS_LENS_ID, 0, timestamp, None).is_err());
     }
 }
 

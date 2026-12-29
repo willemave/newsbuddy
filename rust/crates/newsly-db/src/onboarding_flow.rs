@@ -388,20 +388,17 @@ pub async fn complete_onboarding_selection(
     sources_to_scrape.sort();
 
     seed_recent_news(transaction, input.user_id).await?;
-    let raw_feed_urls = input
-        .sources
-        .iter()
-        .map(|source| source.seed_feed_url.trim())
-        .filter(|value| !value.is_empty())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
+    let raw_feed_urls = normalized_seed_feed_urls(&input.sources);
     let seeded_feed_content_ids =
         seed_selected_feed_content(transaction, input.user_id, &raw_feed_urls).await?;
 
     complete_user_onboarding(transaction, input.user_id, input.twitter_username.as_ref()).await?;
 
+    // Acquire briefing_states FOR UPDATE before touching briefing_lenses or briefing_segments
+    // to preserve the canonical lock order shared with briefing_refresh and read marks.
+    crate::briefing::ensure_briefing_state_version_locked(transaction, input.user_id).await?;
     crate::briefing_refresh::preparation::ensure_fixed_lenses(transaction, input.user_id).await?;
+    clone_existing_feed_cards(transaction, input.user_id, &seeded_feed_content_ids).await?;
     let first_edition_run_id = start_first_edition(transaction, input.user_id).await?;
     crate::first_edition_progress::attach_content(
         transaction,
@@ -692,10 +689,31 @@ async fn seed_recent_news(
     Ok(())
 }
 
+fn normalized_seed_feed_urls(sources: &[OnboardingCompletionSource]) -> Vec<String> {
+    let mut urls = HashSet::new();
+    for source in sources {
+        for raw in [source.feed_url.trim(), source.seed_feed_url.trim()] {
+            if raw.is_empty() {
+                continue;
+            }
+            let trimmed = raw.trim_end_matches('/');
+            if !trimmed.is_empty() {
+                urls.insert(trimmed.to_owned());
+            }
+            let canonical = canonicalize_feed_url(raw);
+            let canonical_trimmed = canonical.trim_end_matches('/');
+            if !canonical_trimmed.is_empty() {
+                urls.insert(canonical_trimmed.to_owned());
+            }
+        }
+    }
+    urls.into_iter().collect()
+}
+
 async fn seed_selected_feed_content(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: i64,
-    feed_urls: &[&str],
+    feed_urls: &[String],
 ) -> Result<Vec<i64>, sqlx::Error> {
     if feed_urls.is_empty() {
         return Ok(Vec::new());
@@ -705,7 +723,7 @@ async fn seed_selected_feed_content(
         WITH candidates AS (
             SELECT content.id
             FROM contents AS content
-            WHERE content.content_metadata::jsonb ->> 'feed_url' = ANY($2::text[])
+            WHERE RTRIM(BTRIM(content.content_metadata::jsonb ->> 'feed_url'), '/') = ANY($2::text[])
               AND content.status = 'completed'
               AND content.content_type IN ('article', 'podcast')
               AND NOT EXISTS (
@@ -736,6 +754,115 @@ async fn seed_selected_feed_content(
     .bind(FEED_CONTENT_SEED_LIMIT)
     .fetch_all(&mut **transaction)
     .await
+}
+
+async fn clone_existing_feed_cards(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: i64,
+    content_ids: &[i64],
+) -> Result<usize, sqlx::Error> {
+    if content_ids.is_empty() {
+        return Ok(0);
+    }
+    let cloned = sqlx::query(
+        r#"
+        WITH target_lenses AS (
+            SELECT key, id
+            FROM briefing_lenses
+            WHERE user_id = $1::bigint
+              AND status = 'active'
+              AND key IN ('articles', 'podcasts')
+        ), reusable_cards AS (
+            SELECT DISTINCT ON (content.id)
+                content.id AS content_id,
+                COALESCE(content.publication_date, content.created_at) AS sort_at,
+                CASE WHEN content.content_type = 'podcast' THEN 'podcasts' ELSE 'articles' END AS lens_key,
+                source_segment.blocks,
+                source_segment.markdown_raw,
+                source_segment.narration_text,
+                source_segment.source_keys,
+                source_segment.event_groups,
+                source_segment.model,
+                source_segment.prompt_version,
+                source_segment.interest_score
+            FROM contents AS content
+            JOIN briefing_segments AS source_segment
+              ON source_segment.segment_kind = 'card'
+             AND source_segment.prompt_version = $3
+             AND source_segment.status IN ('active', 'retired')
+             AND source_segment.source_keys::jsonb = jsonb_build_array('content:' || content.id::text)
+            WHERE content.id = ANY($2::bigint[])
+              AND content.status = 'completed'
+              AND content.content_type IN ('article', 'podcast')
+              AND COALESCE(
+                  content.content_metadata::jsonb #>> '{domain,artwork_status}',
+                  content.content_metadata::jsonb ->> 'artwork_status',
+                  ''
+              ) <> 'failed'
+              AND NULLIF(COALESCE(
+                  content.content_metadata::jsonb #> '{domain,image_generated_at}',
+                  content.content_metadata::jsonb -> 'image_generated_at'
+              ), 'null'::jsonb) IS NOT NULL
+              AND NULLIF(COALESCE(
+                  content.content_metadata::jsonb #> '{domain,image_url}',
+                  content.content_metadata::jsonb -> 'image_url',
+                  content.content_metadata::jsonb #> '{domain,thumbnail_url}',
+                  content.content_metadata::jsonb -> 'thumbnail_url'
+              ), 'null'::jsonb) IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM content_read_status AS read_status
+                  WHERE read_status.user_id = $1::bigint
+                    AND read_status.content_id = content.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM briefing_segments AS existing
+                  WHERE existing.user_id = $1::bigint
+                    AND existing.status IN ('active', 'degraded')
+                    AND existing.source_keys::jsonb ? ('content:' || content.id::text)
+              )
+            ORDER BY content.id, source_segment.id DESC
+        )
+        INSERT INTO briefing_segments (
+            lens_id, user_id, segment_kind, blocks, markdown_raw, narration_text,
+            source_keys, event_groups, status, model, prompt_version, interest_score,
+            warnings, created_at, updated_at
+        )
+        SELECT
+            lens.id,
+            $1::bigint::integer,
+            'card',
+            card.blocks,
+            card.markdown_raw,
+            card.narration_text,
+            card.source_keys,
+            card.event_groups,
+            'active',
+            card.model,
+            card.prompt_version,
+            card.interest_score,
+            '[]'::jsonb,
+            timezone('UTC', clock_timestamp()),
+            timezone('UTC', clock_timestamp())
+        FROM reusable_cards AS card
+        JOIN target_lenses AS lens ON lens.key = card.lens_key
+        ORDER BY card.sort_at ASC, card.content_id ASC
+        "#,
+    )
+    .bind(user_id)
+    .bind(content_ids)
+    .bind(crate::briefing_refresh::BRIEFING_CARD_PROMPT_VERSION)
+    .execute(&mut **transaction)
+    .await?
+    .rows_affected() as usize;
+    if cloned > 0 {
+        sqlx::query("UPDATE briefing_states SET version = version + 1 WHERE user_id = $1::bigint")
+            .bind(user_id)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    Ok(cloned)
 }
 
 async fn has_feed_discovery_task(

@@ -8,7 +8,8 @@ use sqlx::{Postgres, Transaction};
 use super::{episode_group_id, program::NarrationProgram, source_snapshot, stable_hash};
 use crate::briefing::{
     AudioEpisodeRow, BriefingLensProjection, BriefingNarrationSelection, BriefingRepositoryError,
-    BriefingSegmentProjection, PrepareNarrationOutcome, SegmentWithLensRow, dedupe_source_keys,
+    BriefingSegmentProjection, FIRST_RUN_NEWS_LENS_KEY, PrepareNarrationOutcome,
+    SegmentWithLensRow, dedupe_source_keys, first_run::has_provisional_first_run_news,
     segment_from_parts,
 };
 use crate::briefing_refresh::load_eligible_sources_for_keys;
@@ -43,6 +44,12 @@ pub async fn prepare_briefing_narration(
     .bind(tier)
     .fetch_all(&mut **transaction)
     .await?;
+    if lenses.is_empty() && lens_key == Some(FIRST_RUN_NEWS_LENS_KEY) {
+        if has_provisional_first_run_news(&mut **transaction, user_id).await? {
+            return Ok(PrepareNarrationOutcome::Empty);
+        }
+        return Ok(PrepareNarrationOutcome::LensNotFound);
+    }
     if lenses.is_empty() && lens_key.is_some() {
         return Ok(PrepareNarrationOutcome::LensNotFound);
     }

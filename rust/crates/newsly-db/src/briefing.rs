@@ -2,24 +2,33 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, FromRow, PgPool, Postgres, Transaction};
 use thiserror::Error;
 
+mod first_run;
 mod narration;
 mod read_state;
 mod source_loading;
 mod story_group_projection;
+use first_run::{
+    ACTIVE_FIRST_RUN_PREDICATE, FirstRunRow, first_run_news_lens, has_provisional_first_run_news,
+    load_first_run, load_first_run_news_lens_page, load_first_run_news_rows,
+};
 use read_state::read_source_keys_pool;
 use source_loading::load_sources;
 use story_group_projection::attach_story_group_metadata;
 #[cfg(test)]
+mod first_run_tests;
+#[cfg(test)]
 mod tests;
 
+use first_run::FIRST_RUN_NEWS_LIMIT;
+pub use first_run::{FIRST_RUN_NEWS_LENS_ID, FIRST_RUN_NEWS_LENS_KEY};
 pub use narration::{prepare_briefing_narration, retry_briefing_narration};
-pub(crate) use read_state::read_source_keys;
 pub use read_state::{
     ensure_briefing_state_version, mark_briefing_lens_read, mark_briefing_sources_read,
 };
+pub(crate) use read_state::{ensure_briefing_state_version_locked, read_source_keys};
 
 const DEFAULT_MASTHEAD_TITLE: &str = "The Unread Times";
 const DEFAULT_MASTHEAD_DECK: &str = "A fresh edition will appear as unread sources arrive.";
@@ -270,21 +279,6 @@ struct SegmentMetadataRow {
 }
 
 #[derive(Debug, FromRow)]
-struct FirstRunRow {
-    id: i64,
-    revision: i32,
-}
-
-#[derive(Debug, FromRow)]
-struct FirstRunSourceRow {
-    display_name: String,
-    position: i32,
-    status: String,
-    processed_item_count: i32,
-    completed_at: Option<NaiveDateTime>,
-}
-
-#[derive(Debug, FromRow)]
 struct ContentSourceRow {
     id: i64,
     content_type: String,
@@ -378,15 +372,15 @@ pub async fn load_briefing_index_validator(
     .await?
     .flatten()
     .unwrap_or(0);
-    let first_run = sqlx::query_as::<_, FirstRunRow>(
+    let first_run = sqlx::query_as::<_, FirstRunRow>(AssertSqlSafe(format!(
         r#"
         SELECT id::bigint AS id, revision
         FROM onboarding_first_edition_runs
-        WHERE user_id = $1::bigint AND status = 'active'
+        WHERE user_id = $1::bigint AND {ACTIVE_FIRST_RUN_PREDICATE}
         ORDER BY id DESC
         LIMIT 1
         "#,
-    )
+    )))
     .bind(user_id)
     .fetch_optional(pool)
     .await?;
@@ -405,7 +399,7 @@ pub async fn load_briefing_index(
 ) -> Result<BriefingIndexProjection, BriefingRepositoryError> {
     let state = load_state(pool, user_id).await?;
     let reading_experience = load_user_reading_experience(pool, user_id).await?;
-    let lenses = sqlx::query_as::<_, BriefingLensProjection>(
+    let mut lenses = sqlx::query_as::<_, BriefingLensProjection>(
         r#"
         SELECT id::bigint AS id, key, tier, title, deck, position
         FROM briefing_lenses
@@ -416,7 +410,7 @@ pub async fn load_briefing_index(
     .bind(user_id)
     .fetch_all(pool)
     .await?;
-    let segments = if reading_experience == "briefing" {
+    let mut segments = if reading_experience == "briefing" {
         sqlx::query_as::<_, SegmentMetadataRow>(
             r#"
             SELECT segment.id::bigint AS id, segment.lens_id::bigint AS lens_id,
@@ -458,6 +452,22 @@ pub async fn load_briefing_index(
     .into_iter()
     .map(|row| segment_metadata_from_row(&row))
     .collect::<Vec<_>>();
+    let first_run = load_first_run(pool, user_id).await?;
+    if first_run.is_some()
+        && !lenses.iter().any(|lens| lens.tier == "news")
+        && has_provisional_first_run_news(pool, user_id).await?
+    {
+        let warm_news = load_first_run_news_rows(pool, user_id, FIRST_RUN_NEWS_LIMIT).await?;
+        lenses.insert(0, first_run_news_lens());
+        for row in warm_news {
+            segments.push(BriefingSegmentMetadataProjection {
+                id: row.id,
+                lens_id: FIRST_RUN_NEWS_LENS_ID,
+                created_at: row.sort_at.and_utc(),
+                source_keys: vec![format!("news:{}", row.id)],
+            });
+        }
+    }
     let source_keys = dedupe_source_keys(
         segments
             .iter()
@@ -476,7 +486,6 @@ pub async fn load_briefing_index(
     .await?
     .into_iter()
     .collect();
-    let first_run = load_first_run(pool, user_id).await?;
     Ok(BriefingIndexProjection {
         state,
         reading_experience,
@@ -495,6 +504,9 @@ pub async fn load_briefing_lens_page(
     limit: Option<usize>,
     cursor: Option<&BriefingLensCursorProjection>,
 ) -> Result<Option<BriefingLensPageProjection>, BriefingRepositoryError> {
+    if lens_key == FIRST_RUN_NEWS_LENS_KEY {
+        return load_first_run_news_lens_page(pool, user_id, limit, cursor).await;
+    }
     let lens = sqlx::query_as::<_, BriefingLensProjection>(
         r#"
         SELECT id::bigint AS id, key, tier, title, deck, position
@@ -913,64 +925,6 @@ async fn load_state(
             masthead_deck: state.masthead_deck,
         },
     ))
-}
-
-async fn load_first_run(
-    pool: &PgPool,
-    user_id: i64,
-) -> Result<Option<BriefingFirstRunProjection>, BriefingRepositoryError> {
-    let run = sqlx::query_as::<_, FirstRunRow>(
-        r#"
-        SELECT id::bigint AS id, revision
-        FROM onboarding_first_edition_runs
-        WHERE user_id = $1::bigint AND status = 'active'
-        ORDER BY id DESC LIMIT 1
-        "#,
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await?;
-    let Some(run) = run else {
-        return Ok(None);
-    };
-    crate::first_edition_progress::reconcile_sources(&mut *pool.acquire().await?, user_id).await?;
-    let still_active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM onboarding_first_edition_runs WHERE id=$1::bigint AND status='active')")
-        .bind(run.id).fetch_one(pool).await?;
-    if !still_active {
-        return Ok(None);
-    }
-
-    let source_rows = sqlx::query_as::<_, FirstRunSourceRow>(
-        r#"
-        SELECT display_name, position, status, processed_item_count, completed_at
-        FROM onboarding_first_edition_sources
-        WHERE run_id = $1::bigint
-        ORDER BY completed_at ASC NULLS LAST, position, id
-        "#,
-    )
-    .bind(run.id)
-    .fetch_all(pool)
-    .await?;
-    let mut sources = Vec::new();
-    for source in source_rows {
-        sources.push(FirstRunSourceProjection {
-            display_name: source.display_name,
-            position: source.position,
-            status: source.status,
-            processed_item_count: source.processed_item_count.max(0),
-            completed_at: source.completed_at.map(|v| v.and_utc()),
-        });
-    }
-    let tiers = crate::first_edition_progress::tiers(pool, run.id).await?;
-    let pending_news: bool = sqlx::query_scalar("SELECT NOT news_seed_settled AND (news_seeded OR EXISTS(SELECT 1 FROM onboarding_first_edition_sources s WHERE s.run_id=r.id AND s.source_kind='aggregator' AND s.processed_item_count>0)) FROM onboarding_first_edition_runs r WHERE r.id=$1::bigint")
-        .bind(run.id).fetch_one(pool).await?;
-    Ok(Some(BriefingFirstRunProjection {
-        pending_news,
-        run_id: run.id,
-        revision: run.revision,
-        sources,
-        tiers,
-    }))
 }
 
 async fn load_user_reading_experience(
