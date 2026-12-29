@@ -115,7 +115,7 @@ private struct KeyPointList: View {
     let showsTopRule: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
+        VStack(alignment: .leading, spacing: EditorialSectionMetrics.titledListHeadingBottomSpacing) {
             ReaderSectionHeader("Key points", showsTopRule: showsTopRule)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -123,7 +123,7 @@ private struct KeyPointList: View {
                     if index > 0 {
                         EditorialItemDivider()
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: EditorialSectionMetrics.itemHeadingBottomSpacing) {
                         ArtifactEyebrowText(point.heading)
 
                         Text(point.content)

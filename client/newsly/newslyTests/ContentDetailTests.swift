@@ -1202,25 +1202,33 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertNil(summary.savedSource)
     }
 
-    func testCommunityDiscussionRunInLabelNormalizesPunctuation() {
-        XCTAssertNil(CommunityDiscussionSummarySection.runInLabel(for: nil))
-        XCTAssertNil(CommunityDiscussionSummarySection.runInLabel(for: "   \n  "))
-        XCTAssertEqual(
-            CommunityDiscussionSummarySection.runInLabel(for: "Calls for clarification."),
-            "Calls for clarification."
+    func testCommunityDiscussionHeadingPrefersTitleAndFallsBackToStance() {
+        let titled = DiscussionSummaryTopic(
+            title: "  Value and alternatives  ",
+            summary: "Commenters compared pricing.",
+            stance: "Positive about model quality, but price shapes adoption."
         )
         XCTAssertEqual(
-            CommunityDiscussionSummarySection.runInLabel(for: "  Calls for clarification  "),
-            "Calls for clarification."
+            CommunityDiscussionSummarySection.headingText(for: titled),
+            "Value and alternatives"
+        )
+
+        let stanceFallback = DiscussionSummaryTopic(
+            title: "   \n ",
+            summary: "Commenters pushed back.",
+            stance: "  Strong pushback  "
         )
         XCTAssertEqual(
-            CommunityDiscussionSummarySection.runInLabel(for: "Is it enforceable?"),
-            "Is it enforceable?"
+            CommunityDiscussionSummarySection.headingText(for: stanceFallback),
+            "Strong pushback"
         )
-        XCTAssertEqual(
-            CommunityDiscussionSummarySection.runInLabel(for: "Strong pushback!"),
-            "Strong pushback!"
+
+        let untitled = DiscussionSummaryTopic(
+            title: "   ",
+            summary: "A standalone observation.",
+            stance: nil
         )
+        XCTAssertNil(CommunityDiscussionSummarySection.headingText(for: untitled))
     }
 
     private func decodeDetail(from json: String) throws -> ContentDetail {

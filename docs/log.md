@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-29 — `art/comment-blocks` — Match Comments blocks to Key points and refine title-to-body spacing
+
+- **Status:** Complete locally; running full release gate prior to push to `main`.
+- **Scope:** `client/newsly/newsly/Views/Components/{CommunityDiscussionSummarySection.swift,LongformArtifactView.swift}`, `client/newsly/newsly/Views/Shared/{ReaderSectionHeader.swift,DesignTokens.swift}`, `client/newsly/newslyTests/ContentDetailTests.swift`.
+- **Decisions:**
+  - Switched Comments blocks from the run-in Newsreader semibold lead (`topic.stance`) to the Key-Points block structure (`Font.editorialKeyPointLabel` heading, `Font.editorialReadingBody` with `lineSpacing(6)`, and `EditorialItemDivider()` between items), preferring `topic.title` with fallback to `topic.stance` so every block has a consistent concise heading instead of long sentences or headless blocks.
+  - Raised shared title-to-body spacing from `6 pt` to `10 pt` (`EditorialSectionMetrics.itemHeadingBottomSpacing`) for both Key points and Comments, and set titled-list section header bottom spacing to `14 pt` (`titledListHeadingBottomSpacing`) so the first item title stays visually bound to its body.
+  - Removed the now-unused `Font.editorialReadingBodySemibold` token.
+- **Validation:** `scripts/check_ios_design_tokens.sh`, `ContentDetailTests` (16/16), `DiscussionSummaryCoordinatorTests` (4/4), dark Closed Duo and light iPhone 18 Pro renders verified by Willem, and full `scripts/release_gate.sh` + `actionlint`.
+- **Remaining:** None after release gate and production deploy verification.
+- **Commits:** Local branch `art/comment-blocks`.
+
 ### 2026-12-28 — `art/onboarding-pass` — Fast DeepSeek onboarding/dig provider, immediate News landing, C+D onboarding redesign, and Option C first-run states
 
 - **Status:** Complete locally; running full release gate prior to push to `main`.

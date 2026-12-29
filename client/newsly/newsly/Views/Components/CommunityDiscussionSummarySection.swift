@@ -12,12 +12,22 @@ struct CommunityDiscussionSummarySection: View {
 
     var body: some View {
         if let summary = discussion.summary {
-            VStack(alignment: .leading, spacing: EditorialSectionMetrics.headingBottomSpacing) {
-                summaryHeader(summary: summary)
+            let externalURL = discussionSummaryURL(summary: summary)
+            VStack(
+                alignment: .leading,
+                spacing: externalURL != nil
+                    ? EditorialSectionMetrics.headingBottomSpacing
+                    : EditorialSectionMetrics.titledListHeadingBottomSpacing
+            ) {
+                summaryHeader(externalURL: externalURL)
 
                 if !summary.topics.isEmpty {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(Array(summary.topics.prefix(4))) { topic in
+                    let visibleTopics = Array(summary.topics.prefix(4))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(visibleTopics.enumerated()), id: \.element.id) { index, topic in
+                            if index > 0 {
+                                EditorialItemDivider()
+                            }
                             topicRow(topic)
                         }
                     }
@@ -26,11 +36,11 @@ struct CommunityDiscussionSummarySection: View {
         }
     }
 
-    private func summaryHeader(summary: DiscussionSummary) -> some View {
+    private func summaryHeader(externalURL: URL?) -> some View {
         ReaderSectionHeader("Comments", showsTopRule: showsTopRule) {
             Spacer(minLength: 10)
 
-            if let url = discussionSummaryURL(summary: summary) {
+            if let url = externalURL {
                 Button {
                     onOpenURL(url)
                 } label: {
@@ -48,44 +58,42 @@ struct CommunityDiscussionSummarySection: View {
     }
 
     private func topicRow(_ topic: DiscussionSummaryTopic) -> some View {
+        let heading = Self.headingText(for: topic)
         let trimmedSummary = topic.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        let formattedLabel = Self.runInLabel(for: topic.stance)
 
-        return topicText(label: formattedLabel, summary: trimmedSummary)
-            .lineSpacing(6)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("content.comments.topic")
-    }
-
-    private func topicText(label: String?, summary: String) -> Text {
-        if let label {
-            let leadText = Text(summary.isEmpty ? label : "\(label) ")
-                .font(.editorialReadingBodySemibold)
-                .foregroundStyle(Color.onSurface)
-            if summary.isEmpty {
-                return leadText
+        return VStack(alignment: .leading, spacing: EditorialSectionMetrics.itemHeadingBottomSpacing) {
+            if let heading {
+                Text(heading)
+                    .font(.editorialKeyPointLabel)
+                    .tracking(-0.1)
+                    .lineSpacing(2)
+                    .foregroundStyle(Color.onSurface)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            let bodyText = Text(summary)
-                .font(.editorialReadingBody)
-                .foregroundStyle(Color.readerBodyText)
-            return Text("\(leadText)\(bodyText)")
-        }
 
-        return Text(summary)
-            .font(.editorialReadingBody)
-            .foregroundStyle(Color.readerBodyText)
+            if !trimmedSummary.isEmpty {
+                Text(trimmedSummary)
+                    .font(.editorialReadingBody)
+                    .foregroundStyle(Color.readerBodyText)
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("content.comments.topic")
     }
 
-    static func runInLabel(for rawStance: String?) -> String? {
-        guard let trimmed = rawStance?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
+    static func headingText(for topic: DiscussionSummaryTopic) -> String? {
+        let trimmedTitle = topic.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            return trimmedTitle
+        }
+        guard let trimmedStance = topic.stance?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmedStance.isEmpty else {
             return nil
         }
-        if let last = trimmed.last, ".!?".contains(last) {
-            return trimmed
-        }
-        return "\(trimmed)."
+        return trimmedStance
     }
 
     private func discussionSummaryURL(summary: DiscussionSummary) -> URL? {
