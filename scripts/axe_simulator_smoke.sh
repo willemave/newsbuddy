@@ -246,6 +246,19 @@ tap_id_from_tree() {
   axe tap -x "$tap_x" -y "$tap_y" --udid "$UDID" --post-delay 1 >/dev/null
 }
 
+wait_for_authenticated_shell() {
+  local output_path="$1"
+  local attempt
+  for attempt in {1..20}; do
+    if jq -e '.. | objects | select(.AXUniqueId == "briefing.screen" or .AXUniqueId == "tab.briefing")' "$output_path" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+    axe describe-ui --udid "$UDID" >"$output_path"
+  done
+  jq -e '.. | objects | select(.AXUniqueId == "briefing.screen" or .AXUniqueId == "tab.briefing")' "$output_path" >/dev/null
+}
+
 launch_authenticated_app
 sleep 1
 
@@ -263,6 +276,8 @@ if ! capture_nonempty_ui_tree "$OUTPUT_DIR/00_launch_ui.json"; then
     exit 1
   fi
 fi
+
+wait_for_authenticated_shell "$OUTPUT_DIR/00_launch_ui.json" || true
 
 if ! jq -e \
   '.. | objects | select(.AXUniqueId == "briefing.screen")' \
