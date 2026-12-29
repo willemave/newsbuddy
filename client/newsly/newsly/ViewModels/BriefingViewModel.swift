@@ -476,8 +476,8 @@ final class BriefingViewModel {
         if selectedLensKey == nil
             || !response.lenses.contains(where: { $0.key == selectedLensKey }) {
             let preferredLens = selectedLensKey == Self.firstRunNewsLensKey
-                ? (newsLenses.first ?? pagerLenses.first ?? orderedLenses.first)
-                : (pagerLenses.first ?? orderedLenses.first)
+                ? (newsLenses.first ?? orderedLenses.first)
+                : orderedLenses.first
             destination = preferredLens.map { .lens($0.key) }
         }
         noteSelectionChanged()
