@@ -46,10 +46,16 @@ struct OnboardingNewsFilterStep: View {
                         titleAccessibilityIdentifier: "onboarding.news_filter.screen"
                     )
 
-                    Toggle("Filter News", isOn: enabled)
-                        .font(.appControl)
-                        .tint(Color.brandPrimary)
-                        .accessibilityIdentifier("onboarding.news_filter.enabled")
+                    HStack(spacing: 12) {
+                        Text("Filter News")
+                            .font(.appControl)
+                            .foregroundStyle(Color.onSurface)
+                        Spacer(minLength: 8)
+                        Toggle("Filter News", isOn: enabled)
+                            .labelsHidden()
+                            .tint(Color.brandPrimary)
+                            .accessibilityIdentifier("onboarding.news_filter.enabled")
+                    }
 
                     ZStack(alignment: .topLeading) {
                         TextEditor(text: text)
