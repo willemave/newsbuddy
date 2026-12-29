@@ -78,7 +78,8 @@ struct KnowledgeView: View {
                     isVisible: isVisible,
                     onSelectSession: onSelectSession
                 )
-                .padding(.bottom, 24)
+                .padding(.top, 2)
+                .padding(.bottom, 10)
                 .appListRow()
 
                 knowledgeErrors
@@ -564,70 +565,54 @@ private struct KnowledgeComposerBar: View {
         composerText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            TextField("Ask anything…", text: $composerText, axis: .vertical)
-                .focused($isComposerFocused)
-                .lineLimit(1...4)
-                .submitLabel(.send)
-                .onSubmit(sendComposerMessage)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .accessibilityLabel("Ask Knowledge")
-                .accessibilityIdentifier("knowledge.chat.input")
-                .font(.appBody)
+    private var boxShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+    }
 
-            if !trimmedComposerText.isEmpty && !chats.isVoiceRecording {
-                Button(action: sendComposerMessage) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.appSymbol(size: 28))
-                        .foregroundStyle(
-                            chats.isCreatingSession ? Color.onSurfaceSecondary : Color.brandPrimary
-                        )
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(chats.isCreatingSession)
-                .accessibilityLabel("Send question")
-                .accessibilityIdentifier("knowledge.chat.send")
-            } else {
-                let isEnabled = chats.isVoiceRecording ||
-                    (!chats.isCreatingSession && !chats.isVoiceActionInFlight && !chats.isVoiceTranscribing)
-                let isBusy = !chats.isVoiceRecording &&
-                    (chats.isCreatingSession || chats.isVoiceActionInFlight || chats.isVoiceTranscribing)
-                Button {
-                    Task {
-                        await chats.toggleVoiceRecording()
-                    }
-                } label: {
-                    Group {
-                        if isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(Color.brandPrimary)
-                        } else if chats.isVoiceRecording {
-                            Image(systemName: "stop.fill")
-                                .font(.appSymbol(size: 16, weight: .semibold))
-                                .foregroundStyle(Color.statusDestructive)
-                        } else {
-                            Image(systemName: "mic")
-                                .font(.appSymbol(size: 19, weight: .medium))
-                                .foregroundStyle(isEnabled ? Color.brandPrimary : Color.onSurfaceTertiary)
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isEnabled)
-                .accessibilityLabel(chats.isVoiceRecording ? "Stop recording" : "Voice input")
-                .accessibilityIdentifier("knowledge.chat.mic")
-            }
+    private var boxFill: Color {
+        chats.isVoiceRecording ? Color.statusDestructive.opacity(0.08) : Color.surfaceSecondary
+    }
+
+    private var boxBorder: Color {
+        if chats.isVoiceRecording {
+            return Color.statusDestructive.opacity(0.4)
         }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(isComposerFocused ? Color.borderStrong : Color.outlineVariant)
-                .frame(height: 1)
+        return isComposerFocused ? Color.borderStrong : Color.outlineVariant
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField(
+                "Ask Knowledge",
+                text: $composerText,
+                prompt: Text("Ask anything…").foregroundStyle(Color.onSurfaceSecondary),
+                axis: .vertical
+            )
+            .focused($isComposerFocused)
+            .font(.appBody)
+            .foregroundStyle(Color.onSurface)
+            .lineLimit(1...4)
+            .submitLabel(.send)
+            .onSubmit(sendComposerMessage)
+            .padding(.leading, 14)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .accessibilityLabel("Ask Knowledge")
+            .accessibilityIdentifier("knowledge.chat.input")
+
+            trailingActionButton
+                .padding(.trailing, 2)
+                .padding(.vertical, 2)
+        }
+        .frame(minHeight: 48)
+        .background(boxFill, in: boxShape)
+        .overlay {
+            boxShape
+                .strokeBorder(boxBorder, lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .animation(AppMotion.subtle, value: chats.isVoiceRecording)
+        .animation(AppMotion.subtle, value: isComposerFocused)
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .readingWidth()
         .onChange(of: isVisible) { _, isVisible in
@@ -636,6 +621,57 @@ private struct KnowledgeComposerBar: View {
                 // keyboard must not stay attached to an invisible composer.
                 isComposerFocused = false
             }
+        }
+    }
+
+    @ViewBuilder
+    private var trailingActionButton: some View {
+        if !trimmedComposerText.isEmpty && !chats.isVoiceRecording {
+            Button(action: sendComposerMessage) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.appSymbol(size: 28))
+                    .foregroundStyle(
+                        chats.isCreatingSession ? Color.onSurfaceSecondary : Color.brandPrimary
+                    )
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(chats.isCreatingSession)
+            .accessibilityLabel("Send question")
+            .accessibilityIdentifier("knowledge.chat.send")
+        } else {
+            let isEnabled = chats.isVoiceRecording ||
+                (!chats.isCreatingSession && !chats.isVoiceActionInFlight && !chats.isVoiceTranscribing)
+            let isBusy = !chats.isVoiceRecording &&
+                (chats.isCreatingSession || chats.isVoiceActionInFlight || chats.isVoiceTranscribing)
+            Button {
+                Task {
+                    await chats.toggleVoiceRecording()
+                }
+            } label: {
+                Group {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Color.brandPrimary)
+                    } else if chats.isVoiceRecording {
+                        Image(systemName: "stop.fill")
+                            .font(.appSymbol(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.statusDestructive)
+                    } else {
+                        Image(systemName: "mic")
+                            .font(.appSymbol(size: 19, weight: .medium))
+                            .foregroundStyle(isEnabled ? Color.brandPrimary : Color.onSurfaceTertiary)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
+            .accessibilityLabel(chats.isVoiceRecording ? "Stop recording" : "Voice input")
+            .accessibilityIdentifier("knowledge.chat.mic")
         }
     }
 

@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-29 — `art/knowledge-composer` — Standard bordered text box for Knowledge composer
+
+- **Status:** Complete locally; running full release gate prior to push to `main`.
+- **Scope:** `client/newsly/newsly/Views/KnowledgeTimelineView.swift`.
+- **Decisions:**
+  - Replaced the bare underlined `"Ask anything…"` field in `KnowledgeComposerBar` with a standard C+D bordered box (`RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)`, `Color.surfaceSecondary` fill, `1 pt` `Color.outlineVariant` stroke transitioning to `Color.borderStrong` when focused, and `Color.statusDestructive` 8% fill / 40% stroke while recording, matching `ChatComposerDock`).
+  - Kept the box at `minHeight: 48` with `14 pt` leading / `13 pt` vertical text padding, `1...4` vertical lines, and the `44×44` mic / stop / send control nested at the bottom-right inside the box (`2 pt` trailing/vertical inset) with no backing circle; set vertical rhythm to `16 pt` below the masthead date line and `20 pt` above the first day delimiter.
+  - Verified `Search Knowledge` in `KnowledgeView.swift` already uses `Color.surfaceSecondary`, `CornerRadius.control`, `minHeight: 48`, and a `1 pt` subtle border on its separate pushed screen, so left it unchanged.
+- **Validation:** `scripts/check_ios_design_tokens.sh`, live dark and light simulator renders across Closed iPhone Duo, iPhone 18 Pro (idle, focused, multi-line typed, recording), and Open iPhone Duo idle signed off by `@design`, pre-PR `cleanup` + `strict-code-review` (0 findings), and full `scripts/release_gate.sh` + `actionlint`.
+- **Remaining:** None after release gate and production deploy verification.
+- **Commits:** Local branch `art/knowledge-composer`.
+
 ### 2026-12-29 — `art/comment-blocks` — Match Comments blocks to Key points and refine title-to-body spacing
 
 - **Status:** Complete locally; running full release gate prior to push to `main`.
