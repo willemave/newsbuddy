@@ -9,105 +9,141 @@ struct OnboardingAudioStep: View {
     let viewModel: OnboardingViewModel
     @State private var typedInterests = ""
     @State private var isTyping = false
+    @FocusState private var isTypingFieldFocused: Bool
+
+    private var trimmedTypedInterests: String {
+        typedInterests.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var headerSubtitle: String? {
+        guard !isTyping, viewModel.audioState == .idle else { return nil }
+        return "Topics, publications, people."
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             onboardingHeaderBlock(
-                eyebrow: "VOICE SETUP",
-                title: "Tell us what you read",
-                subtitle: "Topics, publications, podcasts, people you follow. Say it like you'd tell a friend.",
+                title: "What do you read?",
+                subtitle: headerSubtitle,
+                isLeading: true,
                 titleAccessibilityIdentifier: "onboarding.audio.screen"
             )
-            .padding(.top, 16)
+            .padding(.top, 24)
 
-            if isTyping {
-                ScrollView {
-                    TextEditor(text: $typedInterests)
-                        .font(.appControl)
-                        .foregroundStyle(Color.onSurface)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 160)
-                        .accessibilityLabel("Your interests")
-                        .accessibilityIdentifier("onboarding.typed_interests")
-                    Button("Use these interests") {
+            if isTyping && viewModel.audioState != .transcribing {
+                VStack(alignment: .leading, spacing: 16) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $typedInterests)
+                            .font(.appControl)
+                            .foregroundStyle(Color.onSurface)
+                            .scrollContentBackground(.hidden)
+                            .focused($isTypingFieldFocused)
+                            .frame(minHeight: 156)
+                            .padding(10)
+                            .accessibilityLabel("Your interests")
+                            .accessibilityIdentifier("onboarding.typed_interests")
+
+                        if typedInterests.isEmpty {
+                            Text("Topics, publications, people…")
+                                .font(.appControl)
+                                .foregroundStyle(Color.onSurfaceTertiary)
+                                .padding(.horizontal, 15)
+                                .padding(.vertical, 18)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .background(Color.surfaceSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
+                            .strokeBorder(Color.outlineVariant, lineWidth: 1)
+                    )
+
+                    EditorialSheetPrimaryButton(
+                        title: "Find my sources",
+                        disabled: trimmedTypedInterests.isEmpty || viewModel.isLoading,
+                        accessibilityIdentifier: "onboarding.typed_interests.submit"
+                    ) {
+                        isTypingFieldFocused = false
                         Task { await viewModel.discoverTypedInterests(typedInterests) }
                     }
-                    .disabled(typedInterests.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isLoading)
-                    .accessibilityIdentifier("onboarding.typed_interests.submit")
                 }
-                .padding(.horizontal, Spacing.appHorizontalMargin)
+                .padding(.top, 20)
+                .onAppear {
+                    isTypingFieldFocused = true
+                }
             }
 
             Spacer()
 
             if viewModel.audioState == .transcribing {
                 audioProcessingView
+                    .frame(maxWidth: .infinity)
             } else if !isTyping {
                 OnboardingMicButton(
                     audioState: viewModel.audioState,
                     durationSeconds: viewModel.audioDurationSeconds,
+                    hasErrorMessage: viewModel.errorMessage != nil,
                     onStart: { Task { await viewModel.startAudioCapture() } },
                     onStop: { Task { await viewModel.stopAudioCaptureAndDiscover() } }
                 )
+                .frame(maxWidth: .infinity)
             }
 
             Spacer()
 
             if viewModel.audioState != .transcribing {
-                Button(isTyping ? "Use voice instead" : "Type instead") {
-                    isTyping.toggle()
-                    if isTyping { viewModel.resetAudioState() }
-                }
-                .font(.appBody)
-                .foregroundStyle(Color.onSurfaceSecondary)
-                .accessibilityIdentifier("onboarding.type_instead")
+                VStack(spacing: 4) {
+                    if let error = viewModel.errorMessage {
+                        onboardingErrorLine(error, accessibilityIdentifier: "onboarding.audio.error")
+                            .padding(.bottom, 8)
+                    }
 
-                Button("Skip") {
-                    viewModel.chooseDefaults()
-                }
-                .font(.appBody.weight(.medium))
-                .foregroundColor(.onSurfaceSecondary)
-                .buttonStyle(OnboardingTextButtonStyle())
-                .padding(.bottom, 8)
-                .accessibilityIdentifier("onboarding.audio.skip")
-            }
+                    Button(isTyping ? "Use voice instead" : "Type instead") {
+                        viewModel.resetAudioState()
+                        isTyping.toggle()
+                        isTypingFieldFocused = isTyping
+                    }
+                    .font(.appBody.weight(.medium))
+                    .foregroundStyle(Color.onSurface)
+                    .buttonStyle(OnboardingTextButtonStyle())
+                    .accessibilityIdentifier("onboarding.type_instead")
 
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.appCaption)
-                    .foregroundColor(.statusDestructive)
-                    .padding(.bottom, 8)
-                    .accessibilityIdentifier("onboarding.audio.error")
+                    Button("Skip for now") {
+                        isTypingFieldFocused = false
+                        viewModel.chooseDefaults()
+                    }
+                    .font(.appBody.weight(.medium))
+                    .foregroundStyle(Color.onSurfaceSecondary)
+                    .buttonStyle(OnboardingTextButtonStyle())
+                    .accessibilityIdentifier("onboarding.audio.skip")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
             }
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
-        .task {
-            await viewModel.startAudioCaptureIfNeeded()
-        }
     }
 
     private var audioProcessingView: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             ProgressView()
-                .scaleEffect(1.2)
-                .tint(.onboardingText)
-            Text("Processing your interests...")
-                .font(.appBody)
-                .foregroundColor(.onSurfaceSecondary)
-                .accessibilityIdentifier("onboarding.audio.state.transcribing")
+                .scaleEffect(1.15)
+                .tint(Color.onSurface)
 
-            if hasTopicPreview {
-                topicPreviewCard(
-                    eyebrow: "WE HEARD",
-                    title: viewModel.topicSummary ?? "Tuning your feed around your interests",
-                    inferredTopics: viewModel.inferredTopics
-                )
-                .padding(.top, 8)
-            }
+            Text(processingLine)
+                .font(.appBody)
+                .foregroundStyle(Color.onSurfaceSecondary)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("onboarding.audio.state.transcribing")
         }
     }
 
-    private var hasTopicPreview: Bool {
-        (viewModel.topicSummary?.isEmpty == false) || !viewModel.inferredTopics.isEmpty
+    private var processingLine: String {
+        let topics = viewModel.inferredTopics.prefix(4)
+        if !topics.isEmpty {
+            return "Finding sources for \(topics.joined(separator: " · "))"
+        }
+        return "Finding sources…"
     }
 }

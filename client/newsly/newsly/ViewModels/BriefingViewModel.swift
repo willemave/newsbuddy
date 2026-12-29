@@ -8,13 +8,13 @@ private let briefingIndexFreshnessInterval: TimeInterval = 15 * 60
 private let briefingRefreshLogger = BriefingPerformance.logger
 
 private enum BriefingDestination: Equatable {
-    case startHere
     case lens(String)
 }
 
 @MainActor
 @Observable
 final class BriefingViewModel {
+    static let firstRunNewsLensKey = "news-first-run"
     enum TaskKey: Hashable {
         case lens(String)
         case readDebounce
@@ -86,6 +86,7 @@ final class BriefingViewModel {
         snapshotStore: BriefingSnapshotStoring? = nil,
         refreshPollDelays: [UInt64] = briefingRefreshPollDelaysNanoseconds,
         firstRunCompletionRetryDelay: UInt64 = briefingFirstRunCompletionRetryNanoseconds,
+        firstRunPollingDelay: UInt64 = 1_500_000_000,
         lensRetentionScheduler: (any BriefingLensRetentionScheduling)? = nil,
         indexFreshnessInterval: TimeInterval = briefingIndexFreshnessInterval,
         now: @escaping () -> Date = { AppClock.now }
@@ -104,7 +105,8 @@ final class BriefingViewModel {
         )
         self.firstRunCoordinator = BriefingFirstRunCoordinator(
             service: service,
-            completionRetryDelay: firstRunCompletionRetryDelay
+            completionRetryDelay: firstRunCompletionRetryDelay,
+            pollingDelay: firstRunPollingDelay
         )
         let indexSynchronizer = BriefingIndexSynchronizer(
             service: service,
@@ -144,10 +146,16 @@ final class BriefingViewModel {
         return progress
     }
 
-    var isStartHereSelected: Bool { destination == .startHere }
-
     var newsLenses: [APIBriefingLensSummary] {
         orderedLenses.filter { $0.tier == .news }
+    }
+
+    var isProvisionalFirstRunNewsOnly: Bool {
+        newsLenses.count == 1 && newsLenses[0].key == Self.firstRunNewsLensKey
+    }
+
+    var showsNewsCategoryStrip: Bool {
+        isNewsTierSelected && !newsLenses.isEmpty && !isProvisionalFirstRunNewsOnly
     }
 
     /// Podcasts / articles — every non-news lens keeps its own pill.
@@ -240,9 +248,28 @@ final class BriefingViewModel {
         )
     }
 
+    private func shouldDismissReadyFirstRun(navigatingTo key: String) -> Bool {
+        guard let progress = firstRun, progress.phase == .ready else { return false }
+        // Keep first-run progress alive while any subscribed tier settled with zero
+        // ready items (e.g. all-failed Podcasts), or when navigating directly to a
+        // tier with zero ready items (e.g. empty "Add a podcast" state).
+        let hasFailedSubscribedTier = progress.tiers.contains {
+            $0.sourceCount > 0 && $0.ready == 0
+        }
+        if hasFailedSubscribedTier {
+            return false
+        }
+        if let targetTier = orderedLenses.first(where: { $0.key == key })?.tier.rawValue,
+           let targetProgress = progress.tiers.first(where: { $0.tier == targetTier }),
+           targetProgress.ready == 0 {
+            return false
+        }
+        return true
+    }
+
     func selectLens(key: String) {
         guard destination != .lens(key) else { return }
-        if firstRun?.phase == .ready {
+        if shouldDismissReadyFirstRun(navigatingTo: key) {
             dismissFirstRun()
         }
         if let selectedLensKey {
@@ -251,16 +278,6 @@ final class BriefingViewModel {
         destination = .lens(key)
         protectLens(key)
         cancelLensLoads(except: key)
-        noteSelectionChanged()
-        loadWorkingSet()
-    }
-
-    func selectStartHere() {
-        guard firstRun != nil, destination != .startHere else { return }
-        if let selectedLensKey {
-            beginLensRetention(for: selectedLensKey)
-        }
-        destination = .startHere
         noteSelectionChanged()
         loadWorkingSet()
     }
@@ -456,11 +473,12 @@ final class BriefingViewModel {
         }
         publishIndex(response)
         state = response.lenses.isEmpty && firstRun == nil ? .empty : .loaded
-        if firstRun != nil && destination == nil {
-            destination = .startHere
-        } else if (firstRun == nil && isStartHereSelected) || (!isStartHereSelected && (selectedLensKey == nil
-                    || !response.lenses.contains(where: { $0.key == selectedLensKey }))) {
-            destination = orderedLenses.first.map { .lens($0.key) }
+        if selectedLensKey == nil
+            || !response.lenses.contains(where: { $0.key == selectedLensKey }) {
+            let preferredLens = selectedLensKey == Self.firstRunNewsLensKey
+                ? (newsLenses.first ?? pagerLenses.first ?? orderedLenses.first)
+                : (pagerLenses.first ?? orderedLenses.first)
+            destination = preferredLens.map { .lens($0.key) }
         }
         noteSelectionChanged()
         loadWorkingSet()
@@ -543,8 +561,6 @@ final class BriefingViewModel {
         if let savedKey = snapshot.selectedLensKey,
            snapshot.index.lenses.contains(where: { $0.key == savedKey }) {
             destination = .lens(savedKey)
-        } else if firstRun != nil {
-            destination = .startHere
         } else if selectedLensKey == nil
                     || !snapshot.index.lenses.contains(where: { $0.key == selectedLensKey }) {
             destination = orderedLenses.first.map { .lens($0.key) }
@@ -827,9 +843,7 @@ final class BriefingViewModel {
 
     private func publishIndex(_ response: APIBriefingIndexResponse) {
         index = response
-        orderedLenses = firstRun == nil
-            ? Self.sortedLenses(response.lenses)
-            : response.lenses
+        orderedLenses = Self.sortedLenses(response.lenses)
     }
 
     private static func sortedLenses(_ lenses: [APIBriefingLensSummary]) -> [APIBriefingLensSummary] {
@@ -842,7 +856,9 @@ final class BriefingViewModel {
     }
 
     private func scheduleFirstRunPollIfNeeded() {
-        firstRunCoordinator.setPolling(firstRun != nil) { [weak self] in
+        firstRunCoordinator.setPolling(
+            isActive && firstRun != nil && firstRun?.phase != .ready
+        ) { [weak self] in
             await self?.refreshIndex()
         }
     }

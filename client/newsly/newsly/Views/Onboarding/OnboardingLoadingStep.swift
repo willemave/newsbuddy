@@ -10,52 +10,55 @@ struct OnboardingLoadingStep: View {
     let reduceMotion: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             onboardingHeaderBlock(
-                eyebrow: "MATCHING SOURCES",
-                title: "Finding your feeds",
-                subtitle: heardTopicsLine,
+                title: "Finding your sources",
+                subtitle: headerSubtitle,
+                isLeading: true,
+                subtitleLineLimit: viewModel.shouldOfferContinueWaiting ? nil : 2,
                 titleAccessibilityIdentifier: "onboarding.loading.screen"
             )
-            .padding(.top, 16)
+            .padding(.top, 24)
 
             Spacer()
 
-            VStack(spacing: 18) {
+            VStack(spacing: 20) {
                 BuddyLoadingIndicator(size: 74)
                     .accessibilityIdentifier("onboarding.loading.buddy")
 
                 if viewModel.discoveryLanes.isEmpty {
                     Text("Preparing search…")
                         .font(.appBody)
-                        .foregroundColor(.onSurfaceSecondary)
+                        .foregroundStyle(Color.onSurfaceSecondary)
                 } else {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 0) {
                         ForEach(Array(viewModel.discoveryLanes.enumerated()), id: \.element.id) { index, lane in
+                            if index > 0 {
+                                HairlineRule()
+                            }
+
                             StaggeredLaneRow(
                                 lane: lane,
                                 index: index,
                                 reduceMotion: reduceMotion
                             )
-
-                            if index < viewModel.discoveryLanes.count - 1 || isFinalizingLanes {
-                                HairlineRule(color: Color.onboardingText.opacity(0.06))
-                            }
+                            .padding(.vertical, 6)
                         }
 
                         if isFinalizingLanes {
+                            HairlineRule()
                             finalizingRow
+                                .padding(.vertical, 6)
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
-                    .padding(20)
-                    .background(cardSurface())
                     .animation(
                         AppMotion.respectingReduceMotion(reduceMotion, AppMotion.panel),
                         value: isFinalizingLanes
                     )
                 }
             }
+            .frame(maxWidth: .infinity)
 
             Spacer()
 
@@ -65,75 +68,44 @@ struct OnboardingLoadingStep: View {
     }
 
     private var loadingFooter: some View {
-        VStack(spacing: 14) {
-            if let loadingFootnote {
-                Text(loadingFootnote)
-                    .font(.appCaption)
-                    .foregroundColor(.onSurfaceSecondary)
-            }
-
+        VStack(spacing: 10) {
             if let message = viewModel.discoveryErrorMessage {
-                discoveryErrorView(message)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                onboardingErrorLine(message)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
             }
 
             if viewModel.shouldOfferContinueWaiting {
-                Button {
+                EditorialSheetPrimaryButton(
+                    title: "Keep waiting",
+                    accessibilityIdentifier: "onboarding.loading.keep_waiting"
+                ) {
                     viewModel.continueWaitingForDiscovery()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "hourglass")
-                            .font(.appSymbol(size: 14, weight: .semibold))
-                        Text("Keep waiting")
-                            .font(.appBody.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundColor(.onboardingSurface)
-                    .background(primaryButtonBackground)
                 }
-                .buttonStyle(OnboardingPrimaryPressStyle())
-                .accessibilityIdentifier("onboarding.loading.keep_waiting")
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .transition(.opacity)
             }
 
             if viewModel.shouldOfferRetryFromLoading {
-                Button {
+                Button("Try again") {
                     viewModel.retryPersonalization()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.appSymbol(size: 13, weight: .semibold))
-                        Text("Try again")
-                            .font(.appBody.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .foregroundColor(.onboardingText)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-                            .fill(Color.onboardingText.opacity(0.08))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-                                    .stroke(Color.onboardingText.opacity(0.14), lineWidth: 0.5)
-                            )
-                    )
                 }
-                .buttonStyle(OnboardingPrimaryPressStyle())
+                .font(.appBody.weight(.medium))
+                .foregroundStyle(Color.onSurface)
+                .buttonStyle(OnboardingTextButtonStyle())
                 .accessibilityIdentifier("onboarding.loading.retry")
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .transition(.opacity)
             }
 
-            Button("Skip personalization") {
+            Button("Skip for now") {
                 viewModel.chooseDefaults()
             }
-            .font(.appFootnote.weight(.medium))
-            .foregroundColor(.onSurfaceSecondary)
+            .font(.appBody.weight(.medium))
+            .foregroundStyle(Color.onSurfaceSecondary)
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.loading.skip_personalization")
-            .padding(.top, 2)
         }
-        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 12)
         .animation(
             AppMotion.respectingReduceMotion(reduceMotion, AppMotion.emphasized),
             value: viewModel.discoveryErrorMessage
@@ -148,36 +120,14 @@ struct OnboardingLoadingStep: View {
         )
     }
 
-    private func discoveryErrorView(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.appSymbol(size: 13, weight: .semibold))
-                .foregroundColor(.onSurfaceSecondary)
-                .padding(.top, 1)
-            Text(message)
-                .font(.appFootnote)
-                .foregroundColor(.onSurfaceSecondary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+    /// Confirms what was heard, or explains a slow search once polling hits its limit.
+    private var headerSubtitle: String? {
+        if viewModel.shouldOfferContinueWaiting {
+            return "This is taking longer than usual."
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(
-            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-                .fill(Color.statusDestructive.opacity(0.12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-                        .stroke(Color.statusDestructive.opacity(0.28), lineWidth: 0.5)
-                )
-        )
-    }
-
-    /// Confirms what was heard, so the wait is visibly about the user's own interests.
-    private var heardTopicsLine: String? {
         let topics = viewModel.inferredTopics.prefix(3)
         guard !topics.isEmpty else { return nil }
-        return "For " + topics.joined(separator: " · ")
+        return topics.joined(separator: " · ")
     }
 
     private var completedLaneCount: Int {
@@ -186,6 +136,7 @@ struct OnboardingLoadingStep: View {
 
     private var isFinalizingLanes: Bool {
         !viewModel.discoveryLanes.isEmpty
+            && !viewModel.shouldOfferRetryFromLoading
             && completedLaneCount == viewModel.discoveryLanes.count
     }
 
@@ -202,22 +153,15 @@ struct OnboardingLoadingStep: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Finalizing")
                     .font(.appBody.weight(.medium))
-                    .foregroundColor(.onboardingText)
+                    .foregroundStyle(Color.onSurface)
                 Text("Shaping your first picks")
                     .font(.appCaption)
-                    .foregroundColor(.onSurfaceSecondary)
+                    .foregroundStyle(Color.onSurfaceSecondary)
             }
 
             Spacer()
         }
         .padding(.vertical, 4)
-    }
-
-    private var loadingFootnote: String? {
-        if viewModel.discoveryLanes.isEmpty {
-            return "Usually takes about a minute or two"
-        }
-        return nil
     }
 }
 

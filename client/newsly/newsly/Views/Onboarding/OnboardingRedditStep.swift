@@ -13,25 +13,15 @@ struct OnboardingRedditStep: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     onboardingHeaderBlock(
-                        eyebrow: "REDDIT",
-                        title: "Add subreddit feeds",
-                        subtitle: viewModel.subredditSuggestions.isEmpty ? nil : "Communities that match your interests.",
+                        title: "Add subreddits",
+                        subtitle: viewModel.subredditSuggestions.isEmpty ? "None matched. You can add them later." : nil,
                         isLeading: true,
                         titleAccessibilityIdentifier: "onboarding.reddit.screen"
                     )
 
-                    if viewModel.isPersonalized {
-                        OnboardingNewsFilterEditor(viewModel: viewModel)
-                    }
-
-                    if viewModel.subredditSuggestions.isEmpty {
-                        Text("No subreddits matched your interests. You can add them later.")
-                            .font(.appBody)
-                            .foregroundColor(.onSurfaceSecondary)
-                            .padding(.vertical, 20)
-                    } else {
+                    if !viewModel.subredditSuggestions.isEmpty {
                         OnboardingSuggestionSection(
-                            title: "SUBREDDITS",
+                            title: nil,
                             items: viewModel.subredditSuggestions,
                             isSelected: { viewModel.isSuggestionSelected($0) },
                             onToggle: { viewModel.toggleSubreddit($0) }
@@ -39,7 +29,7 @@ struct OnboardingRedditStep: View {
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.top, 16)
+                .padding(.top, 20)
                 .padding(.bottom, 128)
             }
 
@@ -48,55 +38,31 @@ struct OnboardingRedditStep: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 10) {
-            Text("\(viewModel.selectedSubredditSuggestionCount) selected")
-                .font(.appCaption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundColor(.onSurfaceSecondary)
-
-            onboardingPrimaryButton(completionPrimaryTitle) {
-                Task { await viewModel.completeOnboarding() }
+        VStack(spacing: 8) {
+            if let error = viewModel.errorMessage {
+                onboardingErrorLine(error)
+                    .padding(.bottom, 4)
             }
-            .disabled(viewModel.isLoading)
-            .accessibilityIdentifier("onboarding.complete")
+
+            EditorialSheetPrimaryButton(
+                title: "Continue",
+                disabled: viewModel.isLoading,
+                accessibilityIdentifier: "onboarding.reddit.continue"
+            ) {
+                viewModel.advanceToNewsFilter()
+            }
 
             Button("Back") {
                 viewModel.returnToAggregators()
             }
             .font(.appBody.weight(.medium))
-            .foregroundColor(.onSurfaceSecondary)
+            .foregroundStyle(Color.onSurfaceSecondary)
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.reddit.back")
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.appCaption)
-                    .foregroundColor(.statusDestructive)
-            }
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.top, 14)
         .padding(.bottom, 16)
         .background(onboardingFooterBackground)
-    }
-
-    private var selectedLongformCount: Int {
-        viewModel.selectedLongformSuggestionCount
-    }
-
-    private var selectedShortformCount: Int {
-        viewModel.selectedAggregators.count + viewModel.selectedSubredditSuggestionCount
-    }
-
-    private var completionPrimaryTitle: String {
-        let total = selectedShortformCount + selectedLongformCount
-        switch total {
-        case 0:
-            return "Start reading"
-        case 1:
-            return "Start with 1 source"
-        default:
-            return "Start with \(total) sources"
-        }
     }
 }

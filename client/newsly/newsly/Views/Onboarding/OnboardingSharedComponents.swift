@@ -6,34 +6,33 @@
 import SwiftUI
 
 struct OnboardingSuggestionSection: View {
-    let title: String
+    let title: String?
     let items: [OnboardingSuggestion]
     let isSelected: (OnboardingSuggestion) -> Bool
     let onToggle: (OnboardingSuggestion) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title)
-                    .kicker(color: .onSurfaceTertiary)
+        VStack(alignment: .leading, spacing: 6) {
+            if let title, !title.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .font(.appFootnote.weight(.semibold))
+                        .foregroundStyle(Color.onSurfaceTertiary)
 
-                Spacer()
+                    Spacer()
 
-                Text("\(items.count)")
-                    .font(.appCaption)
-                    .monospacedDigit()
-                    .foregroundColor(.onSurfaceTertiary)
+                    Text("\(items.count)")
+                        .font(.appCaption)
+                        .foregroundStyle(Color.onSurfaceTertiary)
+                }
+                .padding(.top, 12)
+                .padding(.bottom, 2)
             }
-            .padding(.top, 16)
-            .padding(.bottom, 4)
 
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.stableKey) { index, suggestion in
                     if index > 0 {
-                        HairlineRule(
-                            color: Color.onboardingText.opacity(0.07),
-                            leadingInset: Spacing.rowDividerInset
-                        )
+                        HairlineRule(leadingInset: 46)
                     }
 
                     OnboardingSuggestionCard(
@@ -43,39 +42,15 @@ struct OnboardingSuggestionSection: View {
                     )
                 }
             }
-            .padding(.vertical, 4)
-            .background(listPanelSurface)
         }
     }
 }
 
-private var listPanelSurface: some View {
-    RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-        .fill(Color.onboardingSurface.opacity(0.94))
-        .overlay(
-            RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
-                .stroke(Color.onboardingText.opacity(0.08), lineWidth: 0.5)
-        )
-        .appShadow(.card)
-}
-
-func onboardingPrimaryButton(_ title: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        Text(title)
-            .font(.appBody.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .foregroundColor(.onboardingSurface)
-            .background(primaryButtonBackground)
-    }
-    .buttonStyle(OnboardingPrimaryPressStyle())
-}
-
 func onboardingHeaderBlock(
-    eyebrow: String? = nil,
     title: String,
     subtitle: String? = nil,
-    isLeading: Bool = false,
+    isLeading: Bool = true,
+    subtitleLineLimit: Int? = nil,
     titleAccessibilityIdentifier: String? = nil
 ) -> some View {
     let horizontalAlignment: HorizontalAlignment = isLeading ? .leading : .center
@@ -83,80 +58,43 @@ func onboardingHeaderBlock(
     let frameAlignment: Alignment = isLeading ? .leading : .center
 
     return VStack(alignment: horizontalAlignment, spacing: 8) {
-        if let eyebrow, !eyebrow.isEmpty {
-            Text(eyebrow)
-                .kicker()
-        }
-
         Text(title)
             .accessibilityIdentifier(ifPresent: titleAccessibilityIdentifier)
             .font(.appTitle)
-            .foregroundColor(.onSurface)
+            .foregroundStyle(Color.onSurface)
             .multilineTextAlignment(textAlignment)
 
         if let subtitle, !subtitle.isEmpty {
             Text(subtitle)
                 .font(.appBody)
-                .foregroundColor(.onSurfaceSecondary)
+                .foregroundStyle(Color.onSurfaceSecondary)
                 .multilineTextAlignment(textAlignment)
                 .lineSpacing(3)
+                .lineLimit(subtitleLineLimit)
+                .truncationMode(.tail)
         }
-
-        Rectangle()
-            .fill(Color.outlineVariant)
-            .frame(width: 54, height: 1)
-            .padding(.top, 6)
     }
     .frame(maxWidth: .infinity, alignment: frameAlignment)
 }
 
-func topicPreviewCard(
-    eyebrow: String,
-    title: String,
-    inferredTopics: [String]
+func onboardingErrorLine(
+    _ message: String,
+    accessibilityIdentifier: String? = nil
 ) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-        Text(eyebrow)
-            .kicker(color: .onSurfaceTertiary)
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Image(systemName: "exclamationmark.circle")
+            .font(.appSymbol(size: 14, weight: .medium))
+            .foregroundStyle(Color.statusDestructive)
+            .accessibilityHidden(true)
 
-        Text(title)
-            .font(.appBody.weight(.semibold))
-            .foregroundColor(.onboardingText)
+        Text(message)
+            .font(.appSubheadline)
+            .foregroundStyle(Color.statusDestructive)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-
-        if !inferredTopics.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(inferredTopics.prefix(6)), id: \.self) { topic in
-                        Text(topic)
-                            .font(.appCaption.weight(.semibold))
-                            .foregroundColor(.onboardingText)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(Color.onboardingText.opacity(0.08)))
-                    }
-                }
-            }
-        }
     }
-    .padding(Spacing.cardInset)
-    .background(cardSurface())
-}
-
-/// Flat card on the paper ground with a hairline edge — the same treatment the rest of
-/// the app uses.
-func cardSurface() -> some View {
-    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-        .fill(Color.surfaceSecondary)
-        .overlay(
-            RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-                .stroke(Color.borderSubtle, lineWidth: 1)
-        )
-}
-
-var primaryButtonBackground: some View {
-    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
-        .fill(Color.onSurface)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityIdentifier(ifPresent: accessibilityIdentifier)
 }
 
 var onboardingFooterBackground: some View {
@@ -165,14 +103,6 @@ var onboardingFooterBackground: some View {
         HairlineRule()
     }
     .ignoresSafeArea(edges: .bottom)
-}
-
-struct OnboardingPrimaryPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(AppMotion.press, value: configuration.isPressed)
-    }
 }
 
 struct OnboardingTextButtonStyle: ButtonStyle {
@@ -211,7 +141,7 @@ struct OnboardingSelectionDot: View {
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.appSymbol(size: 11, weight: .bold))
-                    .foregroundColor(.onboardingSurface)
+                    .foregroundStyle(Color.surfacePrimary)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
         }

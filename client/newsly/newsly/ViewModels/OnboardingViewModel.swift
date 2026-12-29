@@ -28,155 +28,6 @@ protocol OnboardingServicing: AnyObject {
 
 extension OnboardingService: OnboardingServicing {}
 
-enum OnboardingStepDirection: Equatable {
-    case forward
-    case backward
-}
-
-enum OnboardingStep: Int, Codable {
-    case intro = 0
-    case choice = 1
-    case audio = 2
-    case loading = 3
-    case suggestions = 4
-    case aggregators = 6
-    case reddit = 7
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let rawValue = try container.decode(Int.self)
-        if rawValue == 5 {
-            self = .aggregators
-        } else if let step = Self(rawValue: rawValue) {
-            self = step
-        } else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Unknown onboarding step \(rawValue)"
-            )
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
-}
-
-struct OnboardingTopicOption: Hashable, Identifiable {
-    /// Wire value sent to the server in `topics`.
-    let value: String
-    let label: String
-
-    var id: String { value }
-}
-
-struct OnboardingAggregatorOption: Hashable, Identifiable {
-    let key: String
-    let title: String
-    let subtitle: String
-    let icon: String
-    /// Per-user topic filters the aggregator supports; empty when it has none.
-    var topics: [OnboardingTopicOption] = []
-
-    var id: String { key }
-}
-
-let onboardingAggregatorOptions: [OnboardingAggregatorOption] = [
-    OnboardingAggregatorOption(
-        key: "hackernews",
-        title: "Hacker News",
-        subtitle: "Tech, startups, engineering discussion",
-        icon: "terminal"
-    ),
-    OnboardingAggregatorOption(
-        key: "techmeme",
-        title: "Techmeme",
-        subtitle: "Top tech industry headlines, clustered",
-        icon: "newspaper"
-    ),
-    OnboardingAggregatorOption(
-        key: "mediagazer",
-        title: "Mediagazer",
-        subtitle: "Media industry news and coverage",
-        icon: "tv"
-    ),
-    OnboardingAggregatorOption(
-        key: "memeorandum",
-        title: "Memeorandum",
-        subtitle: "US politics, policy, punditry",
-        icon: "building.columns"
-    ),
-    OnboardingAggregatorOption(
-        key: "sciurls",
-        title: "SciURLs",
-        subtitle: "Science news across disciplines",
-        icon: "atom"
-    ),
-    OnboardingAggregatorOption(
-        key: "finurls",
-        title: "FinURLs",
-        subtitle: "Finance, markets, and economics",
-        icon: "chart.line.uptrend.xyaxis"
-    ),
-    OnboardingAggregatorOption(
-        key: "brutalist",
-        title: "Brutalist Report",
-        subtitle: "Headlines by topic — pick your beats",
-        icon: "rectangle.grid.2x2",
-        topics: [
-            OnboardingTopicOption(value: "science", label: "Science"),
-            OnboardingTopicOption(value: "business", label: "Business"),
-            OnboardingTopicOption(value: "politics", label: "Politics"),
-            OnboardingTopicOption(value: "sports", label: "Sports"),
-        ]
-    ),
-    OnboardingAggregatorOption(
-        key: "arxiv",
-        title: "arXiv",
-        subtitle: "New AI & ML research, by category",
-        icon: "doc.text.magnifyingglass",
-        topics: [
-            OnboardingTopicOption(value: "cs.AI", label: "AI"),
-            OnboardingTopicOption(value: "cs.LG", label: "Machine learning"),
-            OnboardingTopicOption(value: "cs.CL", label: "Language"),
-            OnboardingTopicOption(value: "cs.CV", label: "Vision"),
-            OnboardingTopicOption(value: "stat.ML", label: "Statistical ML"),
-        ]
-    ),
-    OnboardingAggregatorOption(
-        key: "hfpapers",
-        title: "Hugging Face Papers",
-        subtitle: "Trending AI papers, community-upvoted",
-        icon: "flame"
-    ),
-]
-
-/// Default topic selection: every topic of every aggregator that has topics.
-let onboardingDefaultAggregatorTopics: [String: Set<String>] = Dictionary(
-    uniqueKeysWithValues: onboardingAggregatorOptions
-        .filter { !$0.topics.isEmpty }
-        .map { ($0.key, Set($0.topics.map(\.value))) }
-)
-
-enum OnboardingAudioState: Equatable {
-    case idle
-    case starting
-    case recording
-    case transcribing
-    case failed
-
-    var accessibilityIdentifier: String {
-        switch self {
-        case .idle: "idle"
-        case .starting: "starting"
-        case .recording: "recording"
-        case .transcribing: "transcribing"
-        case .failed: "failed"
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class OnboardingViewModel {
@@ -232,8 +83,6 @@ final class OnboardingViewModel {
     private var audioTimer: Timer?
     @ObservationIgnored
     private let tasks = TaskBag<TaskKey>()
-    @ObservationIgnored
-    private var didAutoStartRecording = false
     @ObservationIgnored
     private var didAttemptResume = false
     @ObservationIgnored
@@ -293,13 +142,30 @@ final class OnboardingViewModel {
         subredditSuggestions.filter(isSuggestionSelected).count
     }
 
+    var hasSubredditSuggestions: Bool {
+        !subredditSuggestions.isEmpty
+    }
+
+    var totalSelectedSourceCount: Int {
+        selectedLongformSuggestionCount
+            + selectedAggregators.count
+            + selectedSubredditSuggestionCount
+    }
+
+    var completionPrimaryTitle: String {
+        switch totalSelectedSourceCount {
+        case 0:
+            return "Start reading"
+        case 1:
+            return "Start with 1 source"
+        default:
+            return "Start with \(totalSelectedSourceCount) sources"
+        }
+    }
+
     func isSuggestionSelected(_ suggestion: OnboardingSuggestion) -> Bool {
         guard let suggestionID = suggestion.id else { return false }
         return selectedSuggestionIDs.contains(suggestionID)
-    }
-
-    var isShowingDefaultConfirmation: Bool {
-        step == .suggestions && !isPersonalized && suggestionsAreEmpty
     }
 
     var shouldOfferRetryFromSuggestions: Bool {
@@ -317,16 +183,12 @@ final class OnboardingViewModel {
             && !isDiscoveryTerminalStatus(discoveryRunStatus)
     }
 
-    func advanceToChoice() {
-        step = .choice
-    }
-
     func chooseDefaults() {
         isPersonalized = false
         stopAudioCapture()
         clearDiscoveryState()
         errorMessage = nil
-        step = .suggestions
+        step = .aggregators
         persistProgress()
     }
 
@@ -380,14 +242,8 @@ final class OnboardingViewModel {
         startPolling(runId: runId, generation: generation)
     }
 
-    func startAudioCaptureIfNeeded() async {
-        guard !didAutoStartRecording else { return }
-        didAutoStartRecording = true
-        await startAudioCapture()
-    }
-
     func startAudioCapture() async {
-        guard audioState == .idle || audioState == .failed else { return }
+        guard !isSubmittingAudioDiscovery, audioState == .idle || audioState == .failed else { return }
         let startedAt = Date()
         errorMessage = nil
         audioState = .starting
@@ -452,7 +308,6 @@ final class OnboardingViewModel {
         audioState = .idle
         audioDurationSeconds = 0
         errorMessage = nil
-        didAutoStartRecording = false
         stopAudioTimer()
     }
 
@@ -499,15 +354,43 @@ final class OnboardingViewModel {
         persistProgress()
     }
 
+    func advanceFromAggregators() {
+        errorMessage = nil
+        if hasSubredditSuggestions {
+            step = .reddit
+        } else {
+            step = .newsFilter
+        }
+        persistProgress()
+    }
+
     func advanceToReddit() {
         errorMessage = nil
         step = .reddit
         persistProgress()
     }
 
+    func advanceToNewsFilter() {
+        errorMessage = nil
+        step = .newsFilter
+        persistProgress()
+    }
+
     func returnToAggregators() {
         errorMessage = nil
         step = .aggregators
+        persistProgress()
+    }
+
+    func returnFromAggregators() {
+        errorMessage = nil
+        step = isPersonalized ? .suggestions : .intro
+        persistProgress()
+    }
+
+    func returnFromNewsFilter() {
+        errorMessage = nil
+        step = hasSubredditSuggestions ? .reddit : .aggregators
         persistProgress()
     }
 
@@ -598,6 +481,7 @@ final class OnboardingViewModel {
             inferredTopics = response.inferredTopics
             discoveryLanes = response.lanes
             hasReachedDiscoveryPollingLimit = false
+            stopAudioCapture()
             step = .loading
             persistProgress()
             startPolling(runId: response.runId, generation: generation)
@@ -744,7 +628,7 @@ final class OnboardingViewModel {
 
     private func handleDiscoveryTimeout() {
         hasReachedDiscoveryPollingLimit = true
-        discoveryErrorMessage = "Still searching — usually wraps up in a moment."
+        discoveryErrorMessage = nil
         errorMessage = nil
         persistProgress()
     }
@@ -785,7 +669,7 @@ final class OnboardingViewModel {
         guard step == .audio else { return }
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            handleAudioErrorMessage("No speech detected. Please try again.")
+            handleMissedAudio()
             return
         }
 
@@ -795,6 +679,13 @@ final class OnboardingViewModel {
             "Onboarding transcript final | transcriptChars=\(trimmed.count) captureElapsedMs=\(self.audioCaptureStartedAt.map { onboardingVoiceElapsedMilliseconds(since: $0) } ?? 0)"
         )
         await beginDiscovery(transcript: trimmed)
+    }
+
+    private func handleMissedAudio() {
+        guard step == .audio else { return }
+        errorMessage = nil
+        audioState = .failed
+        stopAudioTimer()
     }
 
     private func handleAudioErrorMessage(_ message: String) {
@@ -808,7 +699,7 @@ final class OnboardingViewModel {
         guard step == .audio else { return }
         switch state {
         case .idle:
-            if audioState != .failed {
+            if audioState != .failed && !isSubmittingAudioDiscovery {
                 audioState = .idle
             }
             stopAudioTimer()
@@ -833,7 +724,7 @@ final class OnboardingViewModel {
         case .silenceAutoStop, .maximumDuration:
             return
         case .noSpeechTimeout:
-            handleAudioErrorMessage("No speech detected. Please try again.")
+            handleMissedAudio()
         case .cancel:
             audioState = .idle
             stopAudioTimer()
@@ -881,8 +772,12 @@ final class OnboardingViewModel {
     }
 
     private func restoreProgress(_ snapshot: OnboardingProgressSnapshot) {
-        step = snapshot.step
         isPersonalized = snapshot.isPersonalized
+        if !snapshot.isPersonalized && (snapshot.step == .suggestions || snapshot.step == .reddit || snapshot.step == .newsFilter) {
+            step = .aggregators
+        } else {
+            step = snapshot.step
+        }
         suggestions = snapshot.suggestions
         selectedSuggestionIDs = Set(snapshot.selectedSuggestionIds)
         selectedAggregators = Set(snapshot.selectedAggregators)
@@ -913,6 +808,7 @@ final class OnboardingViewModel {
             || step == .suggestions
             || step == .aggregators
             || step == .reddit
+            || step == .newsFilter
         else {
             onboardingStateStore.clearProgress(userId: user.id)
             return

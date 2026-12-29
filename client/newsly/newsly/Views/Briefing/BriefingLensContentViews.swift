@@ -172,6 +172,7 @@ struct BriefingLensPageView: View, Equatable {
     let lensTitle: String
     let renderModel: BriefingLensRenderModel?
     var firstRunProgress: APIBriefingFirstRunTierProgress? = nil
+    var isFirstRunActive: Bool = false
     let isReadTrackingEnabled: Bool
     let readBoundaryY: CGFloat?
     let documentGeneration: Int
@@ -193,6 +194,7 @@ struct BriefingLensPageView: View, Equatable {
     let onOpenSource: (String) -> Void
     var onSourceAction: ((String, BriefingSourceAction) -> Void)? = nil
     var savedSources: BriefingSavedSources? = nil
+    var onOpenSettings: (() -> Void)? = nil
     let onOpenDiscussion: (APIBriefingSource) -> Void
     let onDig: (String, String) -> Void
     let onRefresh: () async -> Void
@@ -244,6 +246,7 @@ struct BriefingLensPageView: View, Equatable {
             && lhs.lensTitle == rhs.lensTitle
             && lhs.renderModel === rhs.renderModel
             && lhs.firstRunProgress == rhs.firstRunProgress
+            && lhs.isFirstRunActive == rhs.isFirstRunActive
             && lhs.isReadTrackingEnabled == rhs.isReadTrackingEnabled
             && lhs.readBoundaryY == rhs.readBoundaryY
             && lhs.documentGeneration == rhs.documentGeneration
@@ -318,6 +321,43 @@ struct BriefingLensPageView: View, Equatable {
         return max(containerHeight - topContentInset + collapsibleChromeHeight, 0)
     }
 
+    private var isProvisionalFirstRunNews: Bool {
+        lensKey == BriefingViewModel.firstRunNewsLensKey && isFirstRunActive
+    }
+
+    private var shouldShowFirstRunProgress: Bool {
+        if let renderModel {
+            guard renderModel.segments.isEmpty else { return false }
+            if isProvisionalFirstRunNews {
+                return true
+            }
+            guard let firstRunProgress else { return false }
+            // Once a reader has finished their first ready items and nothing more is
+            // processing or pending, show the normal caught-up state instead of setup.
+            return firstRunProgress.ready == 0
+                || firstRunProgress.processing > 0
+                || firstRunProgress.pendingSources > 0
+        }
+        // Before the lens document has loaded, only show the waiting view when
+        // no ready items exist yet; otherwise let BuddyLoadingView + onLoad() run
+        // so partial-ready lenses don't flash placeholders.
+        guard !isProvisionalFirstRunNews, let firstRunProgress else { return false }
+        return firstRunProgress.ready == 0
+    }
+
+    private var hasActiveTierInlineStatus: Bool {
+        guard !isProvisionalFirstRunNews,
+              let progress = firstRunProgress,
+              progress.sourceCount > 0 else {
+            return false
+        }
+        return progress.processing > 0 || progress.pendingSources > 0
+    }
+
+    private var showsFirstRunTopBanner: Bool {
+        isProvisionalFirstRunNews || hasActiveTierInlineStatus
+    }
+
     var body: some View {
         Group {
             if let error, renderModel?.segments.isEmpty != false {
@@ -325,17 +365,35 @@ struct BriefingLensPageView: View, Equatable {
                     .padding(.top, pageInsets.layoutTop)
                     .padding(.bottom, screenEdgeInsets.bottom)
                     .accessibilityIdentifier("briefing.lens_error.\(lensKey)")
-            } else if let firstRunProgress, renderModel?.segments.isEmpty != false {
-                ScrollView {
-                    BriefingTierProgressView(progress: firstRunProgress, title: lensTitle)
-                        .padding(.top, topContentInset + Spacing.xl)
-                        .padding(.horizontal, Spacing.appHorizontalMargin)
-                        .readingWidth(readingWidth)
+            } else if shouldShowFirstRunProgress {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        Group {
+                            if let firstRunProgress {
+                                BriefingTierProgressView(
+                                    progress: firstRunProgress,
+                                    presentsCardsAsRows: presentsCardsAsRows,
+                                    onOpenSettings: onOpenSettings
+                                )
+                                .readingWidth(readingWidth)
+                            } else if isProvisionalFirstRunNews {
+                                BriefingFirstRunNewsWaitingView()
+                                    .readingWidth(readingWidth)
+                            }
+                        }
+                        .id(Self.topAnchor)
+                    }
+                    .scrollsToTopOnRequest(
+                        scrollToTopRequest,
+                        anchor: Self.topAnchor,
+                        using: proxy,
+                        isEnabled: shouldScrollToTop
+                    )
+                    .contentMargins(.top, pageInsets.contentMarginTop)
+                    .contentMargins(.bottom, 40 + screenEdgeInsets.bottom)
+                    .topScrollInsetBar(height: pageInsets.scrollEdgeBar)
+                    .refreshable { await onRefresh() }
                 }
-                .contentMargins(.bottom, 40 + screenEdgeInsets.bottom)
-                // The bar supplies the status-bar part of the top inset.
-                .topScrollInsetBar(height: screenEdgeInsets.top)
-                .refreshable { await onRefresh() }
             } else if let renderModel, renderModel.segments.isEmpty, !renderModel.hasMore {
                 BriefingLensEmptyView(
                     lensTitle: lensTitle,
@@ -350,6 +408,14 @@ struct BriefingLensPageView: View, Equatable {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: segmentSpacing(for: renderModel)) {
+                            if isProvisionalFirstRunNews {
+                                BriefingFirstRunNewsStatusRow()
+                                    .readingWidth(readingWidth)
+                            } else if hasActiveTierInlineStatus, let firstRunProgress {
+                                BriefingFirstRunTierStatusRow(progress: firstRunProgress)
+                                    .readingWidth(readingWidth)
+                            }
+
                             if presentsCardsAsRows && renderModel.usesCards {
                                 // Lens order, like the cards: no date dividers (B5).
                                 ForEach(renderModel.segments) { segmentModel in
@@ -394,12 +460,6 @@ struct BriefingLensPageView: View, Equatable {
                                 }
                             }
 
-                            if let firstRunProgress, firstRunProgress.processing > 0 || firstRunProgress.pendingSources > 0 || firstRunProgress.failed > 0 {
-                                BriefingTierProgressView(progress: firstRunProgress, title: lensTitle)
-                                    .padding(.horizontal, Spacing.appHorizontalMargin)
-                                    .readingWidth(readingWidth)
-                            }
-
                             Color.clear
                                 .frame(
                                     height: briefingTrailingReadClearance(
@@ -416,7 +476,7 @@ struct BriefingLensPageView: View, Equatable {
                                     .padding(.bottom, 8)
                             }
                         }
-                        .padding(.top, 4 + segmentSpacing(for: renderModel))
+                        .padding(.top, showsFirstRunTopBanner ? 0 : (4 + segmentSpacing(for: renderModel)))
                         .frame(minHeight: minContentHeight, alignment: .top)
                         .coordinateSpace(name: contentIdentity)
                         // On the whole content, not a marker inside it: scrolling to a
@@ -890,46 +950,6 @@ private struct BriefingSegmentView: View {
     private func readOpacity(for sourceKeys: [String]) -> Double {
         guard !model.allSourcesRead, !sourceKeys.isEmpty else { return 1 }
         return sourceKeys.allSatisfy { model.sourcesByKey[$0]?.read ?? true } ? ReadStateStyle.dimOpacity : 1
-    }
-}
-
-
-struct BriefingTierProgressView: View {
-    let progress: APIBriefingFirstRunTierProgress
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.appTitle3).foregroundStyle(Color.onSurface)
-            if !progress.sourceNames.isEmpty {
-                Text(progress.sourceNames.joined(separator: " · "))
-                    .font(.appSubheadline)
-                    .foregroundStyle(Color.onSurfaceSecondary)
-            }
-            if progress.sourceCount == 0 {
-                Text("Add a source to start reading here.")
-                NavigationLink("Manage sources") { SettingsView() }
-            } else if progress.pendingSources > 0 && progress.discovered == 0 {
-                Text("Checking your sources for recent \(title.lowercased()).")
-            } else if progress.discovered == 0 && progress.pendingSources == 0 && progress.unavailableSources == 0 {
-                Text("Your sources have no recent items yet.")
-            } else {
-                Text("\(progress.ready) ready. Preparing \(progress.processing) more.")
-                if progress.pendingSources > 0 {
-                    Text("Still checking \(progress.pendingSources) \(progress.pendingSources == 1 ? "source" : "sources").")
-                }
-            }
-            if progress.failed > 0 || progress.unavailableSources > 0 {
-                Text("Some items could not be prepared. Pull to refresh for updates.")
-            }
-            if progress.skipped > 0 {
-                Text("\(progress.skipped) items were skipped.")
-            }
-        }
-        .font(.appBody)
-        .foregroundStyle(Color.onSurfaceSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("briefing.tier_progress.\(progress.tier)")
     }
 }
 

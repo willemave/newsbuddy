@@ -60,7 +60,7 @@ final class BriefingFirstRunCoordinator {
                     return
                 } catch {
                     briefingFirstRunLogger.error(
-                        "Failed to persist Start Here completion; retrying: \(error.localizedDescription, privacy: .private)"
+                        "Failed to persist first-run completion; retrying: \(error.localizedDescription, privacy: .private)"
                     )
                 }
                 do {

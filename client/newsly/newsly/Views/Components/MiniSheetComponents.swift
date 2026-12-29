@@ -131,6 +131,12 @@ struct EditorialSheetPrimaryButton: View {
                         style: .continuous
                     )
                 )
+                .contentShape(
+                    RoundedRectangle(
+                        cornerRadius: CornerRadius.control,
+                        style: .continuous
+                    )
+                )
         }
         .buttonStyle(.plain)
         .disabled(disabled)

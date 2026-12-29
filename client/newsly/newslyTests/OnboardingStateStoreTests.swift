@@ -121,7 +121,7 @@ final class OnboardingStateStoreTests: XCTestCase {
         XCTAssertNil(body?["news_filter_seed"])
     }
 
-    func testChooseDefaultsPersistsSuggestionsStepForResume() {
+    func testChooseDefaultsPersistsAggregatorsStepForResume() {
         let user = makeUser(id: 41)
         let viewModel = OnboardingViewModel(
             user: user,
@@ -133,10 +133,9 @@ final class OnboardingStateStoreTests: XCTestCase {
         viewModel.chooseDefaults()
 
         let snapshot = store.progress(userId: user.id)
-        XCTAssertEqual(snapshot?.step, .suggestions)
+        XCTAssertEqual(snapshot?.step, .aggregators)
         XCTAssertEqual(snapshot?.isPersonalized, false)
         XCTAssertNil(snapshot?.discoveryRunId)
-        XCTAssertTrue(viewModel.isShowingDefaultConfirmation)
     }
 
     func testVoiceCaptureUsesThirtySecondOnboardingDeadline() async {
@@ -182,7 +181,7 @@ final class OnboardingStateStoreTests: XCTestCase {
         viewModel.chooseDefaults()
         await startTask.value
 
-        XCTAssertEqual(viewModel.step, .suggestions)
+        XCTAssertEqual(viewModel.step, .aggregators)
         XCTAssertFalse(viewModel.isPersonalized)
         XCTAssertEqual(viewModel.audioState, .idle)
         XCTAssertNil(viewModel.errorMessage)
@@ -218,7 +217,7 @@ final class OnboardingStateStoreTests: XCTestCase {
         )
         await discoveryTask.value
 
-        XCTAssertEqual(viewModel.step, .suggestions)
+        XCTAssertEqual(viewModel.step, .aggregators)
         XCTAssertFalse(viewModel.isPersonalized)
         XCTAssertNil(viewModel.discoveryRunId)
         XCTAssertNil(viewModel.topicSummary)
@@ -575,13 +574,13 @@ final class OnboardingStateStoreTests: XCTestCase {
 
         XCTAssertEqual(viewModel.stepDirection, .forward)
 
-        viewModel.advanceToChoice()
-        XCTAssertEqual(viewModel.step, .choice)
+        viewModel.chooseDefaults()
+        XCTAssertEqual(viewModel.step, .aggregators)
         XCTAssertEqual(viewModel.stepDirection, .forward)
 
-        viewModel.chooseDefaults()
-        XCTAssertEqual(viewModel.step, .suggestions)
-        XCTAssertEqual(viewModel.stepDirection, .forward)
+        viewModel.returnFromAggregators()
+        XCTAssertEqual(viewModel.step, .intro)
+        XCTAssertEqual(viewModel.stepDirection, .backward)
 
         viewModel.advanceToAggregators()
         XCTAssertEqual(viewModel.step, .aggregators)
@@ -591,7 +590,11 @@ final class OnboardingStateStoreTests: XCTestCase {
         XCTAssertEqual(viewModel.step, .reddit)
         XCTAssertEqual(viewModel.stepDirection, .forward)
 
-        viewModel.returnToAggregators()
+        viewModel.advanceToNewsFilter()
+        XCTAssertEqual(viewModel.step, .newsFilter)
+        XCTAssertEqual(viewModel.stepDirection, .forward)
+
+        viewModel.returnFromNewsFilter()
         XCTAssertEqual(viewModel.step, .aggregators)
         XCTAssertEqual(viewModel.stepDirection, .backward)
 
@@ -606,6 +609,9 @@ final class OnboardingStateStoreTests: XCTestCase {
         viewModel.advanceToAggregators()
         XCTAssertEqual(viewModel.step, .aggregators)
         XCTAssertEqual(viewModel.stepDirection, .forward)
+
+        let decodedLegacyChoice = try? JSONDecoder().decode(OnboardingStep.self, from: Data("1".utf8))
+        XCTAssertEqual(decodedLegacyChoice, .intro)
     }
 
     private func makeSuggestion(

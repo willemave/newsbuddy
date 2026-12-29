@@ -38,6 +38,7 @@ struct AuthenticatedRootView: View {
                 OnboardingFlowView(
                     viewModel: session.dependencyFactory.makeOnboardingViewModel(user: user)
                 ) { response in
+                    session.tabCoordinator.selectedTab = .briefing
                     authViewModel.updateUser(updatedUser(from: response))
                     Task {
                         do {

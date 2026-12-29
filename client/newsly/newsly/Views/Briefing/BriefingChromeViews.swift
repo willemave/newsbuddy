@@ -42,61 +42,6 @@ struct BriefingTierStrip: View {
     }
 }
 
-/// During first-run onboarding, assigned categories append beside Welcome.
-/// They become interactive as soon as their first segment is readable.
-struct BriefingFirstRunStrip: View {
-    let viewModel: BriefingViewModel
-    let onSelectStartHere: () -> Void
-    let onSelectLens: (String) -> Void
-    let onRequestMarkAllRead: (APIBriefingLensSummary) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 20) {
-                BriefingStripTab(
-                    title: "Welcome",
-                    unreadCount: 0,
-                    isSelected: viewModel.isStartHereSelected,
-                    accessibilityId: "briefing.start_here.pill"
-                ) {
-                    onSelectStartHere()
-                }
-
-                ForEach(viewModel.orderedLenses, id: \.key) { lens in
-                    BriefingStripTab(
-                        title: lens.title,
-                        unreadCount: lens.unreadSourceCount,
-                        isSelected: lens.key == viewModel.selectedLensKey,
-                        accessibilityId: "briefing.lens.\(lens.key)",
-                        longPressAction: lens.unreadSourceCount > 0
-                            ? { onRequestMarkAllRead(lens) }
-                            : nil
-                    ) {
-                        onSelectLens(lens.key)
-                    }
-                    .disabled(lens.tier == .news && lens.segmentCount == 0)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-            }
-            .padding(.horizontal, Spacing.appHorizontalMargin)
-            .animation(
-                AppMotion.respectingReduceMotion(reduceMotion, AppMotion.panel),
-                value: viewModel.orderedLenses.map(\.key)
-            )
-        }
-        .briefingTabStripStyle()
-        .sensoryFeedback(
-            .impact(weight: .light),
-            trigger: !viewModel.orderedLenses.isEmpty
-        ) { wasVisible, isVisible in
-            !wasVisible && isVisible
-        }
-        .accessibilityIdentifier("briefing.first_run.lenses")
-    }
-}
-
 /// News categories revealed by the News tab, on a single scrolling row; the
 /// pager swipes through exactly these, so the selected category follows the swipe.
 struct BriefingCategoryStrip: View {

@@ -65,6 +65,7 @@ struct BriefingView: View {
     /// so the reader gets the standard back stack and edge-swipe.
     private let onOpenContent: (ContentDetailRoute) -> Void
     private let onSourceMutation: () -> Void
+    private let onOpenSettings: () -> Void
 
     @State private var sourceActions: BriefingSourceActionViewModel?
     @State private var pendingSourceCommand: BriefingSourceCommand?
@@ -123,7 +124,8 @@ struct BriefingView: View {
         showsTierAndListenChrome: Bool = true,
         isReadTrackingSuspended: Bool = false,
         onOpenContent: @escaping (ContentDetailRoute) -> Void,
-        onSourceMutation: @escaping () -> Void = {}
+        onSourceMutation: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {}
     ) {
         self.viewModel = viewModel
         self.scrollToTopRequest = scrollToTopRequest
@@ -136,6 +138,7 @@ struct BriefingView: View {
         self.playbackService = playbackService
         self.onOpenContent = onOpenContent
         self.onSourceMutation = onSourceMutation
+        self.onOpenSettings = onOpenSettings
         self._digViewModel = State(
             initialValue: BriefingDigViewModel(service: viewModel.service)
         )
@@ -159,12 +162,10 @@ struct BriefingView: View {
         )
     }
 
-    /// First-run navigation already includes every category, so the separate
-    /// category strip belongs beneath the normal tier strip, or on its own when
-    /// the closed Duo's status column holds the tiers.
+    /// News categories live in a quieter row beneath the tier strip once real
+    /// topic categories exist.
     private var showsCategoryStrip: Bool {
-        guard viewModel.isNewsTierSelected, !viewModel.newsLenses.isEmpty else { return false }
-        return viewModel.firstRun == nil || !showsTierAndListenChrome
+        viewModel.showsNewsCategoryStrip
     }
 
     /// Only the masthead collapses with the offset; the tier and category
@@ -196,10 +197,9 @@ struct BriefingView: View {
         )
     }
 
-    /// The lens whose scroll position drives the chrome; Start Here never
-    /// collapses the masthead.
+    /// The lens whose scroll position drives the chrome.
     private var activeCollapseLensKey: String? {
-        viewModel.isStartHereSelected ? nil : viewModel.selectedLensKey
+        viewModel.selectedLensKey
     }
 
     /// Slide that takes the pinned chrome fully off screen. Owned here so it
@@ -339,14 +339,20 @@ struct BriefingView: View {
     /// text is never occluded before the chrome has moved out of the way.
     private var briefingContent: some View {
         ZStack(alignment: .top) {
-            if viewModel.isStartHereSelected, let firstRun = viewModel.firstRun {
-                BriefingStartHereView(
-                    progress: firstRun,
-                    scrollToTopRequest: scrollToTopRequest,
-                    onRefresh: viewModel.refreshIndex
+            if viewModel.pagerLenses.isEmpty, viewModel.firstRun != nil {
+                let waitingInsets = briefingPageInsets(
+                    topContentInset: expandedChromeHeight,
+                    screenEdgeTop: pagerScreenEdgeInsets.top
                 )
-                .dynamicTypeSize(contentTextSize)
-                .padding(.top, expandedChromeHeight)
+                ScrollView {
+                    BriefingFirstRunNewsWaitingView()
+                        .readingWidth(LayoutMetrics.readingWidth)
+                }
+                .contentMargins(.top, waitingInsets.contentMarginTop)
+                .contentMargins(.bottom, 40 + pagerScreenEdgeInsets.bottom)
+                .topScrollInsetBar(height: waitingInsets.scrollEdgeBar)
+                .refreshable { await viewModel.pullToRefresh() }
+                .ignoresSafeArea(.container, edges: .vertical)
             } else {
                 TabView(selection: selectedLensBinding) {
                     ForEach(viewModel.pagerLenses, id: \.key) { lens in
@@ -356,6 +362,7 @@ struct BriefingView: View {
                             lensTitle: lens.title,
                             renderModel: lensState?.renderModel,
                             firstRunProgress: viewModel.firstRun?.tiers.first { $0.tier == lens.tier.rawValue },
+                            isFirstRunActive: viewModel.firstRun != nil,
                             isReadTrackingEnabled: viewModel.isActive
                                 && viewModel.selectedLensKey == lens.key,
                             readBoundaryY: readBoundaryY,
@@ -372,6 +379,7 @@ struct BriefingView: View {
                             onOpenSource: openSource,
                             onSourceAction: handleSourceAction,
                             savedSources: savedSources,
+                            onOpenSettings: onOpenSettings,
                             onOpenDiscussion: openDiscussion,
                             onDig: startDig,
                             onRefresh: { await viewModel.pullToRefresh() },
@@ -409,15 +417,12 @@ struct BriefingView: View {
         } action: { _, insets in
             pagerScreenEdgeInsets = insets
         }
-        // Empty, error and Start Here pages never report a scroll, so a bar
-        // condensed on the previous page would otherwise stay condensed.
+        // Empty and error pages never report a scroll, so a bar condensed on
+        // the previous page would otherwise stay condensed.
         .onChange(of: viewModel.selectedLensKey) { _, key in
             tabBarMinimizer?.expand()
             // A page reached by swipe or tap starts with its tabs in view.
             if let key { chromeCollapse.revealPinnedChrome(forLens: key, reduceMotion: reduceMotion) }
-        }
-        .onChange(of: viewModel.isStartHereSelected) { _, _ in
-            tabBarMinimizer?.expand()
         }
         .onChange(of: activeCollapseLensKey, initial: true) { _, key in
             withAnimation(headerAnimation) { chromeLensKey = key }
@@ -501,14 +506,7 @@ struct BriefingView: View {
         VStack(spacing: 0) {
             // The closed Duo's shared status-column rail holds the tiers instead.
             Group {
-                if showsTierAndListenChrome, viewModel.firstRun != nil {
-                    BriefingFirstRunStrip(
-                        viewModel: viewModel,
-                        onSelectStartHere: viewModel.selectStartHere,
-                        onSelectLens: viewModel.selectLens,
-                        onRequestMarkAllRead: presentMarkAllReadPrompt
-                    )
-                } else if showsTierAndListenChrome {
+                if showsTierAndListenChrome {
                     BriefingTierStrip(
                         viewModel: viewModel,
                         onSelectNews: { viewModel.selectNewsTier() },
@@ -540,7 +538,7 @@ struct BriefingView: View {
             }
 
             VStack(spacing: 0) {
-                if let lensKey = viewModel.selectedLensKey, !viewModel.isStartHereSelected {
+                if let lensKey = viewModel.selectedLensKey {
                     BriefingListenPanelView(
                         lensKey: lensKey,
                         lensTitle: viewModel.selectedLensSummary?.title ?? "Briefing",
@@ -567,7 +565,7 @@ struct BriefingView: View {
     }
 
     private var mastheadListenAccessory: AnyView? {
-        guard showsTierAndListenChrome, !viewModel.isStartHereSelected,
+        guard showsTierAndListenChrome,
               let player = viewModel.railPlayerState else { return nil }
         return AnyView(
             BriefingListenButton(
@@ -581,13 +579,12 @@ struct BriefingView: View {
     // MARK: Open-display column
 
     private var columnTitle: String {
-        if viewModel.isStartHereSelected { return "Welcome" }
         if viewModel.isNewsTierSelected { return "News" }
         return viewModel.selectedLensSummary?.title ?? "Briefing"
     }
 
     private var showsColumnCategoryStrip: Bool {
-        !viewModel.isStartHereSelected && viewModel.isNewsTierSelected && !viewModel.newsLenses.isEmpty
+        viewModel.showsNewsCategoryStrip
     }
 
     private func columnContent(_ columnLayout: BriefingColumnLayout) -> some View {
@@ -692,20 +689,14 @@ struct BriefingView: View {
 
     @ViewBuilder
     private func columnLensPage(_ columnLayout: BriefingColumnLayout) -> some View {
-        if viewModel.isStartHereSelected, let firstRun = viewModel.firstRun {
-            BriefingStartHereView(
-                progress: firstRun,
-                scrollToTopRequest: scrollToTopRequest,
-                onRefresh: viewModel.refreshIndex
-            )
-            .dynamicTypeSize(contentTextSize)
-        } else if let lens = viewModel.pagerLenses.first(where: { $0.key == viewModel.selectedLensKey }) {
+        if let lens = viewModel.pagerLenses.first(where: { $0.key == viewModel.selectedLensKey }) {
             let lensState = viewModel.lensStates[lens.key]
             BriefingLensPageView(
                 lensKey: lens.key,
                 lensTitle: lens.title,
                 renderModel: lensState?.renderModel,
                 firstRunProgress: viewModel.firstRun?.tiers.first { $0.tier == lens.tier.rawValue },
+                isFirstRunActive: viewModel.firstRun != nil,
                 isReadTrackingEnabled: viewModel.isActive && !isColumnResizing && !isReadTrackingSuspended,
                 // The column has no pinned chrome: a passage is read once it
                 // has scrolled fully above the top of the page.
@@ -722,6 +713,7 @@ struct BriefingView: View {
                 onOpenSource: openSource,
                 onSourceAction: handleSourceAction,
                 savedSources: savedSources,
+                onOpenSettings: onOpenSettings,
                 onOpenDiscussion: openDiscussion,
                 onDig: startDig,
                 onRefresh: { await viewModel.pullToRefresh() },
@@ -739,6 +731,12 @@ struct BriefingView: View {
             .equatable()
             .dynamicTypeSize(contentTextSize)
             .id(lens.key)
+        } else if viewModel.firstRun != nil {
+            ScrollView {
+                BriefingFirstRunNewsWaitingView()
+                    .readingWidth(columnLayout.readingWidth)
+            }
+            .refreshable { await viewModel.pullToRefresh() }
         } else {
             Color.clear
         }

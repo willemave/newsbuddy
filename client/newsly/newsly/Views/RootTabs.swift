@@ -37,6 +37,7 @@ struct BriefingTab: View {
     let dependencyFactory: RootDependencyFactory
     var showsTierAndListenChrome = true
     var onSourceMutation: () -> Void = {}
+    var onOpenSettings: () -> Void = {}
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -48,7 +49,8 @@ struct BriefingTab: View {
                 contentTransitionNamespace: contentTransitionNamespace,
                 showsTierAndListenChrome: showsTierAndListenChrome,
                 onOpenContent: pushDetail,
-                onSourceMutation: onSourceMutation
+                onSourceMutation: onSourceMutation,
+                onOpenSettings: onOpenSettings
             )
                 .withContentDetailRoute(
                     readStateCache: readStateCache,

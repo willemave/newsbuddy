@@ -13,23 +13,15 @@ struct OnboardingSuggestionsStep: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     onboardingHeaderBlock(
-                        eyebrow: viewModel.isShowingDefaultConfirmation ? "QUICK START" : nil,
-                        title: viewModel.isShowingDefaultConfirmation ? "Start without personalized sources" : "Your picks",
+                        title: "Your picks",
                         subtitle: subtitle,
                         isLeading: true,
                         titleAccessibilityIdentifier: "onboarding.suggestions.screen"
                     )
 
-                    if !hasPicks, let emptyStateMessage {
-                        Text(emptyStateMessage)
-                            .font(.appBody)
-                            .foregroundColor(.onSurfaceSecondary)
-                            .padding(.vertical, 20)
-                    }
-
                     if !viewModel.substackSuggestions.isEmpty {
                         OnboardingSuggestionSection(
-                            title: "NEWSLETTERS",
+                            title: "Newsletters",
                             items: viewModel.substackSuggestions,
                             isSelected: { viewModel.isSuggestionSelected($0) },
                             onToggle: { viewModel.toggleSource($0) }
@@ -38,7 +30,7 @@ struct OnboardingSuggestionsStep: View {
 
                     if !viewModel.podcastSuggestions.isEmpty {
                         OnboardingSuggestionSection(
-                            title: "PODCASTS",
+                            title: "Podcasts",
                             items: viewModel.podcastSuggestions,
                             isSelected: { viewModel.isSuggestionSelected($0) },
                             onToggle: { viewModel.toggleSource($0) }
@@ -46,7 +38,7 @@ struct OnboardingSuggestionsStep: View {
                     }
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.top, 16)
+                .padding(.top, 20)
                 .padding(.bottom, 128)
             }
 
@@ -55,35 +47,28 @@ struct OnboardingSuggestionsStep: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 10) {
-            onboardingPrimaryButton("Continue") {
+        VStack(spacing: 8) {
+            if let error = viewModel.errorMessage {
+                onboardingErrorLine(error)
+                    .padding(.bottom, 4)
+            }
+
+            EditorialSheetPrimaryButton(
+                title: "Continue",
+                disabled: viewModel.isLoading,
+                accessibilityIdentifier: "onboarding.suggestions.continue"
+            ) {
                 viewModel.advanceToAggregators()
             }
-            .disabled(viewModel.isLoading)
-            .accessibilityIdentifier("onboarding.suggestions.continue")
 
             if viewModel.shouldOfferRetryFromSuggestions {
                 Button("Try again") {
                     viewModel.retryPersonalization()
                 }
                 .font(.appBody.weight(.medium))
-                .foregroundColor(.onSurfaceSecondary)
+                .foregroundStyle(Color.onSurfaceSecondary)
                 .buttonStyle(OnboardingTextButtonStyle())
                 .accessibilityIdentifier("onboarding.suggestions.retry")
-            } else if viewModel.isShowingDefaultConfirmation {
-                Button("Personalize instead") {
-                    viewModel.retryPersonalization()
-                }
-                .font(.appBody.weight(.medium))
-                .foregroundColor(.onSurfaceSecondary)
-                .buttonStyle(OnboardingTextButtonStyle())
-                .accessibilityIdentifier("onboarding.suggestions.personalize")
-            }
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.appCaption)
-                    .foregroundColor(.statusDestructive)
             }
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
@@ -97,16 +82,6 @@ struct OnboardingSuggestionsStep: View {
     }
 
     private var subtitle: String? {
-        if viewModel.isShowingDefaultConfirmation {
-            return "No newsletters or podcasts yet. Next you'll choose quick news feeds to follow."
-        }
-        return hasPicks ? "All selected. Tap any you'd rather leave out." : nil
-    }
-
-    private var emptyStateMessage: String? {
-        if viewModel.isShowingDefaultConfirmation {
-            return nil
-        }
-        return "No newsletters or podcasts matched yet. Try again, or continue and add some later."
+        hasPicks ? "Tap any you don’t want." : "Nothing matched. Try again, or add sources later."
     }
 }

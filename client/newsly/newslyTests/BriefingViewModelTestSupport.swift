@@ -404,6 +404,7 @@ extension BriefingViewModel {
         snapshotStore: BriefingSnapshotStoring? = nil,
         refreshPollDelays: [UInt64] = [1_000_000, 2_000_000, 5_000_000],
         firstRunCompletionRetryDelay: UInt64 = 1_000_000,
+        firstRunPollingDelay: UInt64 = 1_500_000_000,
         lensRetentionScheduler: (any BriefingLensRetentionScheduling)? = nil,
         indexFreshnessInterval: TimeInterval = 15 * 60,
         now: @escaping () -> Date = { AppClock.now }
@@ -415,6 +416,7 @@ extension BriefingViewModel {
             snapshotStore: snapshotStore,
             refreshPollDelays: refreshPollDelays,
             firstRunCompletionRetryDelay: firstRunCompletionRetryDelay,
+            firstRunPollingDelay: firstRunPollingDelay,
             lensRetentionScheduler: lensRetentionScheduler,
             indexFreshnessInterval: indexFreshnessInterval,
             now: now
@@ -488,7 +490,8 @@ func makeFirstRun(
     completedSources: [APIBriefingFirstRunSourceProgress] = [],
     activeSources: [String] = ["Techmeme", "Stratechery"],
     queuedSources: [String] = ["The Verge"],
-    readyCategoryKeys: [String] = []
+    readyCategoryKeys: [String] = [],
+    tiers: [APIBriefingFirstRunTierProgress] = []
 ) -> APIBriefingFirstRunProgress {
     APIBriefingFirstRunProgress(
         runId: runID,
@@ -498,7 +501,8 @@ func makeFirstRun(
         completedSources: completedSources,
         activeSources: activeSources,
         queuedSources: queuedSources,
-        readyCategoryKeys: readyCategoryKeys
+        readyCategoryKeys: readyCategoryKeys,
+        tiers: tiers
     )
 }
 

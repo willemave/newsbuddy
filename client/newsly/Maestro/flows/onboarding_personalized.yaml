@@ -17,13 +17,13 @@ appId: "${APP_ID}"
 - assertVisible:
     id: onboarding.intro.screen
 - tapOn:
-    id: onboarding.intro.continue
-- assertVisible:
-    id: onboarding.choice.screen
-- tapOn:
     id: onboarding.choice.personalized
 - assertVisible:
     id: onboarding.audio.screen
+- assertVisible:
+    id: onboarding.audio.state.idle
+- tapOn:
+    id: onboarding.audio.mic
 - assertVisible:
     id: onboarding.audio.state.recording
 - tapOn:
@@ -48,6 +48,10 @@ appId: "${APP_ID}"
     id: onboarding.aggregators.continue
 - assertVisible:
     id: onboarding.reddit.screen
+- tapOn:
+    id: onboarding.reddit.continue
+- assertVisible:
+    id: onboarding.news_filter.screen
 - tapOn:
     id: onboarding.complete
 - extendedWaitUntil:

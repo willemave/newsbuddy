@@ -12,15 +12,6 @@ struct OnboardingSuggestionCard: View {
     let isSelected: Bool
     let onToggle: () -> Void
 
-    // Three container rungs: warm, mutually distinguishable, and all safe under an
-    // onSurface monogram. The previous ambient trio resolved to two near-identical
-    // creams plus the brand slate, which put near-black text on dark slate at 1.85:1.
-    private static let tilePalette: [Color] = [
-        .surfaceContainer,
-        .surfaceContainerHigh,
-        .surfaceContainerHighest,
-    ]
-
     var body: some View {
         Button(action: onToggle) {
             HStack(alignment: .center, spacing: 12) {
@@ -30,13 +21,13 @@ struct OnboardingSuggestionCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(suggestion.displayTitle)
                             .font(.appSubheadline.weight(.semibold))
-                            .foregroundColor(.onboardingText)
+                            .foregroundStyle(Color.onSurface)
                             .lineLimit(1)
 
                         if let detail = secondaryDetail {
                             Text(detail)
                                 .font(.appCaption)
-                                .foregroundColor(.onSurfaceSecondary)
+                                .foregroundStyle(Color.onSurfaceSecondary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -47,8 +38,7 @@ struct OnboardingSuggestionCard: View {
 
                 OnboardingSelectionDot(isSelected: isSelected)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -59,12 +49,12 @@ struct OnboardingSuggestionCard: View {
 
     private var monogramTile: some View {
         RoundedRectangle(cornerRadius: CornerRadius.nestedControl, style: .continuous)
-            .fill(tileColor)
+            .fill(Color.surfaceSecondary)
             .frame(width: 34, height: 34)
             .overlay(
                 Text(monogram)
                     .font(.appSubheadline.weight(.bold))
-                    .foregroundColor(.onboardingText)
+                    .foregroundStyle(Color.onSurface)
             )
     }
 
@@ -77,16 +67,6 @@ struct OnboardingSuggestionCard: View {
             return "·"
         }
         return String(letter).uppercased()
-    }
-
-    // Deterministic tint so a source keeps its color across renders and launches
-    // (Hasher is seed-randomized per launch, so use a plain djb2 over the key).
-    private var tileColor: Color {
-        var hash: UInt64 = 5381
-        for byte in suggestion.stableKey.utf8 {
-            hash = hash &* 33 &+ UInt64(byte)
-        }
-        return Self.tilePalette[Int(hash % UInt64(Self.tilePalette.count))]
     }
 
     /// Why this source was picked, which is what the review step is for; the host is only a

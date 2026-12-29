@@ -39,6 +39,8 @@ struct OnboardingFlowView: View {
 
                         OnboardingProgressHeader(
                             step: viewModel.step,
+                            isPersonalized: viewModel.isPersonalized,
+                            hasSubreddits: viewModel.hasSubredditSuggestions,
                             reduceMotion: reduceMotion
                         )
                     }
@@ -79,8 +81,6 @@ struct OnboardingFlowView: View {
         switch viewModel.step {
         case .intro:
             OnboardingIntroStep(viewModel: viewModel, logoNamespace: logoNamespace)
-        case .choice:
-            OnboardingChoiceStep(viewModel: viewModel)
         case .audio:
             OnboardingAudioStep(viewModel: viewModel)
         case .loading:
@@ -97,6 +97,8 @@ struct OnboardingFlowView: View {
             )
         case .reddit:
             OnboardingRedditStep(viewModel: viewModel)
+        case .newsFilter:
+            OnboardingNewsFilterStep(viewModel: viewModel)
         }
     }
 

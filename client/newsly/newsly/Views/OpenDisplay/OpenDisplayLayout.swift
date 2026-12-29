@@ -50,9 +50,9 @@ enum BriefingLayout: Equatable {
     case column(BriefingColumnLayout)
 }
 
-/// One lens on the open display. News (and Start Here) reads in one centred
-/// column when alone, or in the shared 300 pt sidebar beside an open story;
-/// Podcasts and Articles are Knowledge-style rows in the same sidebar.
+/// One lens on the open display. News reads in one centred column when alone,
+/// or in the shared 300 pt sidebar beside an open story; Podcasts and Articles
+/// are Knowledge-style rows in the same sidebar.
 struct BriefingColumnLayout: Equatable {
     /// News with nothing open: the header and passages share this centred
     /// width. Nil fills the slot.
@@ -102,7 +102,6 @@ enum OpenTrailingPane: Equatable {
 /// Destinations on the open-display rail. Knowledge is one list, as on the
 /// phone: saved items, chats, and decks together.
 enum OpenRailDestination: Hashable {
-    case startHere
     case news
     case lens(String)
     case knowledge
@@ -110,7 +109,6 @@ enum OpenRailDestination: Hashable {
     /// The rail item that reflects the current root and Briefing selection.
     static func current(
         selectedTab: RootTab,
-        isStartHereSelected: Bool,
         isNewsTierSelected: Bool,
         selectedLensKey: String?
     ) -> OpenRailDestination? {
@@ -118,7 +116,6 @@ enum OpenRailDestination: Hashable {
         case .knowledge:
             return .knowledge
         case .briefing:
-            if isStartHereSelected { return .startHere }
             if isNewsTierSelected { return .news }
             return selectedLensKey.map(OpenRailDestination.lens)
         }

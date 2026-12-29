@@ -17,13 +17,19 @@ struct E2EVisualStateView: View {
         case "news-filter":
             E2ENewsFilterVisualState()
         case "onboarding-news-filter":
-            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .reddit)) { _ in }
+            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .newsFilter)) { _ in }
         case "onboarding-intro":
             OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .intro)) { _ in }
         case "onboarding-audio":
             OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .audio)) { _ in }
+        case "onboarding-audio-failed":
+            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .audio, audioFailed: true)) { _ in }
         case "onboarding-loading":
             OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .loading)) { _ in }
+        case "onboarding-loading-slow":
+            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .loading, slowLoading: true)) { _ in }
+        case "onboarding-picks-empty":
+            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .suggestions)) { _ in }
         case "briefing-dig-markdown":
             E2EBriefingDigMarkdownVisualState()
         case "briefing-source-actions":
@@ -72,61 +78,38 @@ struct E2EVisualStateView: View {
             E2EBriefingTierErrorVisualState()
         case "briefing-tier-empty":
             NavigationStack {
-                BriefingTierProgressView(progress: APIBriefingFirstRunTierProgress(tier: "audio", discovered: 0, ready: 0, processing: 0, failed: 0, skipped: 0, sourceCount: 0, pendingSources: 0, unavailableSources: 0), title: "Podcasts")
-                    .padding(.horizontal, Spacing.appHorizontalMargin)
+                BriefingTierProgressView(
+                    progress: APIBriefingFirstRunTierProgress(tier: "audio", discovered: 0, ready: 0, processing: 0, failed: 0, skipped: 0, sourceCount: 0, pendingSources: 0, unavailableSources: 0)
+                )
             }
         case "briefing-tier-progress":
             ScrollView {
                 BriefingTierProgressView(
-                    progress: APIBriefingFirstRunTierProgress(tier: "audio", sourceNames: ["Acquired", "The Knowledge Project"], discovered: 8, ready: 2, processing: 5, failed: 1, skipped: 0, sourceCount: 4, pendingSources: 1, unavailableSources: 0),
-                    title: "Podcasts"
+                    progress: APIBriefingFirstRunTierProgress(tier: "audio", sourceNames: ["Acquired", "The Knowledge Project"], discovered: 8, ready: 0, processing: 6, failed: 2, skipped: 0, sourceCount: 4, pendingSources: 1, unavailableSources: 0)
                 )
-                .padding(.horizontal, Spacing.appHorizontalMargin)
                 .padding(.top, 80)
             }
             .background(Color.surfacePrimary)
-        case "briefing-start-here":
-            BriefingStartHereView(
-                progress: Self.startHereProgress,
-                scrollToTopRequest: 0,
-                onRefresh: {}
-            )
+        case "briefing-tier-failed":
+            ScrollView {
+                BriefingTierProgressView(
+                    progress: APIBriefingFirstRunTierProgress(tier: "audio", sourceNames: ["Acquired", "The Knowledge Project"], discovered: 8, ready: 0, processing: 0, failed: 8, skipped: 0, sourceCount: 2, pendingSources: 0, unavailableSources: 0)
+                )
+                .padding(.top, 80)
+            }
+            .background(Color.surfacePrimary)
         default:
             Text("Unknown E2E visual state")
                 .accessibilityIdentifier("e2e.visual.unknown")
         }
     }
 
-    /// Mid-run: some sources read, one still going, one that could not be reached.
-    private static let startHereProgress = APIBriefingFirstRunProgress(
-        runId: 999_901,
-        revision: 3,
-        phase: .waiting_for_content,
-        connectedSourceCount: 4,
-        completedSources: [
-            APIBriefingFirstRunSourceProgress(
-                displayName: "Stratechery",
-                processedItemCount: 6,
-                outcome: .processed
-            ),
-            APIBriefingFirstRunSourceProgress(
-                displayName: "The Verge",
-                processedItemCount: 11,
-                outcome: .processed
-            ),
-            APIBriefingFirstRunSourceProgress(
-                displayName: "Hacker News",
-                processedItemCount: 0,
-                outcome: .unavailable
-            ),
-        ],
-        activeSources: ["Ars Technica"],
-        queuedSources: [],
-        readyCategoryKeys: []
-    )
-
     @MainActor
-    private func makeOnboardingViewModel(step: OnboardingStep) -> OnboardingViewModel {
+    private func makeOnboardingViewModel(
+        step: OnboardingStep,
+        audioFailed: Bool = false,
+        slowLoading: Bool = false
+    ) -> OnboardingViewModel {
         let defaults = UserDefaults(suiteName: "newsly.e2e.visual-state") ?? .standard
         defaults.removePersistentDomain(forName: "newsly.e2e.visual-state")
         let now = Date(timeIntervalSince1970: 0)
@@ -146,19 +129,47 @@ struct E2EVisualStateView: View {
         )
         let viewModel = OnboardingViewModel(
             user: user,
-            service: E2EVisualOnboardingService(),
+            service: E2EVisualOnboardingService(suspendDiscoveryStatus: slowLoading),
             dictationService: E2EScriptedSpeechTranscriber.shared,
             onboardingStateStore: OnboardingStateStore(defaults: defaults)
         )
         viewModel.step = step
-        viewModel.isPersonalized = step == .audio || step == .loading || step == .reddit
-        if step == .reddit {
+        viewModel.isPersonalized = step == .audio
+            || step == .loading
+            || step == .suggestions
+            || step == .reddit
+            || step == .newsFilter
+        if step == .reddit || step == .newsFilter {
             viewModel.discoveryRunId = 999_902
             viewModel.updateNewsFilter(text: "Space launches, but never celebrity news or sports.", enabled: true)
         }
         if step == .audio {
-            viewModel.audioState = .recording
-            viewModel.audioDurationSeconds = 2
+            if audioFailed {
+                viewModel.audioState = .failed
+                viewModel.audioDurationSeconds = 0
+                viewModel.errorMessage = nil
+            } else {
+                viewModel.audioState = .recording
+                viewModel.audioDurationSeconds = 2
+            }
+        }
+        if step == .loading {
+            viewModel.discoveryRunId = 999_902
+            viewModel.discoveryRunStatus = "processing"
+            viewModel.inferredTopics = [
+                "AI engineering",
+                "Semiconductors",
+                "Distributed systems",
+            ]
+            viewModel.discoveryLanes = [
+                OnboardingDiscoveryLaneStatus(name: "Newsletters", status: "completed", completedQueries: 3, queryCount: 3),
+                OnboardingDiscoveryLaneStatus(name: "Podcasts", status: "processing", completedQueries: 1, queryCount: 3),
+                OnboardingDiscoveryLaneStatus(name: "Reddit", status: "queued", completedQueries: 0, queryCount: 2),
+            ]
+            if slowLoading {
+                viewModel.hasReachedDiscoveryPollingLimit = true
+                viewModel.discoveryErrorMessage = nil
+            }
         }
         return viewModel
     }
@@ -536,7 +547,12 @@ private struct E2EBriefingPlayerPanel: View {
 private final class E2EVisualOnboardingService: OnboardingServicing {
     private let runId = 999_901
     private let topics = ["AI research", "Climate tech", "Formula 1"]
+    private let suspendDiscoveryStatus: Bool
     private var polls = 0
+
+    init(suspendDiscoveryStatus: Bool = false) {
+        self.suspendDiscoveryStatus = suspendDiscoveryStatus
+    }
 
     func audioDiscover(
         request: OnboardingAudioDiscoverRequest
@@ -555,6 +571,9 @@ private final class E2EVisualOnboardingService: OnboardingServicing {
     /// Walks the lanes from queued to done over a few seconds of polling, so the loading
     /// step shows real progress before the picks arrive.
     func discoveryStatus(runId: Int) async throws -> OnboardingDiscoveryStatusResponse {
+        if suspendDiscoveryStatus {
+            try await Task.sleep(for: .seconds(600))
+        }
         polls += 1
         let done = polls >= 12
         return OnboardingDiscoveryStatusResponse(

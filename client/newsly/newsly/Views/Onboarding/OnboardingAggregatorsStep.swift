@@ -14,9 +14,8 @@ struct OnboardingAggregatorsStep: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     onboardingHeaderBlock(
-                        eyebrow: "FAST NEWS",
-                        title: "Add news aggregators",
-                        subtitle: "Optional. Headline feeds that are quick to skim.",
+                        title: "Add headline feeds",
+                        subtitle: nil,
                         isLeading: true,
                         titleAccessibilityIdentifier: "onboarding.aggregators.screen"
                     )
@@ -30,7 +29,7 @@ struct OnboardingAggregatorsStep: View {
                     )
                 }
                 .padding(.horizontal, Spacing.appHorizontalMargin)
-                .padding(.top, 16)
+                .padding(.top, 20)
                 .padding(.bottom, 128)
             }
 
@@ -39,31 +38,41 @@ struct OnboardingAggregatorsStep: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 10) {
-            Text("\(viewModel.selectedAggregators.count) selected")
-                .font(.appCaption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundColor(.onSurfaceSecondary)
-
-            onboardingPrimaryButton("Continue") {
-                viewModel.advanceToReddit()
+        VStack(spacing: 8) {
+            if let error = viewModel.errorMessage {
+                onboardingErrorLine(error)
+                    .padding(.bottom, 4)
             }
-            .disabled(viewModel.isLoading)
-            .accessibilityIdentifier("onboarding.aggregators.continue")
+
+            if viewModel.isPersonalized {
+                Text("\(viewModel.selectedAggregators.count) selected")
+                    .font(.appCaption.weight(.semibold))
+                    .foregroundStyle(Color.onSurfaceSecondary)
+
+                EditorialSheetPrimaryButton(
+                    title: "Continue",
+                    disabled: viewModel.isLoading,
+                    accessibilityIdentifier: "onboarding.aggregators.continue"
+                ) {
+                    viewModel.advanceFromAggregators()
+                }
+            } else {
+                EditorialSheetPrimaryButton(
+                    title: viewModel.completionPrimaryTitle,
+                    disabled: viewModel.isLoading,
+                    accessibilityIdentifier: "onboarding.complete"
+                ) {
+                    Task { await viewModel.completeOnboarding() }
+                }
+            }
 
             Button("Back") {
-                viewModel.returnToSuggestions()
+                viewModel.returnFromAggregators()
             }
             .font(.appBody.weight(.medium))
-            .foregroundColor(.onSurfaceSecondary)
+            .foregroundStyle(Color.onSurfaceSecondary)
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.aggregators.back")
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.appCaption)
-                    .foregroundColor(.statusDestructive)
-            }
         }
         .padding(.horizontal, Spacing.appHorizontalMargin)
         .padding(.top, 14)
@@ -80,8 +89,11 @@ private struct OnboardingAggregatorSection: View {
     let onToggleAggregatorTopic: (_ topic: String, _ aggregatorKey: String) -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(onboardingAggregatorOptions) { option in
+        VStack(spacing: 0) {
+            ForEach(Array(onboardingAggregatorOptions.enumerated()), id: \.element.id) { index, option in
+                if index > 0 {
+                    HairlineRule(leadingInset: 36)
+                }
                 aggregatorRow(option: option)
             }
         }
@@ -94,52 +106,35 @@ private struct OnboardingAggregatorSection: View {
                 onToggleAggregator(option)
             } label: {
                 HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.onboardingText.opacity(isSelected ? 0.16 : 0.08))
-                            .frame(width: 36, height: 36)
-                        Image(systemName: option.icon)
-                            .font(.appSymbol(size: 15, weight: .medium))
-                            .foregroundColor(.onboardingText)
-                    }
+                    Image(systemName: option.icon)
+                        .font(.appSymbol(size: 16, weight: .medium))
+                        .foregroundStyle(isSelected ? Color.onSurface : Color.onSurfaceSecondary)
+                        .frame(width: 24, alignment: .center)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(option.title)
-                            .font(.appBody.weight(.semibold))
-                            .foregroundColor(.onboardingText)
+                            .font(.appSubheadline.weight(.semibold))
+                            .foregroundStyle(Color.onSurface)
                         Text(option.subtitle)
                             .font(.appCaption)
-                            .foregroundColor(.onSurfaceSecondary)
-                            .lineLimit(2)
+                            .foregroundStyle(Color.onSurfaceSecondary)
+                            .lineLimit(1)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     OnboardingSelectionDot(isSelected: isSelected)
                 }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: CornerRadius.card)
-                        .fill(Color.onboardingSurface.opacity(isSelected ? 0.92 : 0.7))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: CornerRadius.card)
-                                .stroke(
-                                    isSelected
-                                        ? Color.onboardingSelectionAccent.opacity(0.4)
-                                        : Color.onboardingText.opacity(0.10),
-                                    lineWidth: isSelected ? 1 : 0.5
-                                )
-                        )
-                )
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
             .buttonStyle(OnboardingTextButtonStyle())
             .accessibilityIdentifier("onboarding.fastnews.aggregator.\(option.key)")
 
             if isSelected && !option.topics.isEmpty {
                 topicChips(for: option)
-                    .padding(.leading, 48)
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 4)
+                    .padding(.leading, 36)
+                    .padding(.bottom, 12)
                     .transition(.opacity)
             }
         }
@@ -152,8 +147,9 @@ private struct OnboardingAggregatorSection: View {
     private func topicChips(for option: OnboardingAggregatorOption) -> some View {
         let selectedTopics = selectedAggregatorTopics[option.key] ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text("TOPICS")
-                .kicker(color: .onSurfaceTertiary)
+            Text("Topics")
+                .font(.appFootnote.weight(.semibold))
+                .foregroundStyle(Color.onSurfaceTertiary)
 
             FlowLayout(spacing: 6) {
                 ForEach(option.topics) { topic in
@@ -163,9 +159,9 @@ private struct OnboardingAggregatorSection: View {
                     } label: {
                         Text(topic.label)
                             .font(.appCaption.weight(.semibold))
-                            .foregroundColor(
+                            .foregroundStyle(
                                 isOn
-                                    ? Color.onboardingText
+                                    ? Color.onSurface
                                     : Color.onSurfaceSecondary
                             )
                             .padding(.horizontal, 11)
@@ -174,16 +170,16 @@ private struct OnboardingAggregatorSection: View {
                                 Capsule(style: .continuous)
                                     .fill(
                                         isOn
-                                            ? Color.onboardingSelectionAccent.opacity(0.22)
+                                            ? Color.brandPrimary.opacity(0.16)
                                             : Color.clear
                                     )
                                     .overlay(
                                         Capsule(style: .continuous)
                                             .strokeBorder(
                                                 isOn
-                                                    ? Color.onboardingSelectionAccent.opacity(0.4)
-                                                    : Color.onboardingText.opacity(0.18),
-                                                lineWidth: 0.75
+                                                    ? Color.brandPrimary.opacity(0.45)
+                                                    : Color.outlineVariant,
+                                                lineWidth: 1
                                             )
                                     )
                             )

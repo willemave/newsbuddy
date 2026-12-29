@@ -140,16 +140,6 @@ final class OpenDisplayLayoutTests: XCTestCase {
         XCTAssertEqual(
             OpenRailDestination.current(
                 selectedTab: .briefing,
-                isStartHereSelected: true,
-                isNewsTierSelected: false,
-                selectedLensKey: nil
-            ),
-            .startHere
-        )
-        XCTAssertEqual(
-            OpenRailDestination.current(
-                selectedTab: .briefing,
-                isStartHereSelected: false,
                 isNewsTierSelected: true,
                 selectedLensKey: "news-markets"
             ),
@@ -158,7 +148,6 @@ final class OpenDisplayLayoutTests: XCTestCase {
         XCTAssertEqual(
             OpenRailDestination.current(
                 selectedTab: .briefing,
-                isStartHereSelected: false,
                 isNewsTierSelected: false,
                 selectedLensKey: "podcasts"
             ),
@@ -170,7 +159,6 @@ final class OpenDisplayLayoutTests: XCTestCase {
         XCTAssertEqual(
             OpenRailDestination.current(
                 selectedTab: .knowledge,
-                isStartHereSelected: false,
                 isNewsTierSelected: true,
                 selectedLensKey: "news-markets"
             ),

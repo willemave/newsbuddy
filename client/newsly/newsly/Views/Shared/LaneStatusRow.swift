@@ -27,7 +27,6 @@ struct LaneStatusRow: View {
                     if showsCountBadge {
                         Text("\(lane.completedQueries)/\(lane.queryCount)")
                             .font(.appCaption2.weight(.semibold))
-                            .monospacedDigit()
                             .foregroundColor(.onSurfaceSecondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
@@ -125,7 +124,7 @@ struct LaneStatusRow: View {
         case "completed":
             return "Done"
         case "failed":
-            return "Couldn't reach this source"
+            return "Couldn’t reach this source"
         default:
             return "Queued"
         }

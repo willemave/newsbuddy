@@ -140,7 +140,7 @@ struct OpenDisplayShell: View {
     // MARK: Briefing
 
     private var isNewsLike: Bool {
-        briefing.isNewsTierSelected || briefing.isStartHereSelected
+        briefing.isNewsTierSelected
     }
 
     private var arrangement: OpenBriefingArrangement {
@@ -201,7 +201,8 @@ struct OpenDisplayShell: View {
                     layout: briefingLayout(for: arrangement),
                     isReadTrackingSuspended: isReadTrackingSuspended,
                     onOpenContent: openBriefingContent,
-                    onSourceMutation: onSourceMutation
+                    onSourceMutation: onSourceMutation,
+                    onOpenSettings: onOpenSettings
                 )
                 .extendsToOpenDisplayEdge()
             }
@@ -385,6 +386,18 @@ struct OpenDisplayShell: View {
         let summary = briefing.selectedLensSummary
         let isPodcasts = summary?.tier == .audio
         let renderModel = lensKey.flatMap { briefing.renderModel(for: $0) }
+        let tierProgress = summary.flatMap { lens in
+            briefing.firstRun?.tiers.first { $0.tier == lens.tier.rawValue }
+        }
+        let isShowingFirstRunTierProgress = renderModel?.segments.isEmpty != false
+            && tierProgress.map { $0.ready == 0 || $0.processing > 0 || $0.pendingSources > 0 } == true
+        if isShowingFirstRunTierProgress {
+            return OpenDisplayInterstitial(
+                kind: isPodcasts ? .podcasts : .articles,
+                meta: nil,
+                action: nil
+            )
+        }
         if let renderModel, renderModel.segments.isEmpty, !renderModel.hasMore {
             return OpenDisplayInterstitial(
                 kind: .caughtUp,
@@ -526,7 +539,6 @@ struct OpenDisplayShell: View {
     private var railSelection: OpenRailDestination? {
         OpenRailDestination.current(
             selectedTab: tabCoordinator.selectedTab,
-            isStartHereSelected: briefing.isStartHereSelected,
             isNewsTierSelected: briefing.isNewsTierSelected,
             selectedLensKey: briefing.selectedLensKey
         )
@@ -546,9 +558,6 @@ struct OpenDisplayShell: View {
         }
         let tab: RootTab
         switch destination {
-        case .startHere:
-            briefing.selectStartHere()
-            tab = .briefing
         case .news:
             if !briefing.isNewsTierSelected { briefing.selectNewsTier() }
             tab = .briefing

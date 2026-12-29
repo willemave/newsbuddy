@@ -19,20 +19,24 @@ final class BriefingViewModelTests: XCTestCase {
         XCTAssertEqual(decoded.processing, 2)
     }
 
-    func testEndingFirstRunWhileWelcomeSelectedSelectsReadableLens() async {
+    func testFirstRunLandsDirectlyOnFirstLensAndUpgradesFromProvisionalNews() async {
         let service = MockBriefingService()
-        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", tier: .audio)
+        let firstRunNews = makeLensSummary(key: BriefingViewModel.firstRunNewsLensKey, title: "News", position: -1, tier: .news)
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0, tier: .news)
+        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", position: 1, tier: .audio)
         service.indexResults = [
-            .value(makeIndex(lenses: [podcasts], firstRun: makeFirstRun()), etag: "active"),
-            .value(makeIndex(lenses: [podcasts]), etag: "ended")
+            .value(makeIndex(lenses: [firstRunNews, podcasts], firstRun: makeFirstRun()), etag: "active"),
+            .value(makeIndex(lenses: [technology, podcasts]), etag: "ended")
         ]
-        service.lensResponses["podcasts"] = makeLens(key: "podcasts")
+        service.lensResponses[BriefingViewModel.firstRunNewsLensKey] = makeLens(key: BriefingViewModel.firstRunNewsLensKey)
+        service.lensResponses["technology"] = makeLens(key: "technology")
         let viewModel = BriefingViewModel(service: service)
         await viewModel.loadIndexIfNeeded()
-        XCTAssertTrue(viewModel.isStartHereSelected)
+        XCTAssertEqual(viewModel.selectedLensKey, BriefingViewModel.firstRunNewsLensKey)
+        XCTAssertFalse(viewModel.showsNewsCategoryStrip)
         await viewModel.refreshIndex()
-        XCTAssertFalse(viewModel.isStartHereSelected)
-        XCTAssertEqual(viewModel.selectedLensKey, "podcasts")
+        XCTAssertEqual(viewModel.selectedLensKey, "technology")
+        XCTAssertTrue(viewModel.showsNewsCategoryStrip)
     }
 
     func testRestoringActiveFirstRunPreservesSelectedTier() async {
@@ -140,7 +144,7 @@ final class BriefingViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.lensContinuationErrors["today"])
     }
 
-    func testFirstRunLoadsStartHereWithoutAReadableCategory() async {
+    func testFirstRunLoadsWithoutAReadableCategory() async {
         let service = MockBriefingService()
         service.indexResults = [
             .value(makeIndex(lenses: [], firstRun: makeFirstRun()), etag: "first-run-1")
@@ -150,7 +154,7 @@ final class BriefingViewModelTests: XCTestCase {
         await viewModel.loadIndexIfNeeded()
 
         XCTAssertEqual(viewModel.state, .loaded)
-        XCTAssertTrue(viewModel.isStartHereSelected)
+        XCTAssertNil(viewModel.selectedLensKey)
         XCTAssertEqual(viewModel.firstRun?.connectedSourceCount, 3)
         XCTAssertTrue(service.fetchLensKeys.isEmpty)
     }
@@ -172,54 +176,222 @@ final class BriefingViewModelTests: XCTestCase {
 
     func testOpeningReadyCategoryOptimisticallyCompletesFirstRun() async {
         let service = MockBriefingService()
-        let technology = makeLensSummary(key: "technology", title: "Technology")
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0)
+        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", position: 1, tier: .audio)
         service.indexResults = [
             .value(
                 makeIndex(
-                    lenses: [technology],
+                    lenses: [technology, podcasts],
                     firstRun: makeFirstRun(phase: .ready, readyCategoryKeys: ["technology"])
                 ),
                 etag: "first-run-2"
             )
         ]
         service.lensResponses["technology"] = makeLens(key: "technology")
+        service.lensResponses["podcasts"] = makeLens(key: "podcasts")
         let snapshotStore = MockBriefingSnapshotStore(userID: 1)
         let viewModel = BriefingViewModel(service: service, snapshotStore: snapshotStore)
 
         await viewModel.loadIndexIfNeeded()
-        viewModel.selectLens(key: "technology")
+        viewModel.selectLens(key: "podcasts")
         await waitForBriefingCondition { service.firstRunCompletionCount == 1 }
         await waitForBriefingCondition(timeoutNanoseconds: 1_500_000_000) {
             !snapshotStore.savedSnapshots.isEmpty
         }
 
-        XCTAssertEqual(viewModel.selectedLensKey, "technology")
+        XCTAssertEqual(viewModel.selectedLensKey, "podcasts")
         XCTAssertNil(viewModel.firstRun)
-        XCTAssertFalse(viewModel.isStartHereSelected)
         XCTAssertNil(snapshotStore.savedSnapshots.last?.index.firstRun)
     }
 
     func testOpeningReadyCategoryRetriesCompletionAfterFailure() async {
         let service = MockBriefingService()
-        let technology = makeLensSummary(key: "technology", title: "Technology")
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0)
+        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", position: 1, tier: .audio)
         service.indexResults = [
             .value(
                 makeIndex(
-                    lenses: [technology],
+                    lenses: [technology, podcasts],
                     firstRun: makeFirstRun(phase: .ready, readyCategoryKeys: ["technology"])
                 ),
                 etag: "first-run-retry"
             )
         ]
         service.lensResponses["technology"] = makeLens(key: "technology")
+        service.lensResponses["podcasts"] = makeLens(key: "podcasts")
         service.firstRunCompletionFailuresRemaining = 1
         let viewModel = BriefingViewModel(service: service)
 
         await viewModel.loadIndexIfNeeded()
-        viewModel.selectLens(key: "technology")
+        viewModel.selectLens(key: "podcasts")
         await waitForBriefingCondition { service.firstRunCompletionCount == 2 }
 
         XCTAssertNil(viewModel.firstRun)
+    }
+
+    func testOpeningReadyFirstRunWithFailedTierPreservesTierProgress() async {
+        let service = MockBriefingService()
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0)
+        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", position: 1, tier: .audio, segmentCount: 0)
+        let failedAudioTier = APIBriefingFirstRunTierProgress(
+            tier: "audio",
+            sourceNames: ["Acquired", "The Knowledge Project"],
+            discovered: 8,
+            ready: 0,
+            processing: 0,
+            failed: 8,
+            skipped: 0,
+            sourceCount: 2,
+            pendingSources: 0,
+            unavailableSources: 0
+        )
+        let firstRun = APIBriefingFirstRunProgress(
+            runId: 7,
+            revision: 3,
+            phase: .ready,
+            connectedSourceCount: 2,
+            completedSources: [],
+            activeSources: [],
+            queuedSources: [],
+            readyCategoryKeys: ["technology"],
+            tiers: [failedAudioTier]
+        )
+        service.indexResults = [
+            .value(makeIndex(lenses: [technology, podcasts], firstRun: firstRun), etag: "first-run-failed-tier")
+        ]
+        service.lensResponses["technology"] = makeLens(key: "technology")
+        service.lensResponses["podcasts"] = makeLens(key: "podcasts", segments: [])
+        let viewModel = BriefingViewModel(service: service)
+
+        await viewModel.loadIndexIfNeeded()
+        viewModel.selectLens(key: "podcasts")
+
+        XCTAssertEqual(viewModel.selectedLensKey, "podcasts")
+        XCTAssertEqual(viewModel.firstRun?.tiers.first?.failed, 8)
+        XCTAssertEqual(service.firstRunCompletionCount, 0)
+    }
+
+    func testZeroSourceTierShowsEmptyStateWhenOpenedAndDismissesWhenLeaving() async {
+        let service = MockBriefingService()
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0)
+        let articles = makeLensSummary(key: "articles", title: "Articles", position: 1, tier: .longform)
+        let podcasts = makeLensSummary(key: "podcasts", title: "Podcasts", position: 2, tier: .audio, segmentCount: 0)
+        let zeroPodcasts = APIBriefingFirstRunTierProgress(
+            tier: "audio",
+            discovered: 0,
+            ready: 0,
+            processing: 0,
+            failed: 0,
+            skipped: 0,
+            sourceCount: 0,
+            pendingSources: 0,
+            unavailableSources: 0
+        )
+        let readyArticles = APIBriefingFirstRunTierProgress(
+            tier: "longform",
+            discovered: 2,
+            ready: 2,
+            processing: 0,
+            failed: 0,
+            skipped: 0,
+            sourceCount: 1,
+            pendingSources: 0,
+            unavailableSources: 0
+        )
+        let firstRun = makeFirstRun(
+            phase: .ready,
+            readyCategoryKeys: ["technology"],
+            tiers: [readyArticles, zeroPodcasts]
+        )
+        service.indexResults = [
+            .value(makeIndex(lenses: [technology, articles, podcasts], firstRun: firstRun), etag: "zero-source-tier")
+        ]
+        service.lensResponses["technology"] = makeLens(key: "technology")
+        service.lensResponses["articles"] = makeLens(key: "articles")
+        service.lensResponses["podcasts"] = makeLens(key: "podcasts", segments: [])
+        let viewModel = BriefingViewModel(service: service)
+
+        await viewModel.loadIndexIfNeeded()
+        // Navigating directly into the zero-source tier preserves firstRun so "Add a podcast" can show.
+        viewModel.selectLens(key: "podcasts")
+        XCTAssertNotNil(viewModel.firstRun)
+        XCTAssertEqual(service.firstRunCompletionCount, 0)
+
+        // Navigating away to a ready lens dismisses firstRun cleanly even though audio has sourceCount == 0.
+        viewModel.selectLens(key: "articles")
+        await waitForBriefingCondition { service.firstRunCompletionCount == 1 }
+        XCTAssertNil(viewModel.firstRun)
+    }
+
+    func testInactiveBriefingDoesNotPollFirstRunInBackground() async {
+        let service = MockBriefingService()
+        let technology = makeLensSummary(key: "technology", title: "Technology", position: 0)
+        service.indexResults = [
+            .value(makeIndex(lenses: [technology], firstRun: makeFirstRun(phase: .active)), etag: "poll-1"),
+            .value(makeIndex(lenses: [technology], firstRun: makeFirstRun(phase: .active)), etag: "poll-2"),
+        ]
+        service.lensResponses["technology"] = makeLens(key: "technology")
+        let viewModel = BriefingViewModel(
+            service: service,
+            firstRunPollingDelay: 20_000_000
+        )
+
+        // While inactive (e.g. closed Duo background preload on Knowledge tab), no poll fires.
+        await viewModel.loadIndexIfNeeded()
+        let countAfterInitialLoad = service.indexEtags.count
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        XCTAssertEqual(service.indexEtags.count, countAfterInitialLoad)
+
+        // Activating Briefing starts polling.
+        viewModel.setActive(true)
+        await waitForBriefingCondition { service.indexEtags.count > countAfterInitialLoad }
+        viewModel.setActive(false)
+    }
+
+    func testFirstRunCopyFormatsCheckedCountsAndSubtitles() {
+        let checking = APIBriefingFirstRunTierProgress(
+            tier: "audio",
+            discovered: 0,
+            ready: 0,
+            processing: 0,
+            failed: 0,
+            skipped: 0,
+            sourceCount: 11,
+            pendingSources: 8,
+            unavailableSources: 0
+        )
+        XCTAssertEqual(BriefingFirstRunCopy.checkedTitle(for: checking), "3 of 11 shows checked")
+        XCTAssertEqual(BriefingFirstRunCopy.workingSubtitle(for: checking), "Checking for new episodes…")
+
+        let preparing = APIBriefingFirstRunTierProgress(
+            tier: "audio",
+            discovered: 4,
+            ready: 0,
+            processing: 4,
+            failed: 0,
+            skipped: 0,
+            sourceCount: 11,
+            pendingSources: 8,
+            unavailableSources: 0
+        )
+        XCTAssertEqual(BriefingFirstRunCopy.workingSubtitle(for: preparing), "Preparing 4 episodes")
+
+        let partial = APIBriefingFirstRunTierProgress(
+            tier: "longform",
+            discovered: 4,
+            ready: 2,
+            processing: 1,
+            failed: 1,
+            skipped: 0,
+            sourceCount: 3,
+            pendingSources: 1,
+            unavailableSources: 0
+        )
+        XCTAssertEqual(BriefingFirstRunCopy.checkedTitle(for: partial), "2 of 3 sources checked")
+        XCTAssertEqual(
+            BriefingFirstRunCopy.workingSubtitle(for: partial),
+            "Preparing 1 more · 1 couldn’t be prepared"
+        )
     }
 
     func testLoadIndexSelectsFirstLensAndLoadsIt() async {

@@ -311,17 +311,6 @@ extension BriefingViewModel {
     /// Briefing's tiers as rail destinations, with unread badges.
     var railItems: [OpenDisplayRail.Item] {
         var items: [OpenDisplayRail.Item] = []
-        if firstRun != nil {
-            items.append(
-                OpenDisplayRail.Item(
-                    destination: .startHere,
-                    title: "Welcome",
-                    systemImage: "book.pages",
-                    badge: 0,
-                    accessibilityIdentifier: "open.rail.start_here"
-                )
-            )
-        }
         items.append(
             OpenDisplayRail.Item(
                 destination: .news,
@@ -349,7 +338,6 @@ extension BriefingViewModel {
     var railSelection: OpenRailDestination? {
         OpenRailDestination.current(
             selectedTab: .briefing,
-            isStartHereSelected: isStartHereSelected,
             isNewsTierSelected: isNewsTierSelected,
             selectedLensKey: selectedLensKey
         )

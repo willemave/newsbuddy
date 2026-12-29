@@ -206,7 +206,8 @@ struct ContentView: View {
                     contentTextSize: contentTextSize,
                     dependencyFactory: dependencyFactory,
                     showsTierAndListenChrome: rootStatusGutter == nil,
-                    onSourceMutation: { briefingSourceMutation += 1 }
+                    onSourceMutation: { briefingSourceMutation += 1 },
+                    onOpenSettings: { showSettingsSheet = true }
                 )
                 .environment(\.onDetailVisibleContentChange) { contentId in
                     briefingVisibleContentId = contentId
@@ -241,9 +242,7 @@ struct ContentView: View {
                         briefingItems: tabCoordinator.briefingVM.railItems,
                         knowledgeItem: .knowledge,
                         selection: closedDuoRailSelection,
-                        player: tabCoordinator.briefingVM.isStartHereSelected
-                            ? nil
-                            : tabCoordinator.briefingVM.railPlayerState,
+                        player: tabCoordinator.briefingVM.railPlayerState,
                         onSelect: selectClosedDuoRail,
                         onSearch: openKnowledgeSearchFromRail,
                         onOpenSettings: { showSettingsSheet = true },
@@ -330,7 +329,6 @@ struct ContentView: View {
     private var closedDuoRailSelection: OpenRailDestination? {
         OpenRailDestination.current(
             selectedTab: tabCoordinator.selectedTab,
-            isStartHereSelected: tabCoordinator.briefingVM.isStartHereSelected,
             isNewsTierSelected: tabCoordinator.briefingVM.isNewsTierSelected,
             selectedLensKey: tabCoordinator.briefingVM.selectedLensKey
         )
@@ -341,9 +339,6 @@ struct ContentView: View {
         let isReselection = destination == closedDuoRailSelection
         let tab: RootTab
         switch destination {
-        case .startHere:
-            briefing.selectStartHere()
-            tab = .briefing
         case .news:
             if !briefing.isNewsTierSelected { briefing.selectNewsTier() }
             tab = .briefing

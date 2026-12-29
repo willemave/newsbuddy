@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The welcome remains interactive until the user chooses to continue.
+/// The welcome remains interactive until the user chooses to personalize or skip.
 struct OnboardingIntroStep: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let viewModel: OnboardingViewModel
@@ -9,23 +9,21 @@ struct OnboardingIntroStep: View {
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: 20) {
                     Spacer(minLength: 0)
                     InteractiveLogoView()
-                        .frame(height: min(340, max(220, proxy.size.height * 0.46)))
+                        .frame(height: min(300, max(200, proxy.size.height * 0.40)))
                         .matchedGeometryEffect(id: "welcomeBuddy", in: logoNamespace)
 
-                    VStack(spacing: 12) {
-                        Text("HELLO")
-                            .kicker()
-                        Text("I'm your news buddy,")
+                    VStack(spacing: 10) {
+                        Text("I’m your news buddy")
                             .font(.appDisplay)
-                            .foregroundColor(.onSurface)
+                            .foregroundStyle(Color.onSurface)
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("onboarding.intro.screen")
-                        Text("giving you calm news in a hectic world.")
+                        Text("Tell me what you read and I’ll find sources to match.")
                             .font(.appBody)
-                            .foregroundColor(.onSurfaceSecondary)
+                            .foregroundStyle(Color.onSurfaceSecondary)
                             .multilineTextAlignment(.center)
                             .lineSpacing(3)
                     }
@@ -34,15 +32,34 @@ struct OnboardingIntroStep: View {
                     if !reduceMotion {
                         Text("Give me a spin")
                             .font(.appCaption)
-                            .foregroundColor(.onSurfaceSecondary)
+                            .foregroundStyle(Color.onSurfaceTertiary)
                     }
                     Spacer(minLength: 0)
-                    onboardingPrimaryButton("Continue") {
-                        viewModel.advanceToChoice()
+
+                    VStack(spacing: 8) {
+                        if let error = viewModel.errorMessage {
+                            onboardingErrorLine(error)
+                                .padding(.bottom, 4)
+                        }
+
+                        EditorialSheetPrimaryButton(
+                            title: "Personalize",
+                            disabled: viewModel.isLoading,
+                            accessibilityIdentifier: "onboarding.choice.personalized"
+                        ) {
+                            viewModel.startPersonalized()
+                        }
+
+                        Button("Skip for now") {
+                            viewModel.chooseDefaults()
+                        }
+                        .font(.appBody.weight(.medium))
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .buttonStyle(OnboardingTextButtonStyle())
+                        .accessibilityIdentifier("onboarding.choice.skip")
                     }
-                    .accessibilityIdentifier("onboarding.intro.continue")
                     .padding(.horizontal, Spacing.appHorizontalMargin)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 16)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: proxy.size.height)

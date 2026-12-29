@@ -7,9 +7,9 @@ import SwiftUI
 
 struct OnboardingProgressHeader: View {
     let step: OnboardingStep
+    let isPersonalized: Bool
+    let hasSubreddits: Bool
     let reduceMotion: Bool
-
-    private let progressStepTotal = 5
 
     var body: some View {
         // Hairline rules rather than fat capsules — the same 1px vocabulary the reader
@@ -32,20 +32,28 @@ struct OnboardingProgressHeader: View {
         )
     }
 
+    private var progressStepTotal: Int {
+        guard isPersonalized else { return 1 }
+        return hasSubreddits ? 5 : 4
+    }
+
     private var currentStepInfo: (number: Int, label: String) {
+        if !isPersonalized {
+            return (1, "Headline feeds")
+        }
         switch step {
-        case .intro:
-            return (1, "Say hello")
-        case .choice:
-            return (1, "Choose your start")
-        case .audio, .loading:
-            return (2, step == .audio ? "Voice setup" : "Matching sources")
+        case .intro, .audio:
+            return (1, "Your interests")
+        case .loading:
+            return (1, "Finding feeds")
         case .suggestions:
-            return (3, "Review picks")
+            return (2, "Your picks")
         case .aggregators:
-            return (4, "News aggregators")
+            return (3, "Headline feeds")
         case .reddit:
-            return (5, "Reddit")
+            return (4, "Communities")
+        case .newsFilter:
+            return (hasSubreddits ? 5 : 4, "Filter News")
         }
     }
 }
