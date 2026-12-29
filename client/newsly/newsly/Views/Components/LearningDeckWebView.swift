@@ -42,8 +42,13 @@ final class LearningDeckReaderWebController {
         self.webView = webView
     }
 
-    func markLoading() { phase = .loading }
-    func markLoaded() { phase = .loaded }
+    func markLoading() {
+        if phase != .loading { phase = .loading }
+    }
+
+    func markLoaded() {
+        if phase != .loaded { phase = .loaded }
+    }
 
     func markFailed(error: Error, url: URL?) {
         phase = .failed
@@ -110,7 +115,7 @@ struct LearningDeckWebView: UIViewRepresentable {
         webView.backgroundColor = .clear
         controller.attach(webView)
         controller.markLoading()
-        webView.load(URLRequest(url: url))
+        load(url, in: webView, coordinator: context.coordinator)
         return webView
     }
 
@@ -119,12 +124,22 @@ struct LearningDeckWebView: UIViewRepresentable {
         // (#/h/v) as the deck is navigated, which changes webView.url. Reloading on
         // those fragment-only changes would clobber navigation back to the first
         // slide, so only reload when the underlying document URL actually changes.
-        if let current = webView.url, current.newslySameDocument(as: url) {
+        let activeURL = webView.url ?? context.coordinator.lastRequestedURL
+        if let current = activeURL, current.newslySameDocument(as: url) {
             return
         }
         controller.attach(webView)
         controller.markLoading()
-        webView.load(URLRequest(url: url))
+        load(url, in: webView, coordinator: context.coordinator)
+    }
+
+    private func load(_ url: URL, in webView: WKWebView, coordinator: Coordinator) {
+        coordinator.lastRequestedURL = url
+        if url.isFileURL {
+            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            webView.load(URLRequest(url: url))
+        }
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -139,6 +154,7 @@ struct LearningDeckWebView: UIViewRepresentable {
 
         private let controller: LearningDeckReaderWebController
         @Binding private var slideContext: LearningDeckSlideContext
+        var lastRequestedURL: URL?
         private var lastAnnouncedKey: String?
 
         init(

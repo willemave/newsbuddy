@@ -530,10 +530,10 @@ private struct LearningDeckReaderContent: View {
                 gutterActionButton("square.grid.2x2", label: "Slide overview") {
                     webController.toggleOverview()
                 }
-                if isLandscape {
-                    gutterActionButton("bubble.left.and.text.bubble.right", label: "Open chat") {
-                        showLandscapeChat = true
-                    }
+            }
+            if isLandscape {
+                gutterActionButton("bubble.left.and.text.bubble.right", label: "Open chat") {
+                    showLandscapeChat = true
                 }
             }
             if let progress = slideProgress {
@@ -565,7 +565,7 @@ private struct LearningDeckReaderContent: View {
                 closeButton
                     .padding(.top, leadingAndCenterTopPadding)
                 Spacer(minLength: 8)
-                if webController.phase == .loaded {
+                if webController.phase == .loaded || isLandscape {
                     actionCluster(isLandscape: isLandscape)
                         .padding(.top, trailingTopPadding + 2)
                 }
@@ -614,8 +614,10 @@ private struct LearningDeckReaderContent: View {
 
     private func actionCluster(isLandscape: Bool) -> some View {
         HStack(spacing: 4) {
-            actionButton("square.grid.2x2", label: "Slide overview") {
-                webController.toggleOverview()
+            if webController.phase == .loaded {
+                actionButton("square.grid.2x2", label: "Slide overview") {
+                    webController.toggleOverview()
+                }
             }
             if isLandscape {
                 actionButton("bubble.left.and.text.bubble.right", label: "Open chat") {
