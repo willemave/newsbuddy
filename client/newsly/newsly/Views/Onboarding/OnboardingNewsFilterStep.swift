@@ -98,7 +98,6 @@ struct OnboardingNewsFilterStep: View {
                 .padding(.top, 20)
                 .padding(.bottom, 128)
             }
-            .scrollDismissesKeyboard(.interactively)
 
             footer
         }

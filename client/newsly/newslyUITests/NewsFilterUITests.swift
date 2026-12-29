@@ -10,7 +10,9 @@ final class NewsFilterUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "Space launches, but never celebrity news or sports.")
         let toggle = app.switches["onboarding.news_filter.enabled"]
         XCTAssertEqual(toggle.value as? String, "1")
-        toggle.tap()
+        // Cold first-touch dispatch on iOS 27's gesture-driven UISwitch can consume most
+        // of XCTest's 50 ms tap() window before the switch gesture begins.
+        toggle.press(forDuration: 0.15)
         XCTAssertEqual(toggle.value as? String, "0")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Onboarding-News-filter-opt-out"
