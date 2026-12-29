@@ -85,6 +85,7 @@ pub(crate) struct TextRunRequest {
     pub(crate) user_prompt: String,
     pub(crate) output_token_limit: u64,
     pub(crate) deadline: Duration,
+    pub(crate) provider_parameters: Map<String, Value>,
 }
 
 impl RigAgentEngine {
@@ -173,7 +174,7 @@ impl RigAgentEngine {
                     output_token_limit: Some(request.output_token_limit),
                     deadline: request.deadline,
                 },
-                Map::new(),
+                request.provider_parameters,
             ),
             Arc::new(NoTools),
             events,

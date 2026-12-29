@@ -1,6 +1,6 @@
 use super::{
     AUDIO_PLAN_SYSTEM_PROMPT, ONBOARDING_MODEL, OnboardingGateway, OnboardingLaneTarget,
-    onboarding_provider_parameters,
+    fast_search_provider_parameters,
 };
 use newsly_agent_runtime::{AgentEvent, AgentEventSink, AgentRuntimeError};
 use std::sync::Arc;
@@ -15,13 +15,31 @@ impl AgentEventSink for TestEvents {
 }
 
 #[test]
-fn onboarding_uses_luna_priority_with_low_reasoning() {
-    assert_eq!(ONBOARDING_MODEL, "openai:gpt-6-luna");
+fn onboarding_uses_openrouter_deepseek_1214_on_fireworks_ultrafast_zdr() {
+    assert_eq!(
+        ONBOARDING_MODEL,
+        "openrouter:deepseek/deepseek-v4.1-flash-1214"
+    );
 
-    let parameters = onboarding_provider_parameters();
-    assert_eq!(parameters["reasoning"]["effort"], "low");
-    assert_eq!(parameters["service_tier"], "priority");
-    assert_eq!(parameters["store"], false);
+    let model_spec = crate::ModelSpec::parse(ONBOARDING_MODEL).unwrap();
+    let parameters = fast_search_provider_parameters(&model_spec);
+    assert_eq!(
+        parameters["provider"]["order"],
+        serde_json::json!(["fireworks/ultrafast", "baseten/fast", "modal/fast"])
+    );
+    assert_eq!(
+        parameters["provider"]["only"],
+        serde_json::json!(["fireworks/ultrafast", "baseten/fast", "modal/fast"])
+    );
+    assert_eq!(parameters["provider"]["zdr"], true);
+    assert_eq!(parameters["provider"]["data_collection"], "deny");
+    assert_eq!(parameters["provider"]["allow_fallbacks"], false);
+    assert_eq!(parameters["provider"]["require_parameters"], true);
+    assert_eq!(parameters["reasoning"]["enabled"], false);
+    assert_eq!(parameters["reasoning"]["exclude"], true);
+
+    let override_spec = crate::ModelSpec::parse("openai:gpt-6-luna").unwrap();
+    assert!(fast_search_provider_parameters(&override_spec).is_empty());
 }
 
 #[test]
@@ -36,8 +54,8 @@ fn audio_plan_prompt_requires_durable_and_meaningfully_diverse_sources() {
 }
 
 #[tokio::test]
-#[ignore = "requires OPENAI_API_KEY and performs one live structured-output request"]
-async fn live_luna_priority_audio_plan_satisfies_the_product_contract() {
+#[ignore = "requires OPENROUTER_API_KEY and performs one live structured-output request"]
+async fn live_deepseek_fireworks_audio_plan_satisfies_the_product_contract() {
     let gateway = OnboardingGateway::from_env().expect("onboarding gateway must build");
     let (plan, used_fallback, error) = gateway
         .build_audio_plan_with_metadata(
@@ -47,7 +65,10 @@ async fn live_luna_priority_audio_plan_satisfies_the_product_contract() {
         )
         .await;
 
-    assert!(!used_fallback, "live Luna request fell back: {error:?}");
+    assert!(
+        !used_fallback,
+        "live DeepSeek 1214 Fireworks request fell back: {error:?}"
+    );
     assert!((3..=5).contains(&plan.lanes.len()));
     assert!(
         plan.lanes

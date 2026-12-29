@@ -51,6 +51,25 @@ fn u64_from_lookup(
         .map_err(|_| ProviderEnvError::InvalidInteger { name, expected })
 }
 
+pub(crate) fn model_spec_from_env(
+    name: &'static str,
+    default: &str,
+) -> Result<crate::ModelSpec, crate::ModelSpecError> {
+    model_spec_from_lookup(name, default, |key| env::var(key).ok())
+}
+
+pub(crate) fn model_spec_from_lookup(
+    name: &'static str,
+    default: &str,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<crate::ModelSpec, crate::ModelSpecError> {
+    let raw = lookup(name)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| default.to_owned());
+    crate::ModelSpec::parse(&raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +111,37 @@ mod tests {
         })
         .expect("numeric values parse");
         assert_eq!(value.clamp(5, 120), 120);
+    }
+
+    #[test]
+    fn model_spec_lookup_handles_default_blank_override_and_invalid_provider() {
+        assert_eq!(
+            model_spec_from_lookup("TEST_MODEL", "openai:gpt-6-luna", |_| None)
+                .expect("default parses")
+                .canonical(),
+            "openai:gpt-6-luna"
+        );
+        assert_eq!(
+            model_spec_from_lookup("TEST_MODEL", "openai:gpt-6-luna", |_| {
+                Some("   ".to_owned())
+            })
+            .expect("blank uses default")
+            .canonical(),
+            "openai:gpt-6-luna"
+        );
+        assert_eq!(
+            model_spec_from_lookup("TEST_MODEL", "openai:gpt-6-luna", |_| {
+                Some(" openrouter:deepseek/deepseek-v4.1-flash-1214 ".to_owned())
+            })
+            .expect("override parses")
+            .canonical(),
+            "openrouter:deepseek/deepseek-v4.1-flash-1214"
+        );
+        assert!(matches!(
+            model_spec_from_lookup("TEST_MODEL", "openai:gpt-6-luna", |_| {
+                Some("cerebras:llama3".to_owned())
+            }),
+            Err(crate::ModelSpecError::UnknownProvider(_))
+        ));
     }
 }

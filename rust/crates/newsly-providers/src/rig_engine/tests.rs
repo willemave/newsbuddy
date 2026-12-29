@@ -75,6 +75,32 @@ fn openrouter_claude_preserves_requested_thinking_and_enforces_privacy() {
 }
 
 #[test]
+fn openrouter_fast_route_preserves_order_and_only_while_locking_privacy() {
+    let model = crate::ModelSpec::parse("openrouter:deepseek/deepseek-v4.1-flash-1214").unwrap();
+    let requested = json!({
+        "provider": {
+            "order": ["fireworks/ultrafast", "baseten/fast", "modal/fast"],
+            "only": ["fireworks/ultrafast", "baseten/fast", "modal/fast"],
+            "allow_fallbacks": true,
+            "zdr": false,
+        },
+        "reasoning": {"enabled": false, "exclude": true},
+    });
+    let parameters =
+        super::RigAgentEngine::provider_parameters(&model, requested.as_object().unwrap(), false)
+            .unwrap();
+
+    assert_eq!(
+        parameters["provider"],
+        crate::openrouter::openrouter_fast_provider_routing()
+    );
+    assert_eq!(
+        parameters["reasoning"],
+        json!({"enabled": false, "exclude": true})
+    );
+}
+
+#[test]
 fn other_model_routes_keep_their_reasoning_and_parallel_call_defaults() {
     let requested = serde_json::Map::new();
     for allow_parallel in [false, true] {

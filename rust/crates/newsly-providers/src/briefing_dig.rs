@@ -8,10 +8,9 @@ use secrecy::SecretString;
 use thiserror::Error;
 
 use crate::exa::{ExaSearchOptions, ExaSearchUsage, search_exa};
-use crate::provider_env::{ProviderEnvError, secret_env, u64_from_env};
-use crate::{ProviderCredentials, RigAgentEngine};
-
-const DEFAULT_BRIEFING_MODEL: &str = "openai:gpt-6-luna";
+use crate::openrouter::{DEFAULT_FAST_SEARCH_MODEL, fast_search_provider_parameters};
+use crate::provider_env::{ProviderEnvError, model_spec_from_lookup, secret_env, u64_from_env};
+use crate::{ModelSpec, ModelSpecError, ProviderCredentials, RigAgentEngine};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BriefingWebSearchResult {
@@ -39,7 +38,8 @@ pub struct BriefingDigGateway {
     client: reqwest::Client,
     exa_api_key: Option<SecretString>,
     exa_search_url: Url,
-    model_spec: String,
+    model_spec: ModelSpec,
+    canonical_model_spec: String,
     engine: RigAgentEngine,
 }
 
@@ -50,7 +50,7 @@ impl BriefingDigGateway {
     ///
     /// # Errors
     ///
-    /// Returns an error when configured URLs or HTTP/model clients cannot be constructed.
+    /// Returns an error when configured URLs, models, or HTTP/model clients cannot be constructed.
     pub fn from_env() -> Result<Self, BriefingDigGatewayError> {
         let timeout_seconds = u64_from_env(
             "HTTP_TIMEOUT_SECONDS",
@@ -63,20 +63,22 @@ impl BriefingDigGateway {
             .build()?;
         let exa_search_url =
             crate::exa::exa_search_url_from_env().map_err(BriefingDigGatewayError::Url)?;
+        let model_spec = resolve_briefing_dig_model(|name| env::var(name).ok())?;
+        let canonical_model_spec = model_spec.canonical();
         let credentials = ProviderCredentials::from_env();
         let engine = RigAgentEngine::new(credentials);
         Ok(Self {
             client,
             exa_api_key: secret_env("EXA_API_KEY"),
             exa_search_url,
-            model_spec: env::var("BRIEFING_MODEL")
-                .unwrap_or_else(|_| DEFAULT_BRIEFING_MODEL.to_owned()),
+            model_spec,
+            canonical_model_spec,
             engine,
         })
     }
 
     pub fn model_spec(&self) -> &str {
-        &self.model_spec
+        &self.canonical_model_spec
     }
 
     /// Searches for up to five web results relevant to the supplied query.
@@ -156,11 +158,6 @@ impl BriefingDigGateway {
         })
     }
 
-    /// Produces a bounded text summary from the provided system and user prompts.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when model execution fails.
     /// Produces a bounded summary while publishing per-response model observations.
     ///
     /// # Errors
@@ -177,11 +174,12 @@ impl BriefingDigGateway {
             .run_text(
                 crate::rig_engine::TextRunRequest {
                     feature: "briefing_dig".to_owned(),
-                    model_spec: self.model_spec.clone(),
+                    model_spec: self.canonical_model_spec.clone(),
                     system_prompt,
                     user_prompt,
                     output_token_limit: 1_200,
                     deadline: Duration::from_secs(60),
+                    provider_parameters: fast_search_provider_parameters(&self.model_spec),
                 },
                 events,
             )
@@ -216,10 +214,18 @@ fn clean_snippet(value: Option<String>) -> Option<String> {
     nonempty(Some(cleaned.chars().take(1_500).collect()))
 }
 
+fn resolve_briefing_dig_model(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<ModelSpec, ModelSpecError> {
+    model_spec_from_lookup("BRIEFING_DIG_MODEL", DEFAULT_FAST_SEARCH_MODEL, lookup)
+}
+
 #[derive(Debug, Error)]
 pub enum BriefingDigGatewayError {
     #[error(transparent)]
     Config(#[from] ProviderEnvError),
+    #[error("Briefing Dig model specification is invalid: {0}")]
+    Model(#[from] ModelSpecError),
     #[error("Exa is not configured")]
     ExaUnavailable,
     #[error("Briefing model returned an empty summary")]
@@ -230,4 +236,41 @@ pub enum BriefingDigGatewayError {
     Url(String),
     #[error("Briefing Dig agent request failed")]
     Agent(#[from] AgentRuntimeError),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::ModelProvider;
+
+    #[test]
+    fn briefing_dig_model_defaults_to_openrouter_deepseek_1214() {
+        let spec = resolve_briefing_dig_model(|_| None).expect("default model parses");
+        assert_eq!(spec.provider, ModelProvider::OpenRouter);
+        assert_eq!(spec.model, "deepseek/deepseek-v4.1-flash-1214");
+        assert!(!fast_search_provider_parameters(&spec).is_empty());
+    }
+
+    #[test]
+    fn briefing_dig_model_override_accepts_valid_and_rejects_unknown_provider() {
+        let env_map = HashMap::from([("BRIEFING_DIG_MODEL", "openai:gpt-6-luna")]);
+        let spec = resolve_briefing_dig_model(|key| env_map.get(key).map(|v| (*v).to_owned()))
+            .expect("override parses");
+        assert_eq!(spec.canonical(), "openai:gpt-6-luna");
+        assert!(fast_search_provider_parameters(&spec).is_empty());
+
+        let blank_map = HashMap::from([("BRIEFING_DIG_MODEL", "   ")]);
+        let fallback =
+            resolve_briefing_dig_model(|key| blank_map.get(key).map(|v| (*v).to_owned()))
+                .expect("blank uses default");
+        assert_eq!(fallback.canonical(), DEFAULT_FAST_SEARCH_MODEL);
+
+        let bad_map = HashMap::from([("BRIEFING_DIG_MODEL", "cerebras:llama3")]);
+        assert!(matches!(
+            resolve_briefing_dig_model(|key| bad_map.get(key).map(|v| (*v).to_owned())),
+            Err(ModelSpecError::UnknownProvider(_))
+        ));
+    }
 }

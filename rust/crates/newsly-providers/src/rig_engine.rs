@@ -21,7 +21,8 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::{
-    ModelProvider, ModelSpec, ProviderCredentials, openrouter::openrouter_request_parameters,
+    ModelProvider, ModelSpec, ProviderCredentials,
+    openrouter::{merge_openrouter_provider_routing, openrouter_request_parameters},
 };
 
 mod chat_budget;
@@ -546,13 +547,24 @@ impl RigAgentEngine {
             );
         }
         if model.provider == ModelProvider::OpenRouter {
+            let requested_provider = parameters.remove("provider").and_then(|value| match value {
+                Value::Object(map) => Some(map),
+                _ => None,
+            });
             for (key, value) in openrouter_request_parameters() {
+                if key == "provider" {
+                    continue;
+                }
                 if key == "reasoning" {
                     parameters.entry(key).or_insert(value);
                 } else {
                     parameters.insert(key, value);
                 }
             }
+            parameters.insert(
+                "provider".to_owned(),
+                merge_openrouter_provider_routing(requested_provider.as_ref()),
+            );
             if is_openrouter_claude {
                 // Claude endpoints reject this OpenAI parameter when require_parameters is
                 // enabled. The tool policy still rejects multiple calls before execution.

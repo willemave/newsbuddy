@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 use crate::rig_engine::{RunStructuredError, StructuredRunRequest};
-use crate::{ProviderCredentials, RigAgentEngine, ValidatedFeed};
+use crate::{ModelSpec, ModelSpecError, ProviderCredentials, RigAgentEngine, ValidatedFeed};
 
 #[path = "onboarding_feed_evidence.rs"]
 mod feed_evidence;
@@ -20,9 +20,10 @@ mod lane_sources;
 #[path = "onboarding_model.rs"]
 mod model_config;
 use crate::exa::{ExaSearchOptions, ExaSearchUsage, search_exa};
-use crate::provider_env::{ProviderEnvError, secret_env, u64_from_env};
+use crate::openrouter::fast_search_provider_parameters;
+use crate::provider_env::{ProviderEnvError, model_spec_from_env, secret_env, u64_from_env};
 pub type OnboardingExaUsage = ExaSearchUsage;
-use model_config::{AUDIO_PLAN_SYSTEM_PROMPT, ONBOARDING_MODEL, onboarding_provider_parameters};
+use model_config::{AUDIO_PLAN_SYSTEM_PROMPT, ONBOARDING_MODEL};
 const EXA_MAX_CONCURRENCY: usize = 8;
 const AUDIO_PLAN_TIMEOUT: Duration = Duration::from_secs(8);
 const FAST_DISCOVER_TIMEOUT: Duration = Duration::from_secs(12);
@@ -128,6 +129,7 @@ pub struct OnboardingGateway {
     client: reqwest::Client,
     exa_api_key: Option<SecretString>,
     exa_search_url: Url,
+    model_spec: ModelSpec,
     engine: RigAgentEngine,
     reddit: Option<lane_sources::RedditCredentials>,
 }
@@ -138,6 +140,7 @@ impl std::fmt::Debug for OnboardingGateway {
             .debug_struct("OnboardingGateway")
             .field("client", &self.client)
             .field("exa_search_url", &self.exa_search_url)
+            .field("model_spec", &self.model_spec)
             .field("engine", &self.engine)
             .field("reddit", &self.reddit)
             .finish_non_exhaustive()
@@ -151,8 +154,8 @@ impl OnboardingGateway {
     ///
     /// # Errors
     ///
-    /// Returns an error when the HTTP client, provider engine, or configured Exa URL cannot be
-    /// constructed.
+    /// Returns an error when the HTTP client, provider engine, configured model, or Exa URL cannot
+    /// be constructed.
     pub fn from_env() -> Result<Self, OnboardingGatewayError> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(
@@ -165,14 +168,20 @@ impl OnboardingGateway {
             ))
             .build()?;
         let exa_search_url = exa_search_url()?;
+        let model_spec = model_spec_from_env("ONBOARDING_MODEL", ONBOARDING_MODEL)?;
         let engine = RigAgentEngine::new(ProviderCredentials::from_env());
         Ok(Self {
             client,
             exa_api_key: secret_env("EXA_API_KEY"),
             exa_search_url,
+            model_spec,
             engine,
             reddit: lane_sources::RedditCredentials::from_env(),
         })
+    }
+
+    pub fn model_spec(&self) -> String {
+        self.model_spec.canonical()
     }
 
     /// Audio planning is deliberately fail-soft. The durable discovery run is still useful when
@@ -400,7 +409,7 @@ impl OnboardingGateway {
             .run_structured(
                 StructuredRunRequest {
                     feature: feature.to_owned(),
-                    model_spec: ONBOARDING_MODEL.to_owned(),
+                    model_spec: self.model_spec.canonical(),
                     system_prompt: system_prompt.to_owned(),
                     user_prompt,
                     schema_name: None,
@@ -408,7 +417,7 @@ impl OnboardingGateway {
                     request_limit: 3,
                     output_token_limit: 3_000,
                     validation_retries: 2,
-                    provider_parameters: onboarding_provider_parameters(),
+                    provider_parameters: fast_search_provider_parameters(&self.model_spec),
                 },
                 events,
             )
@@ -918,6 +927,8 @@ fn exa_search_url() -> Result<Url, OnboardingGatewayError> {
 pub enum OnboardingGatewayError {
     #[error(transparent)]
     Config(#[from] ProviderEnvError),
+    #[error("onboarding model specification is invalid: {0}")]
+    Model(#[from] ModelSpecError),
     #[error("onboarding HTTP client failed")]
     Http(#[from] reqwest::Error),
     #[error("onboarding provider URL is invalid: {0}")]

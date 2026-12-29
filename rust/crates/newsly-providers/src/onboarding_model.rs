@@ -1,6 +1,6 @@
-use serde_json::{Map, Value, json};
+use crate::openrouter::DEFAULT_FAST_SEARCH_MODEL;
 
-pub(super) const ONBOARDING_MODEL: &str = "openai:gpt-6-luna";
+pub(super) const ONBOARDING_MODEL: &str = DEFAULT_FAST_SEARCH_MODEL;
 
 pub(super) const AUDIO_PLAN_SYSTEM_PROMPT: &str = concat!(
     "You design onboarding discovery lanes based on a user's spoken interests. Return a concise ",
@@ -26,14 +26,3 @@ pub(super) const AUDIO_PLAN_SYSTEM_PROMPT: &str = concat!(
     "podcasts from established outlets, world and national news, and large general news ",
     "communities. Skip niche, academic, and journalism-about-journalism lanes in that case."
 );
-
-pub(super) fn onboarding_provider_parameters() -> Map<String, Value> {
-    Map::from_iter([
-        ("reasoning".to_owned(), json!({"effort": "low"})),
-        (
-            "service_tier".to_owned(),
-            Value::String("priority".to_owned()),
-        ),
-        ("store".to_owned(), Value::Bool(false)),
-    ])
-}

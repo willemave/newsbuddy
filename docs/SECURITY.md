@@ -35,7 +35,7 @@ Newsly is a small personal/private news reading and learning service running on 
    - Live X app-bearer lookup uses `X_APP_BEARER_TOKEN` with `TWITTER_AUTH_TOKEN` as its active production fallback (`newsly-worker/src/config.rs`).
 
 5. **External AI data-routing policy.**
-   - **User-data OpenRouter calls** (embeddings, personal News filtering, category assignment, agent runs via `openrouter.rs`) send `data_collection: "deny"` and `zdr: true` (`openrouter_provider_routing()`).
+   - **User-data OpenRouter calls** (embeddings, personal News filtering, category assignment, onboarding/search fast routing via `deepseek/deepseek-v4.1-flash-1214` on `fireworks/ultrafast` → `baseten/fast` → `modal/fast`, and agent runs via `openrouter.rs`) send `data_collection: "deny"`, `allow_fallbacks: false`, `require_parameters: true`, and `zdr: true` (`openrouter_provider_routing()` / `merge_openrouter_provider_routing()`).
    - **OpenRouter image generation** (`image_generation.rs`: `meta/muse-image-2` and `recraft/recraft-v4.1-flash-v2`) sends `data_collection: "deny"` without `zdr: true`, because those image models return HTTP 404 on ZDR-only routing. Note that artwork prompts include item summaries and key points, which can derive from privately submitted articles; treat this as an explicit, documented privacy tradeoff rather than assuming all artwork inputs are public.
    - External AI processing is disclosed in Settings alongside privacy/terms/support links (`A16`).
 

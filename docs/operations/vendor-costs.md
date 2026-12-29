@@ -7,7 +7,7 @@ remain immutable in SQLx migrations (`20260927000000_vendor_pricing.sql`,
 `20261222000000_skip_image_generation_token_pricing.sql`,
 `20261223000001_provider_model_updates.sql`).
 
-## Active providers and models (verified 2026-12-23)
+## Active providers and models (verified 2026-12-28)
 
 Verified against Rust defaults, live lab model catalogs, and production runtime configuration.
 
@@ -15,12 +15,13 @@ Verified against Rust defaults, live lab model catalogs, and production runtime 
 
 | Provider | Model / resource | Workloads | Env override / owner |
 | --- | --- | --- | --- |
-| OpenAI | `gpt-6-luna` | Summarization, news processing & relevant links, discussions, Briefing compose/dig/naming, content analysis, onboarding discovery, share actions, audio scripts, tweet suggestions | `SUMMARIZATION_MODEL`, `NEWS_PROCESSING_MODEL`, `BRIEFING_MODEL`, `CONTENT_ANALYSIS_MODEL`, `LLM_TASK_MODEL`, `AUDIO_EPISODE_MODEL`, `TWEET_SUGGESTION_MODEL` |
+| OpenAI | `gpt-6-luna` | Summarization, news processing & relevant links, discussions, Briefing compose/naming, content analysis, share actions, audio scripts, tweet suggestions | `SUMMARIZATION_MODEL`, `NEWS_PROCESSING_MODEL`, `BRIEFING_MODEL`, `CONTENT_ANALYSIS_MODEL`, `LLM_TASK_MODEL`, `AUDIO_EPISODE_MODEL`, `TWEET_SUGGESTION_MODEL` |
 | OpenAI | `gpt-6.2-sol` | Default interactive chat (new sessions and missing-model fallback); admin evals (`smart_openai`) | `newsly-db/src/chat.rs` (`DEFAULT_CHAT_MODEL`) |
 | OpenAI | `gpt-6.3-astra` | Admin summary eval flagship option (`flagship_openai`) | `newsly-api/src/admin_evals.rs` |
 | OpenAI | `gpt-transcribe` | Podcast and media audio transcription | Fixed in `newsly-providers/src/openai_transcription.rs` |
 | OpenRouter | `qwen/qwen3-embedding-8b` | News and Briefing lens embeddings | `NEWS_EMBEDDING_MODEL`, `BRIEFING_CATEGORY_EMBEDDING_MODEL` |
 | OpenRouter (TypeSafe) | `typesafe/jev-1.16` -> `typesafe/jev-1.16-20261216` (`/api/v1/decisions`) | Briefing category assignment and personal News filter (admission + preview; recorded under `openrouter` and `typesafe` through the same OpenRouter endpoint) | `newsly-providers/src/openrouter_decisions.rs` |
+| OpenRouter (Fireworks Ultrafast ZDR) | `deepseek/deepseek-v4.1-flash-1214` (`order`/`only`: `fireworks/ultrafast`, `baseten/fast`, `modal/fast`) | Onboarding audio planning, onboarding lane discovery, weekly feed discovery (`fast_discover`), Briefing Dig summarization (`usage.cost`, `provider_reported`) | `ONBOARDING_MODEL`, `BRIEFING_DIG_MODEL`; `newsly-providers/src/openrouter.rs`, `onboarding_model.rs`, `briefing_dig.rs` |
 | OpenRouter | `anthropic/claude-sonnet-5.6` | Learning Deck generation, Claude tweet suggestions, OpenRouter chat default, admin evals (`claude_sonnet`) | `LEARNING_DECK_MODEL`, `TWEET_SUGGESTION_ANTHROPIC_MODEL`; `newsly-worker/src/learning_deck/agent.rs` |
 | OpenRouter | `anthropic/claude-opus-5.6` | Claude chat provider selection (`llm_provider = "anthropic"`), admin evals (`smart_claude`) | `newsly-api/src/chat.rs`, `newsly-api/src/admin_evals.rs` |
 | OpenRouter | `meta/muse-image-2` | Article and podcast 16:9 artwork (`usage.cost` = `$0.010`/image) | `OPENROUTER_IMAGE_MODEL`; `newsly-providers/src/image_generation.rs` |
@@ -67,7 +68,7 @@ subscription fees require separate reconciliation.
   separately surfacing the priced subtotal, estimate portions, and unpriced
   count. Never backfill historical null costs from newer prices.
 
-### Published USD rates (updated 2026-12-23)
+### Published USD rates (updated 2026-12-28)
 
 | Provider / model | Published USD rate | Applicability and evidence |
 | --- | --- | --- |
@@ -76,6 +77,7 @@ subscription fees require separate reconciliation.
 | OpenAI `gpt-6.3-astra` | Per 1M tokens: input `8.00`, cache read `0.40`, cache write `10.00`, output `40.00` | [Model sheet](https://developers.openai.com/api/docs/models/gpt-6.3-astra); Responses endpoint (`2x` Fast/Priority, `0.5x` Batch; `>272k` input uses `2x` input/cache, `1.5x` output) |
 | OpenAI `gpt-6.1-sol` / `gpt-6-sol` (historical) | Per 1M tokens: input `2.00`, cache read `0.10`/`0.20`, cache write `2.50`, output `10.00` | Retained in `vendor_token_price_rates` for historical observations |
 | OpenRouter `typesafe/jev-1.16` | `$0.021`/1M input tokens, `$0` output (`usage.cost`) | [Model sheet](https://openrouter.ai/typesafe/jev-1.16); `/api/v1/decisions` ZDR (`provider_reported`, 50% below `jev-1.14`'s `$0.042`/1M) |
+| OpenRouter `deepseek/deepseek-v4.1-flash-1214` (Fireworks Ultrafast ZDR) | Fireworks Ultrafast `$0.375`/`$1.50` per 1M (`baseten/fast` `$0.50`/`$2.00`, `modal/fast` `$0.25`/`$1.00`; `usage.cost`) | Provider-reported charge from OpenRouter ZDR routing (`provider_reported`) |
 | OpenRouter `anthropic/claude-sonnet-5.6` / `claude-opus-5.6` | Sonnet `$2`/`$10` per 1M, Opus `$4`/`$20` per 1M (`usage.cost`) | Provider-reported charge from OpenRouter ZDR routing |
 | OpenRouter `qwen/qwen3-embedding-8b` | `0.01`/1M input tokens, `0` output | [Embedding catalog](https://openrouter.ai/api/v1/embeddings/models); no inferred cache discount |
 | OpenRouter `meta/muse-image-2` | `$0.010`/image (`usage.cost`) | Provider-reported charge from `/api/v1/images/generations` |
