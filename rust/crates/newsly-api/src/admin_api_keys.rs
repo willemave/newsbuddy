@@ -222,7 +222,7 @@ fn render_api_keys_page(
     created: Option<&str>,
 ) -> String {
     let mut html = crate::admin_shell::admin_shell("API Keys");
-    html.push_str("<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/evals/summaries\">Evals</a> · <a href=\"/admin/onboarding/lane-preview\">Lane Preview</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/logs\">Logs</a><form method=\"post\" action=\"/auth/admin/logout\"><button type=\"submit\">Sign Out</button></form></nav><section><h1>API Keys</h1><p>Create and revoke CLI API keys for users.</p>");
+    html.push_str("<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/users\">Users &amp; Caps</a> · <a href=\"/admin/evals/summaries\">Evals</a> · <a href=\"/admin/onboarding/lane-preview\">Lane Preview</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/logs\">Logs</a><form method=\"post\" action=\"/auth/admin/logout\"><button type=\"submit\">Sign Out</button></form></nav><section><h1>API Keys</h1><p>Create and revoke CLI API keys for users.</p>");
     if let Some(created) = created {
         let _ = write!(
             html,

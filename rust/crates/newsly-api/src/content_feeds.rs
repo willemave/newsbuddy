@@ -309,6 +309,20 @@ pub(super) async fn search_contents(
     .map_err(|error| internal_error(error, &request_id))?;
     let response = present_page(page, query.limit, &filters, SavedSourcePolicy::Metadata)
         .map_err(|error| internal_error(error, &request_id))?;
+    if cursor.is_none() {
+        crate::user_limits::record_activity_best_effort(
+            state.database.pool(),
+            current_user.id,
+            "search",
+            None,
+            serde_json::json!({
+                "type": query.r#type,
+                "result_count": response.contents.len(),
+            }),
+            &request_id,
+        )
+        .await;
+    }
     Ok(Json(response))
 }
 

@@ -43,6 +43,7 @@ pub(super) fn router() -> Router<AppState> {
         (status = 403, description = "Authentication required", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -93,13 +94,17 @@ pub(super) async fn submit_content(
     let mut requests = Vec::new();
     // Preserve the established observable enqueue ordering. A completed share-and-chat request is
     // handed to the chat queue before any optional reanalysis for the same content.
-    if applied.enqueue_dig_deeper {
+    let dig_deeper_request_index = if applied.enqueue_dig_deeper {
+        let index = requests.len();
         requests.push(EnqueueRequest::dig_deeper(
             applied.content_id,
             current_user.id,
             normalized.chat_initial_message.as_deref(),
         ));
-    }
+        Some(index)
+    } else {
+        None
+    };
     let analyze_request_index =
         if applied.task_resolution == SubmissionTaskResolution::EnqueueAnalyze {
             let index = requests.len();
@@ -118,11 +123,17 @@ pub(super) async fn submit_content(
         request.content_id = Some(applied.content_id);
         requests.push(request);
     }
+    let mut dig_deeper_inserted = false;
     if !requests.is_empty() {
         let enqueued = queue
             .enqueue_many_in_transaction(&mut transaction, requests)
             .await
             .map_err(|error| queue_error(error, &request_id))?;
+        if let Some(index) = dig_deeper_request_index
+            && let Some(dig_task_id) = enqueued.task_ids.get(index).copied()
+        {
+            dig_deeper_inserted = enqueued.inserted_task_ids.contains(&dig_task_id);
+        }
         if let Some(index) = analyze_request_index {
             task_id = enqueued.task_ids.get(index).copied();
             if task_id.is_none() {
@@ -133,6 +144,26 @@ pub(super) async fn submit_content(
             }
         }
     }
+    if applied.deferred_share_and_chat_added || dig_deeper_inserted {
+        crate::user_limits::enforce_daily_cap_in_tx(
+            &mut transaction,
+            current_user.id,
+            newsly_db::DailyCapKind::ChatTurns,
+            Some(&applied.content_id.to_string()),
+            serde_json::json!({"via": "content_submission_share_and_chat"}),
+            &request_id,
+        )
+        .await?;
+    }
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        current_user.id,
+        "content_submitted",
+        Some(&applied.content_id.to_string()),
+        serde_json::json!({"content_type": applied.content_type, "already_exists": applied.already_exists}),
+        &request_id,
+    )
+    .await?;
     crate::write_support::commit(transaction, &request_id).await?;
 
     let content_type = ContentType::from_str(&applied.content_type)

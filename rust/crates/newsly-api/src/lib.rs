@@ -10,6 +10,7 @@ mod admin_logs;
 mod admin_onboarding;
 mod admin_pages;
 mod admin_shell;
+mod admin_users;
 mod agent;
 pub(crate) use newsly_worker::aggregator_demand;
 mod apple_auth;
@@ -56,6 +57,7 @@ mod scraper_config_normalization;
 mod scraper_configs;
 mod share_actions;
 mod stats;
+mod user_limits;
 mod users;
 mod wire_presence;
 mod write_support;
@@ -155,6 +157,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(admin_logs::router())
         .merge(admin_onboarding::router())
         .merge(admin_pages::router())
+        .merge(admin_users::router())
         .merge(apple_auth::router())
         .merge(audio_episodes::router())
         .merge(briefing::router())

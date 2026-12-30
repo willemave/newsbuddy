@@ -53,6 +53,7 @@ struct TranscriptionUploadForm {
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 413, description = "Audio upload too large", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 502, description = "Transcription provider failure", body = newsly_contracts::ErrorEnvelope),
         (status = 503, description = "Transcription unavailable", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
@@ -76,7 +77,18 @@ pub(super) async fn transcribe_audio(
         )
     })?;
 
-    crate::write_support::verify_route_now(state.database.pool(), &stamp, &request_id).await?;
+    let mut transaction =
+        crate::write_support::begin_fenced(state.database.pool(), &stamp, &request_id).await?;
+    crate::user_limits::enforce_daily_cap_in_tx(
+        &mut transaction,
+        current_user.id,
+        newsly_db::DailyCapKind::Transcriptions,
+        None,
+        serde_json::json!({"audio_format": audio_format(&upload.filename)}),
+        &request_id,
+    )
+    .await?;
+    crate::write_support::commit(transaction, &request_id).await?;
 
     let result = provider
         .transcribe_upload_observed(
@@ -86,7 +98,7 @@ pub(super) async fn transcribe_audio(
                 pool: state.database.pool().clone(),
                 request_id: request_id.clone(),
                 user_id: current_user.id,
-                file_name: upload.filename.clone(),
+                audio_format: audio_format(&upload.filename),
                 content_type: upload.content_type.clone(),
             }),
         )
@@ -173,7 +185,7 @@ struct ApiTranscriptionUsageObserver {
     pool: PgPool,
     request_id: String,
     user_id: i64,
-    file_name: String,
+    audio_format: &'static str,
     content_type: Option<String>,
 }
 
@@ -204,8 +216,7 @@ impl TranscriptionUsageObserver for ApiTranscriptionUsageObserver {
                         duration_source: usage.audio_duration_source.as_str(),
                         standard_pricing: usage.standard_pricing,
                         metadata: serde_json::json!({
-                            "file_name": observer.file_name,
-                            "audio_format": audio_format(&observer.file_name),
+                            "audio_format": observer.audio_format,
                             "audio_size_bytes": usage.audio_size_bytes,
                             "content_type": observer.content_type,
                             "chunk_index": usage.chunk_index,

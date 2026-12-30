@@ -102,6 +102,30 @@ e2b_namespace = "none"
 
 [[routes]]
 method = "GET"
+path = "/admin/users"
+operation_id = "adminUsersPage"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[routes]]
+method = "POST"
+path = "/admin/users/rate-limits"
+operation_id = "adminUpdateRateLimits"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[routes]]
+method = "POST"
+path = "/admin/users/{user_id}/rate-limits"
+operation_id = "adminUpdateUserRateLimits"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[routes]]
+method = "GET"
 path = "/admin/vendor-usage"
 operation_id = "vendorUsageDashboard"
 current_owner = "rust"

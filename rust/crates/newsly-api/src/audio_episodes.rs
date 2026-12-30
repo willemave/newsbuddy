@@ -106,6 +106,7 @@ pub(super) fn router() -> Router<AppState> {
         (status = 401, body = newsly_contracts::ErrorEnvelope),
         (status = 409, body = newsly_contracts::ErrorEnvelope),
         (status = 422, body = newsly_contracts::ErrorEnvelope),
+        (status = 429, body = newsly_contracts::ErrorEnvelope),
         (status = 500, body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -176,6 +177,7 @@ pub(super) async fn create_fast_news_audio_episode(
         (status = 404, body = newsly_contracts::ErrorEnvelope),
         (status = 409, body = newsly_contracts::ErrorEnvelope),
         (status = 422, body = newsly_contracts::ErrorEnvelope),
+        (status = 429, body = newsly_contracts::ErrorEnvelope),
         (status = 500, body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -238,6 +240,7 @@ pub(super) async fn create_content_council_audio_episode(
         (status = 404, body = newsly_contracts::ErrorEnvelope),
         (status = 409, body = newsly_contracts::ErrorEnvelope),
         (status = 422, body = newsly_contracts::ErrorEnvelope),
+        (status = 429, body = newsly_contracts::ErrorEnvelope),
         (status = 500, body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -302,6 +305,7 @@ pub(super) async fn create_news_item_discussion_audio_episode(
         (status = 404, body = newsly_contracts::ErrorEnvelope),
         (status = 409, body = newsly_contracts::ErrorEnvelope),
         (status = 422, body = newsly_contracts::ErrorEnvelope),
+        (status = 429, body = newsly_contracts::ErrorEnvelope),
         (status = 500, body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -746,6 +750,7 @@ pub(super) async fn disable_audio_episode_public_share(
         (status = 409, body = newsly_contracts::ErrorEnvelope),
         (status = 416, description = "Requested audio range is not satisfiable"),
         (status = 422, body = newsly_contracts::ErrorEnvelope),
+        (status = 429, body = newsly_contracts::ErrorEnvelope),
         (status = 500, body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -789,16 +794,15 @@ pub(super) async fn stream_audio_episode(
             .started_at
             .is_some_and(|started| Utc::now().signed_duration_since(started).num_minutes() < 15);
     if !processing_is_fresh {
-        if let Some(reset) =
-            reset_audio_episode_for_generation(&mut transaction, current_user.id, episode_id)
-                .await
-                .map_err(|error| internal_error(error, &request_id))?
-        {
-            episode = reset;
-        }
-        enqueue_generation(&state, &mut transaction, &episode)
-            .await
-            .map_err(|error| internal_error(error, &request_id))?;
+        recover_stale_audio_episode(
+            &state,
+            &mut transaction,
+            current_user.id,
+            episode_id,
+            &mut episode,
+            &request_id,
+        )
+        .await?;
     }
     crate::write_support::commit(transaction, &request_id).await?;
 
@@ -851,6 +855,37 @@ pub(super) async fn stream_audio_episode(
         "audio/mpeg",
         None,
     ))
+}
+
+async fn recover_stale_audio_episode(
+    state: &AppState,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    episode_id: i64,
+    episode: &mut AudioEpisodeRecord,
+    request_id: &str,
+) -> Result<(), ApiError> {
+    if let Some(reset) = reset_audio_episode_for_generation(transaction, user_id, episode_id)
+        .await
+        .map_err(|error| internal_error(error, request_id))?
+    {
+        *episode = reset;
+    }
+    let inserted = enqueue_generation(state, transaction, episode)
+        .await
+        .map_err(|error| internal_error(error, request_id))?;
+    if inserted {
+        crate::user_limits::enforce_daily_cap_in_tx(
+            transaction,
+            episode.user_id,
+            newsly_db::DailyCapKind::AudioEpisodes,
+            Some(&episode.id.to_string()),
+            json!({"kind": episode.kind, "via": "stream_recovery"}),
+            request_id,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn io_byte_stream<S>(stream: S) -> S
@@ -914,9 +949,20 @@ async fn create_and_enqueue(
         .await
         .map_err(|error| internal_error(error, request_id))?;
     if episode.status != "completed" {
-        enqueue_generation(state, &mut transaction, &episode)
+        let inserted = enqueue_generation(state, &mut transaction, &episode)
             .await
             .map_err(|error| internal_error(error, request_id))?;
+        if inserted {
+            crate::user_limits::enforce_daily_cap_in_tx(
+                &mut transaction,
+                episode.user_id,
+                newsly_db::DailyCapKind::AudioEpisodes,
+                Some(&episode.id.to_string()),
+                json!({"kind": episode.kind}),
+                request_id,
+            )
+            .await?;
+        }
     }
     crate::write_support::commit(transaction, request_id).await?;
     Ok(episode)
@@ -926,7 +972,7 @@ async fn enqueue_generation(
     state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     episode: &AudioEpisodeRecord,
-) -> Result<(), newsly_queue::QueueError> {
+) -> Result<bool, newsly_queue::QueueError> {
     let mut request = EnqueueRequest::new(TaskType::GenerateAudioEpisode);
     request.payload = Some(
         json!({"audio_episode_id": episode.id, "user_id": episode.user_id})
@@ -936,10 +982,10 @@ async fn enqueue_generation(
     );
     request.dedupe_key = Some(format!("audio_episode:{}", episode.id));
     request.owner_user_id = Some(episode.user_id);
-    QueueKernel::new(state.database.pool().clone())
+    let batch = QueueKernel::new(state.database.pool().clone())
         .enqueue_many_in_transaction(transaction, vec![request])
         .await?;
-    Ok(())
+    Ok(!batch.inserted_task_ids.is_empty())
 }
 
 async fn mark_play_started(

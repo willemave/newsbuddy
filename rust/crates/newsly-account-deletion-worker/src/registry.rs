@@ -217,6 +217,16 @@ pub const USER_OWNED_RELATIONS: &[UserOwnedRelation] = &[
         "DELETE FROM onboarding_discovery_runs WHERE user_id = $1::bigint",
     ),
     owned_relation(
+        "user_activity_events",
+        "user_id",
+        "DELETE FROM user_activity_events WHERE user_id = $1::bigint",
+    ),
+    owned_relation(
+        "user_rate_limit_overrides",
+        "user_id",
+        "DELETE FROM user_rate_limit_overrides WHERE user_id = $1::bigint",
+    ),
+    owned_relation(
         "user_scraper_configs",
         "user_id",
         "DELETE FROM user_scraper_configs WHERE user_id = $1::bigint",

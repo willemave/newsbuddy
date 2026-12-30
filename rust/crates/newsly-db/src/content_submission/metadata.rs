@@ -53,6 +53,13 @@ pub(super) fn submission_user_id(metadata: &Map<String, Value>) -> Option<i64> {
         .and_then(coerce_i64_like_python)
 }
 
+pub(super) fn has_share_and_chat_request(metadata: &Map<String, Value>, user_id: i64) -> bool {
+    extract_share_and_chat_user_ids(metadata).contains(&user_id)
+        || extract_share_and_chat_requests(metadata)
+            .iter()
+            .any(|request| request.get("user_id").and_then(Value::as_i64) == Some(user_id))
+}
+
 pub(super) fn append_share_and_chat_request(
     metadata: Map<String, Value>,
     user_id: i64,

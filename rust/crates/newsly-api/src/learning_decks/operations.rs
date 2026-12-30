@@ -82,6 +82,7 @@ pub(crate) async fn list_decks(
         (status = 404, description = "Source not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Source or generation state conflict", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -239,6 +240,15 @@ pub(crate) async fn create_deck(
     .map_err(|error| create_repository_error(error, &request_id))?;
     let deck_id = match outcome {
         CreateLearningDeckOutcome::AttemptCreated { deck_id, task_id } => {
+            crate::user_limits::enforce_daily_cap_in_tx(
+                &mut transaction,
+                current_user.id,
+                newsly_db::DailyCapKind::LearningDecks,
+                Some(&deck_id.to_string()),
+                serde_json::json!({"source_kind": source.source_kind}),
+                &request_id,
+            )
+            .await?;
             queue_requests.push(EnqueueRequest::run_llm_task(
                 task_id,
                 current_user.id,
@@ -302,6 +312,7 @@ pub(crate) async fn get_deck(
         (status = 404, description = "Learning Deck not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Learning Deck cannot be retried", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -322,6 +333,15 @@ pub(crate) async fn retry_deck(
         .map_err(|error| create_repository_error(error, &request_id))?;
     match outcome {
         RetryLearningDeckOutcome::AttemptCreated { task_id, .. } => {
+            crate::user_limits::enforce_daily_cap_in_tx(
+                &mut transaction,
+                current_user.id,
+                newsly_db::DailyCapKind::LearningDecks,
+                Some(&deck_id.to_string()),
+                serde_json::json!({"retry": true}),
+                &request_id,
+            )
+            .await?;
             QueueKernel::new(state.database.pool().clone())
                 .enqueue_many_in_transaction(
                     &mut transaction,

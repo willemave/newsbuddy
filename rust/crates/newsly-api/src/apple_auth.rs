@@ -98,6 +98,15 @@ pub(super) async fn apple_sign_in(
             other => internal_error(other, &request_id),
         })?
     };
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        upsert.profile.id,
+        "apple_sign_in",
+        None,
+        serde_json::json!({"is_new_user": upsert.is_new_user}),
+        &request_id,
+    )
+    .await?;
     crate::write_support::commit(transaction, &request_id).await?;
 
     let tokens = state

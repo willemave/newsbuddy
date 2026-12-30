@@ -78,6 +78,7 @@ mod share_actions;
 pub mod site_favicons;
 mod stats;
 mod task_sandboxes;
+mod user_activity;
 mod users;
 mod vendor_pricing;
 mod vendor_usage;
@@ -370,6 +371,13 @@ pub use task_sandboxes::{
     TaskSandboxProviderInfo, TaskSandboxRepositoryError, attach_task_sandbox,
     begin_task_sandbox_session, finalize_task_sandbox_session, find_recorded_task_sandbox,
     list_task_sandbox_cleanup_candidates, mark_task_sandbox_cleanup_required,
+};
+pub use user_activity::{
+    AdminUserActivityRow, AdminUserOverviewRow, AdminUsersSnapshot, AppRateLimitSettings,
+    DailyCapCheckOutcome, DailyCapKind, UpdateAppRateLimitSettings, UpdateUserRateLimitOverrides,
+    UserActivityRepositoryError, load_admin_users_snapshot, load_rate_limit_settings,
+    record_user_activity, record_user_activity_in_tx, reserve_daily_cap_and_record_activity,
+    update_rate_limit_settings, upsert_user_rate_limit_overrides,
 };
 pub use users::{
     AppleUserUpsert, DebugUserPatch, UserProfilePatch, UserProfileProjection,

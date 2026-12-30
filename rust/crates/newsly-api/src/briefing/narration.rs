@@ -47,6 +47,7 @@ const NARRATION_OPERATION_ID: &str = "chapteredBriefingNarration";
         (status = 404, description = "Briefing Lens not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -96,6 +97,7 @@ pub(crate) async fn legacy_narration(
         (status = 404, description = "Briefing Lens not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -295,10 +297,28 @@ async fn enqueue_narration(
         })
         .collect::<Vec<_>>();
     if !requests.is_empty() {
-        QueueKernel::new(pool.clone())
+        let batch = QueueKernel::new(pool.clone())
             .enqueue_many_in_transaction(transaction, requests)
             .await
             .map_err(|error| queue_error(error, request_id))?;
+        if !batch.inserted_task_ids.is_empty() {
+            let resource = episodes
+                .first()
+                .and_then(|episode| episode.episode_group_id.clone())
+                .or_else(|| episodes.first().map(|episode| episode.id.to_string()));
+            crate::user_limits::enforce_daily_cap_in_tx(
+                transaction,
+                user_id,
+                newsly_db::DailyCapKind::AudioEpisodes,
+                resource.as_deref(),
+                json!({
+                    "kind": "briefing_narration",
+                    "inserted_chapters": batch.inserted_task_ids.len(),
+                }),
+                request_id,
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -316,6 +336,7 @@ async fn enqueue_narration(
         (status = 404, description = "Briefing narration not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]

@@ -203,7 +203,7 @@ fn render_dashboard(snapshot: &AdminDashboardSnapshot, range: &str) -> String {
         .sum::<i64>();
     let _ = write!(
         html,
-        "<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/vendor-usage\">Usage</a> · <a href=\"/admin/logs\">Logs</a></nav><h1>Newsly Admin</h1><p>Selected window: <strong>{range}</strong> — <a href=\"?stats_range=24h\">24h</a> · <a href=\"?stats_range=7d\">7d</a> · <a href=\"?stats_range=30d\">30d</a> · <a href=\"?stats_range=all\">all</a></p><section class=\"cards\"><div><strong>{total_content}</strong><span>Content rows</span></div><div><strong>{total_tasks}</strong><span>Tasks</span></div><div><strong>{}</strong><span>Active users</span></div><div><strong>{}</strong><span>Onboarded</span></div></section>",
+        "<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/users\">Users &amp; Caps</a> · <a href=\"/admin/api-keys\">API Keys</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/vendor-usage\">Usage</a> · <a href=\"/admin/logs\">Logs</a></nav><h1>Newsly Admin</h1><p>Selected window: <strong>{range}</strong> — <a href=\"?stats_range=24h\">24h</a> · <a href=\"?stats_range=7d\">7d</a> · <a href=\"?stats_range=30d\">30d</a> · <a href=\"?stats_range=all\">all</a></p><section class=\"cards\"><div><strong>{total_content}</strong><span>Content rows</span></div><div><strong>{total_tasks}</strong><span>Tasks</span></div><div><strong>{}</strong><span>Active users</span></div><div><strong>{}</strong><span>Onboarded</span></div></section>",
         snapshot.user_stats.active_users, snapshot.user_stats.onboarding_completed,
     );
     html.push_str("<h2>Content</h2>");

@@ -72,6 +72,15 @@ pub(super) async fn mark_content_read(
     persist_content_read(&mut transaction, current_user.id, content_id)
         .await
         .map_err(|error| internal_error(error, &request_id))?;
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        current_user.id,
+        "content_read",
+        Some(&content_id.to_string()),
+        serde_json::json!({}),
+        &request_id,
+    )
+    .await?;
     crate::write_support::commit(transaction, &request_id).await?;
     Ok(Json(MarkReadResponse {
         status: OperationStatus::Success,
@@ -211,6 +220,15 @@ pub(super) async fn save_to_knowledge(
     persist_knowledge_save(&mut transaction, current_user.id, content_id)
         .await
         .map_err(|error| internal_error(error, &request_id))?;
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        current_user.id,
+        "content_saved",
+        Some(&content_id.to_string()),
+        serde_json::json!({}),
+        &request_id,
+    )
+    .await?;
     crate::write_support::commit(transaction, &request_id).await?;
     Ok(Json(KnowledgeMutationResponse {
         status: KnowledgeMutationStatus::Success,

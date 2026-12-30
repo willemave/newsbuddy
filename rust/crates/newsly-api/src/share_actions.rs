@@ -50,6 +50,7 @@ pub(super) fn router() -> Router<AppState> {
         (status = 401, description = "Invalid credentials", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -82,6 +83,15 @@ pub(super) async fn create_share_action(
             }
             other => internal_error(other, &request_id),
         })?;
+        crate::user_limits::record_activity_in_tx(
+            &mut transaction,
+            current_user.id,
+            "share_action",
+            Some(&created.id.to_string()),
+            serde_json::json!({"mode": normalized.mode.as_str()}),
+            &request_id,
+        )
+        .await?;
         crate::write_support::commit(transaction, &request_id).await?;
         return Ok((
             StatusCode::ACCEPTED,
@@ -109,6 +119,15 @@ pub(super) async fn create_share_action(
     .await
     .map_err(|error| repository_error(error, &request_id))?;
 
+    record_share_action_usage(
+        &mut transaction,
+        current_user.id,
+        normalized.mode,
+        created.id,
+        &request_id,
+    )
+    .await?;
+
     let request = EnqueueRequest::run_llm_task(
         created.id,
         current_user.id,
@@ -131,6 +150,51 @@ pub(super) async fn create_share_action(
             actions: Vec::new(),
         }),
     ))
+}
+
+async fn record_share_action_usage(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    mode: LlmTaskMode,
+    task_id: i64,
+    request_id: &str,
+) -> Result<(), ApiError> {
+    let resource_id = task_id.to_string();
+    match mode {
+        LlmTaskMode::Presentation => {
+            crate::user_limits::enforce_daily_cap_in_tx(
+                transaction,
+                user_id,
+                newsly_db::DailyCapKind::LearningDecks,
+                Some(&resource_id),
+                serde_json::json!({"via": "share_action"}),
+                request_id,
+            )
+            .await
+        }
+        LlmTaskMode::Chat => {
+            crate::user_limits::enforce_daily_cap_in_tx(
+                transaction,
+                user_id,
+                newsly_db::DailyCapKind::ChatTurns,
+                Some(&resource_id),
+                serde_json::json!({"via": "share_action"}),
+                request_id,
+            )
+            .await
+        }
+        _ => {
+            crate::user_limits::record_activity_in_tx(
+                transaction,
+                user_id,
+                "share_action",
+                Some(&resource_id),
+                serde_json::json!({"mode": mode.as_str()}),
+                request_id,
+            )
+            .await
+        }
+    }
 }
 
 #[utoipa::path(

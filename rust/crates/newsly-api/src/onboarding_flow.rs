@@ -406,6 +406,15 @@ async fn complete_onboarding(
         }
     }
     let task_id = primary_index.and_then(|index| batch.task_ids.get(index).copied());
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        user_id,
+        "onboarding_completed",
+        None,
+        serde_json::json!({"configured_source_count": persisted.configured_source_count}),
+        request_id,
+    )
+    .await?;
     transaction
         .commit()
         .await

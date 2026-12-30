@@ -1,8 +1,9 @@
 mod metadata;
 
 use metadata::{
-    append_share_and_chat_request, build_new_metadata, json_truthy, metadata_object,
-    processing_flag, runtime_metadata, set_field, submission_user_id, summary_is_readable,
+    append_share_and_chat_request, build_new_metadata, has_share_and_chat_request, json_truthy,
+    metadata_object, processing_flag, runtime_metadata, set_field, submission_user_id,
+    summary_is_readable,
 };
 use serde_json::{Map, Value};
 use sqlx::{FromRow, Postgres, Transaction};
@@ -52,6 +53,7 @@ pub struct AppliedContentSubmission {
     pub already_exists: bool,
     pub task_resolution: SubmissionTaskResolution,
     pub enqueue_dig_deeper: bool,
+    pub deferred_share_and_chat_added: bool,
     pub enqueue_generated_image: bool,
 }
 
@@ -126,8 +128,8 @@ pub async fn apply_content_submission(
         }
     };
 
-    let enqueue_dig_deeper = if already_exists {
-        update_existing_content(
+    let (enqueue_dig_deeper, deferred_share_and_chat_added) = if already_exists {
+        let deferred_added = update_existing_content(
             transaction,
             &mut content,
             input,
@@ -136,12 +138,15 @@ pub async fn apply_content_submission(
         )
         .await?;
         apply_submission_user_state(transaction, &content, input, &behavior).await?;
-        behavior.share_and_chat && content.status == "completed"
+        (
+            behavior.share_and_chat && content.status == "completed",
+            deferred_added,
+        )
     } else {
         if !input.subscribe_to_feed {
             apply_submission_user_state(transaction, &content, input, &behavior).await?;
         }
-        false
+        (false, behavior.share_and_chat)
     };
 
     let task_resolution = if already_exists {
@@ -168,6 +173,7 @@ pub async fn apply_content_submission(
         already_exists,
         task_resolution,
         enqueue_dig_deeper,
+        deferred_share_and_chat_added,
         enqueue_generated_image,
     })
 }
@@ -317,12 +323,13 @@ async fn update_existing_content(
     input: &ContentSubmissionInput<'_>,
     submission_channel: &str,
     share_and_chat: bool,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let original_source_url = content.source_url.clone();
     let original_title = content.title.clone();
     let original_platform = content.platform.clone();
     let original_metadata = content.content_metadata.clone();
     let original_status = content.status.clone();
+    let mut deferred_share_and_chat_added = false;
 
     if content.source_url.as_deref().is_none_or(str::is_empty) {
         content.source_url = Some(input.url.to_owned());
@@ -381,8 +388,11 @@ async fn update_existing_content(
         }
         content.content_metadata = Value::Object(metadata);
     } else if share_and_chat && content.status != "completed" {
+        let existing_metadata = metadata_object(&content.content_metadata);
+        deferred_share_and_chat_added =
+            !has_share_and_chat_request(&existing_metadata, input.user_id);
         content.content_metadata = Value::Object(append_share_and_chat_request(
-            metadata_object(&content.content_metadata),
+            existing_metadata,
             input.user_id,
             input.chat_initial_message,
         ));
@@ -416,7 +426,7 @@ async fn update_existing_content(
         .execute(&mut **transaction)
         .await?;
     }
-    Ok(())
+    Ok(deferred_share_and_chat_added)
 }
 
 async fn apply_submission_user_state(

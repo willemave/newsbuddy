@@ -76,6 +76,15 @@ pub(super) async fn create_feedback(
     )
     .await
     .map_err(|error| internal_error(error, &request_id))?;
+    crate::user_limits::record_activity_in_tx(
+        &mut transaction,
+        current_user.id,
+        "feedback_submitted",
+        Some(&feedback_id.to_string()),
+        serde_json::json!({"source": payload.source}),
+        &request_id,
+    )
+    .await?;
     crate::write_support::commit(transaction, &request_id).await?;
     Ok((
         StatusCode::CREATED,

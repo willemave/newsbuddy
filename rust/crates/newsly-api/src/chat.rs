@@ -398,6 +398,7 @@ pub(super) async fn delete_session(
         (status = 404, description = "Session not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Archived or stale owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -427,6 +428,15 @@ pub(super) async fn send_message(
     .await
     .map_err(|error| internal_error(error, &request_id))?;
     let staged = staged_result(outcome, &request_id)?;
+    crate::user_limits::enforce_daily_cap_in_tx(
+        &mut transaction,
+        current_user.id,
+        newsly_db::DailyCapKind::ChatTurns,
+        Some(&staged.session_id.to_string()),
+        serde_json::json!({"message_id": staged.message_id, "kind": "session_message"}),
+        &request_id,
+    )
+    .await?;
     enqueue_chat_turn(
         &state,
         &mut transaction,
@@ -459,6 +469,7 @@ pub(super) async fn send_message(
         (status = 404, description = "Session or news item not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Archived or stale owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
+        (status = 429, description = "Daily limit reached", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
     )
 )]
@@ -502,6 +513,15 @@ pub(super) async fn create_assistant_turn(
     .await
     .map_err(|error| internal_error(error, &request_id))?;
     let staged = staged_result(outcome, &request_id)?;
+    crate::user_limits::enforce_daily_cap_in_tx(
+        &mut transaction,
+        current_user.id,
+        newsly_db::DailyCapKind::ChatTurns,
+        Some(&staged.session_id.to_string()),
+        serde_json::json!({"message_id": staged.message_id, "kind": "assistant_turn"}),
+        &request_id,
+    )
+    .await?;
     enqueue_chat_turn(
         &state,
         &mut transaction,
