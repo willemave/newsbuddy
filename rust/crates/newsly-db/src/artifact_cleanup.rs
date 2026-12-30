@@ -26,7 +26,7 @@ pub async fn artifact_cleanup_candidates(
           AND NOT EXISTS (SELECT 1
             FROM contents
             WHERE candidate.kind = 'image'
-              AND strpos(content_metadata::text, candidate.object_key) > 0)
+              AND public.content_image_keys(id, content_metadata) @> ARRAY[candidate.object_key])
           AND NOT EXISTS (SELECT 1
             FROM learning_decks AS deck
             WHERE deck.deleted_at IS NULL
@@ -63,6 +63,53 @@ pub async fn track_image_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn image_cleanup_retains_mirrors_and_legacy_paths_until_replaced(pool: PgPool) {
+        crate::run_migrations(&pool).await.unwrap();
+        sqlx::query(
+            r#"INSERT INTO contents (id, content_type, url, is_aggregate, content_metadata)
+               VALUES (42, 'article', 'https://example.com/image', FALSE,
+                   '{"image_generated_at":"2026-12-01",
+                     "image_url":" /static/images/content/a.png ",
+                     "domain":{"thumbnail_url":"/static/images/thumbnails/b.png?v=1"},
+                     "processing":{"image_url":"https://example.com/static/images/content/c.png#x"}}')"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let keys = [
+            "content/a.png",
+            "thumbnails/b.png",
+            "content/c.png",
+            "content/42.png",
+            "thumbnails/42.png",
+            "content/orphan.png",
+        ];
+        sqlx::query(
+            "INSERT INTO artifact_cleanup_candidates(object_key, kind, created_at)
+             SELECT key, 'image', now() - interval '2 days' FROM unnest($1::text[]) AS key",
+        )
+        .bind(&keys[..])
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            artifact_cleanup_candidates(&pool, "image").await.unwrap(),
+            ["content/orphan.png"]
+        );
+        sqlx::query("UPDATE contents SET content_metadata = '{}' WHERE id = 42")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            artifact_cleanup_candidates(&pool, "image")
+                .await
+                .unwrap()
+                .len(),
+            keys.len()
+        );
+    }
 
     #[sqlx::test]
     async fn deleted_deck_artifacts_can_be_swept_but_live_decks_stay_protected(pool: PgPool) {

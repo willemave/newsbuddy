@@ -5017,3 +5017,9 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Accepted from review:** text with CRLF line endings loses an extra blank line before lists. Two sizes of one corrupt cached image can cause one redundant download.
 - **Measured and left alone:** chat redraws visible messages on each keystroke, costing about 7 ms over 20 keystrokes. Grid layout, chat sorting and lens models each cost under 3 ms.
 - **Remaining:** no physical-device frame rate. Grid tiles still download full-size originals; a 960 px JPEG variant was 14× smaller on 20 sampled images, but needs a server change and a backfill.
+
+### 2026-12-29 — `daneel/image-references` — Image cleanup
+
+- Replaced per-candidate metadata scans with one concurrent GIN index covering all metadata mirrors and legacy paths. Retained the P25 ledger so replacement still collects paired JPEGs.
+- PostgreSQL 17.9 used 1,492 index probes in 32 ms with a temporary contents copy and local task and deck tables. Tested both migration directions, two DB and six storage tests, and confirmed removing the reference guard fails the new test. Rust 1.94.1 formatting and newsly-db Clippy passed.
+- ART owns release validation and merge. Apply both migrations before starting updated workers.
