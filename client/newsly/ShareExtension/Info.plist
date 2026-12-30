@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+		<key>NewslySharedKeychainAccessGroup</key>
+		<string>$(DEVELOPMENT_TEAM).com.newsly.shared-keychain</string>
 		<key>UIAppFonts</key>
 		<array>
 			<string>SchibstedGrotesk.ttf</string>

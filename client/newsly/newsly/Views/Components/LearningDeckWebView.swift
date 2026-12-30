@@ -89,6 +89,103 @@ private extension URL {
         rhs?.fragment = nil
         return lhs?.url == rhs?.url
     }
+
+    var newslyNormalizedPort: Int? {
+        if let port { return port }
+        switch scheme?.lowercased() {
+        case "https": return 443
+        case "http": return 80
+        default: return nil
+        }
+    }
+
+    func newslySameOrigin(as other: URL) -> Bool {
+        guard let lhsScheme = scheme?.lowercased(),
+              let rhsScheme = other.scheme?.lowercased(),
+              let lhsHost = host?.lowercased(),
+              let rhsHost = other.host?.lowercased() else {
+            return false
+        }
+        return lhsScheme == rhsScheme
+            && lhsHost == rhsHost
+            && newslyNormalizedPort == other.newslyNormalizedPort
+    }
+
+    /// Directory prefix for a hosted deck URL (for example `/learning/signed/<token>/`).
+    var newslyDeckBaseDirectoryPath: String {
+        let normalized = standardized.path
+        let rawPath = absoluteString
+            .split(separator: "#", maxSplits: 1).first
+            .flatMap { $0.split(separator: "?", maxSplits: 1).first }
+            .map(String.init) ?? ""
+        if hasDirectoryPath || rawPath.hasSuffix("/") {
+            return normalized.hasSuffix("/") ? normalized : normalized + "/"
+        }
+        let parent = (normalized as NSString).deletingLastPathComponent
+        return parent.hasSuffix("/") ? parent : parent + "/"
+    }
+}
+
+enum LearningDeckNavigationDecision: Equatable {
+    case allow
+    case cancel
+    case openExternally(URL)
+}
+
+enum LearningDeckNavigationPolicy {
+    static func decide(
+        targetURL: URL?,
+        allowedURL: URL?,
+        isMainFrame: Bool,
+        navigationType: WKNavigationType
+    ) -> LearningDeckNavigationDecision {
+        guard let targetURL else { return .cancel }
+        if targetURL.absoluteString == "about:blank" {
+            return .allow
+        }
+        guard let allowedURL else { return .cancel }
+
+        if isAllowedInDeck(targetURL: targetURL, allowedURL: allowedURL) {
+            return .allow
+        }
+
+        if isMainFrame,
+           navigationType == .linkActivated,
+           let scheme = targetURL.scheme?.lowercased(),
+           scheme == "https" || scheme == "http" {
+            return .openExternally(targetURL)
+        }
+
+        return .cancel
+    }
+
+    private static func isAllowedInDeck(targetURL: URL, allowedURL: URL) -> Bool {
+        if allowedURL.isFileURL {
+            guard targetURL.isFileURL else { return false }
+            let targetPath = targetURL.standardizedFileURL.path
+            let allowedPath = allowedURL.standardizedFileURL.path
+            if targetPath == allowedPath {
+                return true
+            }
+            let baseDir = allowedURL.standardizedFileURL.deletingLastPathComponent().path
+            let prefix = baseDir.hasSuffix("/") ? baseDir : baseDir + "/"
+            return targetPath.hasPrefix(prefix)
+        }
+
+        guard let scheme = targetURL.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              targetURL.newslySameOrigin(as: allowedURL) else {
+            return false
+        }
+
+        if targetURL.newslySameDocument(as: allowedURL) {
+            return true
+        }
+
+        let targetPath = targetURL.standardized.path
+        let basePrefix = allowedURL.newslyDeckBaseDirectoryPath
+        return targetPath == basePrefix || targetPath.hasPrefix(basePrefix)
+    }
 }
 
 struct LearningDeckWebView: UIViewRepresentable {
@@ -184,6 +281,34 @@ struct LearningDeckWebView: UIViewRepresentable {
             withError error: Error
         ) {
             recordFailure(error, in: webView)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            let targetURL = navigationAction.request.url
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            let decision = LearningDeckNavigationPolicy.decide(
+                targetURL: targetURL,
+                allowedURL: lastRequestedURL,
+                isMainFrame: isMainFrame,
+                navigationType: navigationAction.navigationType
+            )
+            switch decision {
+            case .allow:
+                decisionHandler(.allow)
+            case .openExternally(let externalURL):
+                UIApplication.shared.open(externalURL)
+                decisionHandler(.cancel)
+            case .cancel:
+                let origin = LearningDeckWebLogOrigin(url: targetURL)
+                learningDeckWebLogger.warning(
+                    "Blocked deck navigation mainFrame=\(isMainFrame) scheme=\(origin.scheme, privacy: .public) host=\(origin.host, privacy: .public)"
+                )
+                decisionHandler(.cancel)
+            }
         }
 
         func webView(

@@ -14,6 +14,11 @@ private let logger = Logger(subsystem: "com.newsly", category: "ActiveChatSessio
 @MainActor
 protocol ChatCompletionNotifying: AnyObject {
     func showChatCompletedNotification(sessionId: Int, title: String, message: String)
+    func requestAuthorizationIfNotDetermined() async
+}
+
+extension ChatCompletionNotifying {
+    func requestAuthorizationIfNotDetermined() async {}
 }
 
 /// Represents an active chat session being polled in the background
@@ -115,6 +120,12 @@ final class ActiveChatSessionManager {
         logger.info("Started tracking session \(session.id)")
 
         startPollingIfNeeded(sessionId: session.id, messageId: messageId)
+        if !E2ETestLaunch.isEnabled {
+            let notifier = notificationService
+            Task {
+                await notifier.requestAuthorizationIfNotDetermined()
+            }
+        }
     }
 
     /// Stop tracking a session (e.g., when user opens the chat view)

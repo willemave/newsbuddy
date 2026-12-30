@@ -19,13 +19,9 @@ struct ArticlePreviewCard: View {
                     .lineLimit(3)
 
                 if let source, !source.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.text")
-                            .font(.appCaption)
-                        Text(source)
-                            .font(.appCaption)
-                    }
-                    .foregroundStyle(Color.onSurfaceSecondary)
+                    Text(source)
+                        .font(.appCaption)
+                        .foregroundStyle(Color.onSurfaceSecondary)
                 }
 
                 if let summary, !summary.isEmpty {
@@ -38,12 +34,12 @@ struct ArticlePreviewCard: View {
                 if let urlString = url, let articleUrl = URL(string: urlString) {
                     Link(destination: articleUrl) {
                         HStack(spacing: 4) {
-                            Text("Read original article")
+                            Text("Open original")
                                 .font(.appCaption)
                             Image(systemName: "arrow.up.right.square")
                                 .font(.appCaption2)
                         }
-                        .foregroundStyle(Color.topicAccent)
+                        .foregroundStyle(Color.chatAccent)
                     }
                 }
             }
@@ -53,7 +49,7 @@ struct ArticlePreviewCard: View {
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous))
 
             VStack(spacing: 6) {
-                Text("Ask me anything about this article")
+                Text("Ask anything about this")
                     .font(.appSubheadline)
                     .foregroundStyle(Color.onSurfaceSecondary)
                 Text("I can summarize, explain, find related topics, or answer your questions.")

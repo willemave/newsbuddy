@@ -149,6 +149,29 @@ final class ActiveChatSessionManagerTests: XCTestCase {
         manager.reset()
     }
 
+    func testStartTrackingRequestsNotificationAuthorizationLazily() async {
+        let notifier = RecordingChatCompletionNotifier()
+        let manager = ActiveChatSessionManager(
+            messageCompletionRegistry: ChatMessageCompletionRegistry(
+                statusService: TestUnavailableMessageStatusService()
+            ),
+            notificationService: notifier,
+            startsPolling: false
+        )
+
+        XCTAssertEqual(notifier.authorizationRequestCount, 0)
+
+        manager.startTracking(
+            session: Self.session(id: 99),
+            contentId: 12,
+            contentTitle: "Deferred Prompt Test",
+            messageId: 777
+        )
+
+        let requested = await waitUntil { notifier.authorizationRequestCount == 1 }
+        XCTAssertTrue(requested)
+    }
+
     private static func session(id: Int) -> ChatSessionSummary {
         .fixture(
             id: id,
@@ -209,5 +232,16 @@ private actor PollingCallCounter {
 
     func increment() {
         count += 1
+    }
+}
+
+@MainActor
+private final class RecordingChatCompletionNotifier: ChatCompletionNotifying {
+    private(set) var authorizationRequestCount = 0
+
+    func showChatCompletedNotification(sessionId: Int, title: String, message: String) {}
+
+    func requestAuthorizationIfNotDetermined() async {
+        authorizationRequestCount += 1
     }
 }

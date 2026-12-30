@@ -24,10 +24,12 @@ final class LocalNotificationService: NSObject {
         notificationCenter.delegate = self
     }
 
-    /// Request notification permissions
-    func requestAuthorization() async {
+    /// Request notification permissions lazily only when status is `.notDetermined`.
+    func requestAuthorizationIfNotDetermined() async {
+        let settings = await notificationCenter.notificationSettings()
+        guard settings.authorizationStatus == .notDetermined else { return }
         do {
-            let granted = try await notificationCenter.requestAuthorization(options: [.alert, .sound, .badge])
+            let granted = try await notificationCenter.requestAuthorization(options: [.alert, .sound])
             logger.info("Notification authorization: \(granted)")
         } catch {
             logger.error("Failed to request notification authorization: \(error.localizedDescription)")

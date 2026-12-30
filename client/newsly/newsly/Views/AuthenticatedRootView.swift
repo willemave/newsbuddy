@@ -58,11 +58,6 @@ struct AuthenticatedRootView: View {
                     .id(user.id)
                     .environment(authViewModel)
                     .withToast(service: session.dependencyFactory.toastService)
-                    .task {
-                        guard !E2ETestLaunch.isEnabled else { return }
-                        await session.dependencyFactory.localNotificationService
-                            .requestAuthorization()
-                    }
             }
         }
         .onAppear {

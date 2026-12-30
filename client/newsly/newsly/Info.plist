@@ -31,6 +31,8 @@
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>NewslySharedKeychainAccessGroup</key>
+    <string>$(DEVELOPMENT_TEAM).com.newsly.shared-keychain</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>ITSAppUsesNonExemptEncryption</key>
