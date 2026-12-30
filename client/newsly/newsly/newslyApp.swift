@@ -132,7 +132,7 @@ struct newslyApp: App {
                 switch authState {
                 case .authenticated(let user):
                     runtime.establishSession(for: user)
-                case .loading, .unauthenticated:
+                case .loading, .signingIn, .unauthenticated:
                     runtime.clearAuthenticatedSession()
                 }
             }
@@ -162,7 +162,8 @@ struct newslyApp: App {
             } else {
                 LoadingView()
             }
-        case .unauthenticated:
+        // One case, so the landing and its 3D logo stay mounted while sign-in runs.
+        case .unauthenticated, .signingIn:
             LandingView()
                 .environment(authViewModel)
         case .loading:

@@ -1,6 +1,31 @@
 import RealityKit
 import UIKit
 
+/// The sculpture's generated meshes and ink texture, built once per process. The landing and
+/// the onboarding welcome show the same sculpture, and building it blocks the main thread for
+/// well over a hundred milliseconds.
+@MainActor
+struct LogoSculptureAssets {
+    let ring: MeshResource
+    let inkTexture: TextureResource
+    let buddy: MeshResource
+    let glasses: MeshResource
+
+    private static var cached: LogoSculptureAssets?
+
+    static func shared() throws -> LogoSculptureAssets {
+        if let cached { return cached }
+        let built = LogoSculptureAssets(
+            ring: try LogoSculptureGeometry.ring(),
+            inkTexture: try LogoSculptureGeometry.inkTexture(),
+            buddy: try LogoSculptureGeometry.buddy(),
+            glasses: try LogoSculptureGeometry.glasses()
+        )
+        cached = built
+        return built
+    }
+}
+
 /// Local, deliberately sculpted geometry. Fronts, backs and bevels remain visible on a full turn.
 @MainActor
 struct LogoSculptureGeometry {

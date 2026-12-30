@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The welcome remains interactive until the user chooses to personalize or skip.
 struct OnboardingIntroStep: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let viewModel: OnboardingViewModel
     let logoNamespace: Namespace.ID
 
@@ -29,11 +28,6 @@ struct OnboardingIntroStep: View {
                     }
                     .padding(.horizontal, Spacing.appHorizontalMargin)
 
-                    if !reduceMotion {
-                        Text("Give me a spin")
-                            .font(.appCaption)
-                            .foregroundStyle(Color.onSurfaceTertiary)
-                    }
                     Spacer(minLength: 0)
 
                     VStack(spacing: 8) {

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import XCTest
 @testable import newsly
@@ -443,6 +444,47 @@ final class AuthenticationViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.authState, .authenticated(replacementUser))
         XCTAssertEqual(cache.savedUsers, [replacementUser])
     }
+
+    func testSignInKeepsTheLandingUntilAppleAnswersAndCancelReturnsToIt() async {
+        let signInGate = AuthenticationTestGate()
+        let service = AuthenticationTestService(
+            currentUserResult: .failure(AuthError.notAuthenticated),
+            signInResult: .failure(ASAuthorizationError(.canceled)),
+            signInGate: signInGate
+        )
+        let viewModel = AuthenticationController(
+            authService: service,
+            tokenStore: AuthenticationTestTokenStore(accessToken: nil, refreshToken: nil, userID: nil),
+            userCache: AuthenticationTestUserCache(user: nil)
+        )
+        XCTAssertEqual(viewModel.authState, .unauthenticated)
+
+        viewModel.signInWithApple()
+        await waitUntil { service.signInCount == 1 }
+        // Launch restoration uses `.loading`, which replaces the landing; sign-in must not.
+        XCTAssertEqual(viewModel.authState, .signingIn)
+
+        await signInGate.open()
+        await waitUntil { viewModel.authState == .unauthenticated }
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    #if DEBUG
+    func testDebugAccountSwitchFromInsideTheAppShowsLoadingNotTheLanding() async {
+        let user = makeUser(fullName: "Signed in")
+        let service = AuthenticationTestService(currentUserResult: .success(user))
+        let viewModel = AuthenticationController(
+            authService: service,
+            tokenStore: AuthenticationTestTokenStore(accessToken: "access", refreshToken: "refresh", userID: user.id),
+            userCache: AuthenticationTestUserCache(user: user)
+        )
+        await waitUntil { viewModel.authState == .authenticated(user) }
+
+        viewModel.startDebugSession(userID: 7)
+
+        XCTAssertEqual(viewModel.authState, .loading)
+    }
+    #endif
 
     func testStaleSignInSuccessCannotReauthenticateAfterLogout() async {
         let signedInUser = makeUser(fullName: "Late sign in")

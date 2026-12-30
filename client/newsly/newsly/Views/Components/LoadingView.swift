@@ -87,15 +87,6 @@ private struct LaunchMark: View {
                 .position(x: side * Self.buddyCenterX, y: glyphCenterY)
         }
         .frame(width: side, height: side)
-        .background {
-            RadialGradient(
-                colors: [Color.brandPrimary.opacity(0.10), .clear],
-                center: .center, startRadius: 10, endRadius: side * 0.8
-            )
-            .frame(width: side * 1.6, height: side * 1.6)
-            .scaleEffect(0.8 + 0.2 * frame.glow)
-            .opacity(frame.glow)
-        }
     }
 }
 
@@ -130,7 +121,6 @@ private struct LaunchFrame {
     static let clockStart = Date()
     static let settled = LaunchFrame(elapsed: 10, idle: false)
 
-    var glow: CGFloat = 0
     var stroke: CGFloat = 0
     var buddyOpacity: CGFloat = 0
     var buddyScale: CGFloat = 0.6
@@ -143,7 +133,6 @@ private struct LaunchFrame {
     var tagline: CGFloat = 0
 
     init(elapsed t: TimeInterval, idle: Bool = true) {
-        glow = Self.easeOut(Self.progress(t, from: 0.05, over: 1.1))
         stroke = Self.brush(Self.progress(t, from: 0.1, over: 0.95))
 
         let pop = Self.progress(t, from: 0.8, over: 0.55)

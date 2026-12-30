@@ -127,14 +127,13 @@ xcrun simctl launch "${UDID}" "${BUNDLE_ID}" \
   -newslyE2ECompleteTutorial YES \
   -newslyE2EAudioFixture "${container}/tmp/onboarding_answer.m4a" >/dev/null
 
-wait_for onboarding.intro.continue 60
-shot intro
-tap onboarding.intro.continue
-
-wait_for onboarding.choice.personalized 15
-shot choice
+wait_for onboarding.choice.personalized 60
+shot welcome
 tap onboarding.choice.personalized
 
+# Recording starts on a tap, as it does for a person.
+wait_for onboarding.audio.state.idle 20
+tap onboarding.audio.mic
 wait_for onboarding.audio.state.recording 20
 shot recording
 echo "Recording; the clip plays as speech, then silence triggers the real auto-stop."
@@ -151,8 +150,12 @@ wait_for onboarding.aggregators.continue 15
 shot aggregators
 tap onboarding.aggregators.continue
 
-wait_for onboarding.complete 15
+wait_for onboarding.reddit.continue 15
 shot reddit
+tap onboarding.reddit.continue
+
+wait_for onboarding.news_filter.screen 15
+shot news_filter
 tap onboarding.complete
 
 wait_for briefing.screen 90

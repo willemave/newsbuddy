@@ -199,6 +199,8 @@ struct DebugMenuView: View {
         switch authViewModel.authState {
         case .loading:
             return Text("Loading...").foregroundColor(.brandPrimary)
+        case .signingIn:
+            return Text("Signing in...").foregroundColor(.brandPrimary)
         case .unauthenticated:
             return Text("Unauthenticated").foregroundColor(.statusDestructive)
         case .authenticated(let user):
@@ -210,9 +212,7 @@ struct DebugMenuView: View {
         switch authViewModel.authState {
         case .authenticated(let user):
             return Text("\(user.id)").foregroundColor(Color.onSurface)
-        case .loading:
-            return Text("—").foregroundColor(Color.onSurfaceSecondary)
-        case .unauthenticated:
+        case .loading, .signingIn, .unauthenticated:
             return Text("—").foregroundColor(Color.onSurfaceSecondary)
         }
     }

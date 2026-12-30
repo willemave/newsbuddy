@@ -30,6 +30,8 @@ struct E2EVisualStateView: View {
             OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .loading, slowLoading: true)) { _ in }
         case "onboarding-picks-empty":
             OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .suggestions)) { _ in }
+        case "onboarding-aggregators":
+            OnboardingFlowView(viewModel: makeOnboardingViewModel(step: .aggregators)) { _ in }
         case "briefing-dig-markdown":
             E2EBriefingDigMarkdownVisualState()
         case "briefing-source-actions":
@@ -137,8 +139,12 @@ struct E2EVisualStateView: View {
         viewModel.isPersonalized = step == .audio
             || step == .loading
             || step == .suggestions
+            || step == .aggregators
             || step == .reddit
             || step == .newsFilter
+        if step == .aggregators, let first = onboardingAggregatorOptions.first {
+            viewModel.toggleAggregator(first)
+        }
         if step == .reddit || step == .newsFilter {
             viewModel.discoveryRunId = 999_902
             viewModel.updateNewsFilter(text: "Space launches, but never celebrity news or sports.", enabled: true)

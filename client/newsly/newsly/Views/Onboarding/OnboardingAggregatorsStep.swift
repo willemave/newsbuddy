@@ -45,10 +45,6 @@ struct OnboardingAggregatorsStep: View {
             }
 
             if viewModel.isPersonalized {
-                Text("\(viewModel.selectedAggregators.count) selected")
-                    .font(.appCaption.weight(.semibold))
-                    .foregroundStyle(Color.onSurfaceSecondary)
-
                 EditorialSheetPrimaryButton(
                     title: "Continue",
                     disabled: viewModel.isLoading,
@@ -129,6 +125,7 @@ private struct OnboardingAggregatorSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(OnboardingTextButtonStyle())
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("onboarding.fastnews.aggregator.\(option.key)")
 
             if isSelected && !option.topics.isEmpty {
@@ -185,6 +182,7 @@ private struct OnboardingAggregatorSection: View {
                             )
                     }
                     .buttonStyle(OnboardingTextButtonStyle())
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                     .accessibilityIdentifier("onboarding.fastnews.\(option.key).topic.\(topic.value)")
                 }
             }

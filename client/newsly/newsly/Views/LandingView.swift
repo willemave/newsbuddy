@@ -14,8 +14,7 @@ struct LandingView: View {
     #endif
 
     private var isLoading: Bool {
-        if case .loading = authViewModel.authState { return true }
-        return false
+        authViewModel.authState == .signingIn
     }
 
     var body: some View {

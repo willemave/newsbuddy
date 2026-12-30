@@ -12,8 +12,45 @@ final class LogoMotionTests: XCTestCase {
         for _ in 0..<600 { motion.step(1 / 60) }
         XCTAssertLessThan(simd_length(motion.offset), 0.001)
         XCTAssertLessThan(simd_length(motion.angularVelocity), 0.001)
-        XCTAssertLessThan(abs(motion.angle.y), 0.3)
         XCTAssertLessThan(abs(motion.angle.x), 0.2)
+    }
+
+    func testIdleLogoTurnsOnceAboutEveryTwentySecondsAndLingersFacingTheReader() {
+        var motion = LogoMotion()
+        motion.angle.y = 0
+        var turned: Float = 0
+        var facingSeconds: Float = 0
+        let frame: Float = 1 / 60
+        for _ in 0..<Int(LogoMotion.idleLapSeconds / frame) {
+            let before = motion.angle.y
+            motion.step(frame)
+            let change = motion.angle.y - before
+            turned += atan2(sin(change), cos(change))
+            if cos(motion.angle.y) > 0 { facingSeconds += frame }
+        }
+        XCTAssertEqual(turned / (2 * .pi), 1, accuracy: 0.02)
+        // An even turn would face the reader for half of each lap.
+        XCTAssertGreaterThan(facingSeconds, LogoMotion.idleLapSeconds * 0.6)
+    }
+
+    func testIdleTurnEasesInAfterAStillRelease() {
+        var motion = LogoMotion()
+        motion.drag(delta: .zero, translation: .zero)
+        motion.angle = [-0.08, .pi]
+        motion.release(pointsPerSecond: .zero)
+        let frame: Float = 1 / 60
+
+        func turnOverNextFrame() -> Float {
+            let before = motion.angle.y
+            motion.step(frame)
+            let change = motion.angle.y - before
+            return atan2(sin(change), cos(change))
+        }
+
+        let fullFrameTurn = LogoMotion.idleTurnRate(at: .pi) * frame
+        XCTAssertLessThan(turnOverNextFrame(), fullFrameTurn * 0.1)
+        for _ in 0..<Int(LogoMotion.idleEaseInSeconds / frame) { motion.step(frame) }
+        XCTAssertEqual(turnOverNextFrame(), LogoMotion.idleTurnRate(at: motion.angle.y) * frame, accuracy: fullFrameTurn * 0.05)
     }
 
     func testFlickRotatesAfterFingerLifts() {
@@ -30,6 +67,7 @@ final class LogoMotionTests: XCTestCase {
         motion.drag(delta: [80, 20], translation: [80, 20])
         let angle = motion.angle
         let offset = motion.offset
+        // Long enough for the idle turn to move it visibly if it ran during a drag.
         for _ in 0..<120 { motion.step(1 / 60) }
         XCTAssertEqual(motion.angle, angle)
         XCTAssertEqual(motion.offset, offset)

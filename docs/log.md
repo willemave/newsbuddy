@@ -5028,3 +5028,9 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 
 - Complete locally. Unassigned news waits for assignment count or expiry, assigned stories keep their grouping deadlines. Settled sweeps that append nothing and report an immediate deadline wait 30 seconds. Fresh arrivals can still advance the wake.
 - Both regressions failed before the fix. Briefing refresh tests passed (44 database, 98 worker), including the scheduling check repeated after rounding future deadlines up. Rust 1.94.1 fmt, workspace Clippy with warnings denied, offline workspace check and SQLx prepare passed. Uncommitted for integration and release testing.
+
+### 2026-12-29 — `vader/onboarding-logo-polish` — Landing logo, slow spin and onboarding labels
+
+- **Status:** Integrated onto `art/onboarding-fixes` after design sign-off (including 0.6 s idle-turn ease-in).
+- **Scope:** `AuthenticationViewModel.swift`, `newslyApp.swift`, `LandingView.swift`, `DebugMenuView.swift`, `LoadingView.swift`, `InteractiveLogoView.swift`, `LogoMotion.swift`, `LogoSculptureGeometry.swift`, `OnboardingIntroStep.swift`, `OnboardingAggregatorsStep.swift`, `E2EVisualStateView.swift`, `scripts/ios_onboarding_audio_e2e.sh`, laws A14 and A15, and tests.
+- **Validation:** 913 `newslyTests` + 8/8 `LogoMotionTests` (with 0.6 s ease-in) + 20/20 `newslyUITests`, design-token and architecture guards, light/dark/Reduce Motion stills reviewed and signed off by design.

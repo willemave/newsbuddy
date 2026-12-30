@@ -17,7 +17,10 @@ private let credentialClearFailureMessage =
 
 /// Authentication state
 enum AuthState: Equatable {
+    /// Restoring a saved session, or switching accounts from inside the app.
     case loading
+    /// A sign-in started while signed out, so the landing stays on screen until it settles.
+    case signingIn
     case unauthenticated
     case authenticated(User)
 }
@@ -191,7 +194,7 @@ final class AuthenticationController {
             .credentialReplacement,
             changesCredentialIdentity: true
         )
-        authState = .loading
+        authState = signInProgressState
         errorMessage = nil
         let pendingClear = pendingSessionEnd?.task
 
@@ -231,6 +234,12 @@ final class AuthenticationController {
             }
             self.errorMessage = credentialClearFailureMessage
         }
+    }
+
+    /// The landing stays during a sign-in started there; an account switch from inside the app
+    /// shows the loading screen instead.
+    private var signInProgressState: AuthState {
+        authState == .unauthenticated ? .signingIn : .loading
     }
 
     private func applyLoggedOutPresentationState() {
@@ -337,7 +346,7 @@ final class AuthenticationController {
 
     #if DEBUG
     func signInWithStoredCredentials() async throws {
-        authState = .loading
+        authState = signInProgressState
         let user = try await authService.getCurrentUser()
         commitAuthenticatedUser(user)
     }
@@ -346,7 +355,7 @@ final class AuthenticationController {
         guard let debugCredentialSession else {
             throw CredentialStorageError.unavailable
         }
-        authState = .loading
+        authState = signInProgressState
         try await debugCredentialSession.publishLegacyCandidate(tokens: tokens)
         let user = try await authService.getCurrentUser()
         try await debugCredentialSession.bindCurrentCredentials(to: user.id)
@@ -366,7 +375,7 @@ final class AuthenticationController {
         lastKnownUser = nil
         hasValidatedProfile = false
         errorMessage = nil
-        authState = .loading
+        authState = signInProgressState
         let clearTask = startSessionEnd(matching: nil)
 
         authWorkTask = Task { [weak self] in

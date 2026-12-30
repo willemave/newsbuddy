@@ -10,10 +10,6 @@ struct InteractiveLogoView: View {
 
     var body: some View {
         ZStack {
-            RadialGradient(
-                colors: [Color.brandPrimary.opacity(0.09), .clear],
-                center: .center, startRadius: 20, endRadius: 170
-            )
             Ellipse()
                 .fill(Color.black.opacity(colorScheme == .dark ? 0.24 : 0.12))
                 .frame(width: 130, height: 15)
@@ -125,17 +121,18 @@ private struct LogoSculptureView: UIViewRepresentable {
         }
 
         private func buildSculpture() throws {
-            inkTexture = try LogoSculptureGeometry.inkTexture()
-            let ring = ModelEntity(mesh: try LogoSculptureGeometry.ring(), materials: [])
+            let assets = try LogoSculptureAssets.shared()
+            inkTexture = assets.inkTexture
+            let ring = ModelEntity(mesh: assets.ring, materials: [])
             self.ring = ring
             sculpture.addChild(ring)
             sculpture.addChild(buddy)
             buddy.position = [0, -0.78, 0.23]
 
             let clay = LogoSculptureGeometry.material(UIColor(red: 0.67, green: 0.24, blue: 0.12, alpha: 1))
-            buddy.addChild(ModelEntity(mesh: try LogoSculptureGeometry.buddy(), materials: [clay]))
+            buddy.addChild(ModelEntity(mesh: assets.buddy, materials: [clay]))
             let gold = LogoSculptureGeometry.material(UIColor(red: 0.96, green: 0.68, blue: 0.22, alpha: 1), metallic: 0.24)
-            let glassesMesh = try LogoSculptureGeometry.glasses()
+            let glassesMesh = assets.glasses
             let eyeMaterial = LogoSculptureGeometry.material(UIColor(red: 0.25, green: 0.105, blue: 0.065, alpha: 1))
             buddy.addChild(eyes)
             eyes.position = [0, 0.1, 0.175]
