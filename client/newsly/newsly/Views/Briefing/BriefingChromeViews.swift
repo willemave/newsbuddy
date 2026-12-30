@@ -55,7 +55,7 @@ struct BriefingCategoryStrip: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+                HStack(spacing: 22) {
                     ForEach(viewModel.newsLenses, id: \.key) { lens in
                         BriefingStripTab(
                             title: lens.title,
@@ -178,15 +178,29 @@ private struct BriefingStripTab: View {
 
     private var titleFont: Font {
         switch level {
-        case .tier: .appSubheadline.weight(isSelected ? .bold : .medium)
-        case .category: .appFootnote.weight(isSelected ? .semibold : .regular)
+        case .tier: isSelected ? .briefingTierTabSelected : .briefingTierTab
+        case .category: isSelected ? .briefingCategoryTabSelected : .briefingCategoryTab
         }
     }
 
-    private var minHeight: CGFloat {
+    private var countFont: Font {
         switch level {
-        case .tier: 44
-        case .category: 40
+        case .tier: .editorialTimeColumn
+        case .category: .briefingCategoryTabCount
+        }
+    }
+
+    private var underlineColor: Color {
+        switch level {
+        case .tier: .onSurface
+        case .category: .brandPrimary
+        }
+    }
+
+    private var underlineHeight: CGFloat {
+        switch level {
+        case .tier: 2
+        case .category: 2.5
         }
     }
 
@@ -200,7 +214,7 @@ private struct BriefingStripTab: View {
 
                 if unreadCount > 0 {
                     Text("\(unreadCount)")
-                        .font(.editorialTimeColumn)
+                        .font(countFont)
                         .foregroundStyle(Color.onSurfaceTertiary)
                         .contentTransition(.numericText(value: Double(unreadCount)))
                 }
@@ -209,14 +223,12 @@ private struct BriefingStripTab: View {
                 AppMotion.respectingReduceMotion(reduceMotion, .easeInOut(duration: 0.3)),
                 value: unreadCount
             )
-            .frame(minHeight: minHeight)
+            .frame(minHeight: 44)
             .overlay(alignment: .bottom) {
-                if level == .tier {
-                    Rectangle()
-                        .fill(Color.onSurface)
-                        .frame(height: 2)
-                        .opacity(isSelected ? 1 : 0)
-                }
+                Rectangle()
+                    .fill(underlineColor)
+                    .frame(height: underlineHeight)
+                    .opacity(isSelected ? 1 : 0)
             }
             .contentShape(Rectangle())
         }

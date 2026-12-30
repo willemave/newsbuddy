@@ -270,6 +270,11 @@ extension Font {
     // native proportional Schibsted Grotesk digits inside fixed-width columns.
     static let editorialTimeColumn = Font.appSans(size: 12.5, relativeTo: .caption, weight: .medium)
     static let editorialActionLabel = Font.appSans(size: 14, relativeTo: .subheadline, weight: .medium)
+    static let briefingTierTab = Font.appSans(size: 17, relativeTo: .headline, weight: .medium)
+    static let briefingTierTabSelected = Font.appSans(size: 17, relativeTo: .headline, weight: .bold)
+    static let briefingCategoryTab = Font.appSans(size: 16, relativeTo: .body, weight: .medium)
+    static let briefingCategoryTabSelected = Font.appSans(size: 16, relativeTo: .body, weight: .semibold)
+    static let briefingCategoryTabCount = Font.appSans(size: 12, relativeTo: .caption, weight: .regular)
 
     static let appControl = Font.appSans(size: 16, relativeTo: .body, weight: .medium)
     static let appBody = Font.appSans(size: 16, relativeTo: .body)

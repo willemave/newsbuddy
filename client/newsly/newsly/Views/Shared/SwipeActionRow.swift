@@ -54,6 +54,18 @@ enum RowSwipeGeometry {
     static let fullSwipeRowFraction: CGFloat = 0.48
     static let fullSwipeExtraTravel: CGFloat = 44
     static let rubberBandFactor: CGFloat = 0.25
+    /// Width of the leading and trailing edge zones reserved for switching
+    /// News categories instead of opening row swipe actions.
+    static let categoryEdgeSwipeZoneWidth: CGFloat = 28
+
+    static func isInEdgeZone(
+        startX: CGFloat,
+        width: CGFloat,
+        edgeWidth: CGFloat
+    ) -> Bool {
+        guard edgeWidth > 0, width > 0 else { return false }
+        return startX <= edgeWidth || startX >= width - edgeWidth
+    }
 
     static func pillWidth(isCompact: Bool) -> CGFloat {
         isCompact ? compactPillDiameter : regularPillWidth
@@ -204,10 +216,19 @@ private struct RowSwipeCoordinatorKey: EnvironmentKey {
     static let defaultValue: RowSwipeCoordinator? = nil
 }
 
+private struct RowSwipeEdgeExclusionWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 extension EnvironmentValues {
     var rowSwipeCoordinator: RowSwipeCoordinator? {
         get { self[RowSwipeCoordinatorKey.self] }
         set { self[RowSwipeCoordinatorKey.self] = newValue }
+    }
+
+    var rowSwipeEdgeExclusionWidth: CGFloat {
+        get { self[RowSwipeEdgeExclusionWidthKey.self] }
+        set { self[RowSwipeEdgeExclusionWidthKey.self] = newValue }
     }
 }
 
@@ -222,6 +243,7 @@ struct SwipeActionRow<Content: View>: View {
     @Environment(\.listRowDensity) private var rowDensity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.rowSwipeCoordinator) private var coordinator
+    @Environment(\.rowSwipeEdgeExclusionWidth) private var edgeExclusionWidth
 
     @State private var rowWidth: CGFloat = 0
     @State private var offset: CGFloat = 0
@@ -285,6 +307,8 @@ struct SwipeActionRow<Content: View>: View {
                     hasLeading: !leading.isEmpty,
                     hasTrailing: !trailing.isEmpty,
                     isOpen: openSide != nil,
+                    rowWidth: rowWidth,
+                    edgeExclusionWidth: edgeExclusionWidth,
                     onBegan: handleDragBegan,
                     onChanged: handleDragChanged,
                     onEnded: handleDragEnded
@@ -555,12 +579,21 @@ private struct RowSwipePanGesture: UIGestureRecognizerRepresentable {
     let hasLeading: Bool
     let hasTrailing: Bool
     let isOpen: Bool
+    let rowWidth: CGFloat
+    let edgeExclusionWidth: CGFloat
     let onBegan: () -> Void
     let onChanged: (_ translationX: CGFloat) -> Void
     let onEnded: (_ translationX: CGFloat, _ velocityX: CGFloat, _ cancelled: Bool) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator(hasLeading: hasLeading, hasTrailing: hasTrailing, isOpen: isOpen)
+        Coordinator(
+            converter: converter,
+            hasLeading: hasLeading,
+            hasTrailing: hasTrailing,
+            isOpen: isOpen,
+            rowWidth: rowWidth,
+            edgeExclusionWidth: edgeExclusionWidth
+        )
     }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
@@ -571,9 +604,12 @@ private struct RowSwipePanGesture: UIGestureRecognizerRepresentable {
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.converter = context.converter
         context.coordinator.hasLeading = hasLeading
         context.coordinator.hasTrailing = hasTrailing
         context.coordinator.isOpen = isOpen
+        context.coordinator.rowWidth = rowWidth
+        context.coordinator.edgeExclusionWidth = edgeExclusionWidth
     }
 
     func handleUIGestureRecognizerAction(
@@ -598,20 +634,53 @@ private struct RowSwipePanGesture: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var converter: CoordinateSpaceConverter
         var hasLeading: Bool
         var hasTrailing: Bool
         var isOpen: Bool
+        var rowWidth: CGFloat
+        var edgeExclusionWidth: CGFloat
+        private var touchStartX: CGFloat?
 
-        init(hasLeading: Bool, hasTrailing: Bool, isOpen: Bool) {
+        init(
+            converter: CoordinateSpaceConverter,
+            hasLeading: Bool,
+            hasTrailing: Bool,
+            isOpen: Bool,
+            rowWidth: CGFloat,
+            edgeExclusionWidth: CGFloat
+        ) {
+            self.converter = converter
             self.hasLeading = hasLeading
             self.hasTrailing = hasTrailing
             self.isOpen = isOpen
+            self.rowWidth = rowWidth
+            self.edgeExclusionWidth = edgeExclusionWidth
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch
+        ) -> Bool {
+            touchStartX = converter.convert(globalPoint: touch.location(in: nil), to: .local).x
+            return true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
             guard abs(velocity.x) > abs(velocity.y) * 1.25 else { return false }
+            if !isOpen, rowWidth > 0 {
+                let startX = touchStartX
+                    ?? (converter.localLocation.x - (converter.localTranslation?.x ?? 0))
+                if RowSwipeGeometry.isInEdgeZone(
+                    startX: startX,
+                    width: rowWidth,
+                    edgeWidth: edgeExclusionWidth
+                ) {
+                    return false
+                }
+            }
             if isOpen { return true }
             if velocity.x > 0 { return hasLeading }
             if velocity.x < 0 { return hasTrailing }

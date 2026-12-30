@@ -198,6 +198,94 @@ final class RowSwipeTests: XCTestCase {
         }
     }
 
+    func testEdgeZoneDetectionMatchesLeadingAndTrailing28PtBands() {
+        let edgeWidth = RowSwipeGeometry.categoryEdgeSwipeZoneWidth
+        XCTAssertEqual(edgeWidth, 28)
+
+        // Standard iPhone width (402 pt)
+        XCTAssertTrue(RowSwipeGeometry.isInEdgeZone(startX: 0, width: 402, edgeWidth: edgeWidth))
+        XCTAssertTrue(RowSwipeGeometry.isInEdgeZone(startX: 28, width: 402, edgeWidth: edgeWidth))
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 28.5, width: 402, edgeWidth: edgeWidth))
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 201, width: 402, edgeWidth: edgeWidth))
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 373.5, width: 402, edgeWidth: edgeWidth))
+        XCTAssertTrue(RowSwipeGeometry.isInEdgeZone(startX: 374, width: 402, edgeWidth: edgeWidth))
+        XCTAssertTrue(RowSwipeGeometry.isInEdgeZone(startX: 402, width: 402, edgeWidth: edgeWidth))
+
+        // Closed Duo content width inside trailing gutter (~340 pt)
+        XCTAssertTrue(RowSwipeGeometry.isInEdgeZone(startX: 312, width: 340, edgeWidth: edgeWidth))
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 311, width: 340, edgeWidth: edgeWidth))
+
+        // Disabled (0 pt) never matches
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 10, width: 402, edgeWidth: 0))
+        XCTAssertFalse(RowSwipeGeometry.isInEdgeZone(startX: 395, width: 402, edgeWidth: 0))
+    }
+
+    func testCategoryEdgeSwipePolicyBlocksBoundariesWithoutWrappingOrCrossingIntoPodcasts() {
+        let topics = ["ai", "security", "science"]
+
+        // First topic: right drag blocked (does not wrap); left drag allowed to next topic.
+        XCTAssertNil(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "ai", newsLensKeys: topics, direction: .previous))
+        XCTAssertEqual(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "ai", newsLensKeys: topics, direction: .next), "security")
+        XCTAssertTrue(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 14, width: 402, velocityX: 400, velocityY: 20, currentKey: "ai", newsLensKeys: topics
+        ))
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 390, width: 402, velocityX: -400, velocityY: 20, currentKey: "ai", newsLensKeys: topics
+        ))
+
+        // Middle topic: both directions allowed into adjacent News topics.
+        XCTAssertEqual(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "security", newsLensKeys: topics, direction: .previous), "ai")
+        XCTAssertEqual(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "security", newsLensKeys: topics, direction: .next), "science")
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 14, width: 402, velocityX: 400, velocityY: 20, currentKey: "security", newsLensKeys: topics
+        ))
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 390, width: 402, velocityX: -400, velocityY: 20, currentKey: "security", newsLensKeys: topics
+        ))
+
+        // Last topic: left drag blocked (does not wrap or slide into Podcasts); right drag allowed.
+        XCTAssertEqual(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "science", newsLensKeys: topics, direction: .previous), "security")
+        XCTAssertNil(BriefingCategoryEdgeSwipePolicy.targetLensKey(currentKey: "science", newsLensKeys: topics, direction: .next))
+        XCTAssertTrue(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 390, width: 402, velocityX: -400, velocityY: 20, currentKey: "science", newsLensKeys: topics
+        ))
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 14, width: 402, velocityX: 400, velocityY: 20, currentKey: "science", newsLensKeys: topics
+        ))
+
+        // Interior drags and vertical scrolls are never blocked by the edge boundary recognizer.
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 180, width: 402, velocityX: -400, velocityY: 20, currentKey: "science", newsLensKeys: topics
+        ))
+        XCTAssertFalse(BriefingCategoryEdgeSwipePolicy.shouldBlockPagerEdgeDrag(
+            startX: 390, width: 402, velocityX: -120, velocityY: 300, currentKey: "science", newsLensKeys: topics
+        ))
+
+        // Direct-select threshold (Open Duo column layout) respects distance/velocity and boundaries.
+        XCTAssertEqual(
+            BriefingCategoryEdgeSwipePolicy.resolvedDirectSelectTarget(
+                translationX: -64, velocityX: -80, currentKey: "ai", newsLensKeys: topics
+            ),
+            "security"
+        )
+        XCTAssertEqual(
+            BriefingCategoryEdgeSwipePolicy.resolvedDirectSelectTarget(
+                translationX: 20, velocityX: 360, currentKey: "science", newsLensKeys: topics
+            ),
+            "security"
+        )
+        XCTAssertNil(
+            BriefingCategoryEdgeSwipePolicy.resolvedDirectSelectTarget(
+                translationX: -80, velocityX: -500, currentKey: "science", newsLensKeys: topics
+            )
+        )
+        XCTAssertNil(
+            BriefingCategoryEdgeSwipePolicy.resolvedDirectSelectTarget(
+                translationX: -20, velocityX: -100, currentKey: "ai", newsLensKeys: topics
+            )
+        )
+    }
+
     private func contrastAgainstWhite(_ color: UIColor) -> Double {
         var r: CGFloat = 0
         var g: CGFloat = 0

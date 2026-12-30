@@ -354,9 +354,12 @@ struct BriefingView: View {
                 .refreshable { await viewModel.pullToRefresh() }
                 .ignoresSafeArea(.container, edges: .vertical)
             } else {
+                let newsLensKeys = viewModel.newsLenses.map(\.key)
                 TabView(selection: selectedLensBinding) {
                     ForEach(viewModel.pagerLenses, id: \.key) { lens in
                         let lensState = viewModel.lensStates[lens.key]
+                        let enablesNewsCategoryEdgeSwipe = lens.tier == .news
+                            && !viewModel.isProvisionalFirstRunNewsOnly
                         BriefingLensPageView(
                             lensKey: lens.key,
                             lensTitle: lens.title,
@@ -398,6 +401,16 @@ struct BriefingView: View {
                             contentTransitionNamespace: contentTransitionNamespace
                         )
                         .equatable()
+                        .environment(
+                            \.rowSwipeEdgeExclusionWidth,
+                            enablesNewsCategoryEdgeSwipe ? RowSwipeGeometry.categoryEdgeSwipeZoneWidth : 0
+                        )
+                        .briefingNewsEdgeSwipe(
+                            isEnabled: enablesNewsCategoryEdgeSwipe,
+                            mode: .pagerBoundaryBlock,
+                            currentKey: lens.key,
+                            newsLensKeys: newsLensKeys
+                        )
                         .dynamicTypeSize(contentTextSize)
                         .tag(lens.key)
                     }
@@ -691,6 +704,9 @@ struct BriefingView: View {
     private func columnLensPage(_ columnLayout: BriefingColumnLayout) -> some View {
         if let lens = viewModel.pagerLenses.first(where: { $0.key == viewModel.selectedLensKey }) {
             let lensState = viewModel.lensStates[lens.key]
+            let newsLensKeys = viewModel.newsLenses.map(\.key)
+            let enablesNewsCategoryEdgeSwipe = lens.tier == .news
+                && !viewModel.isProvisionalFirstRunNewsOnly
             BriefingLensPageView(
                 lensKey: lens.key,
                 lensTitle: lens.title,
@@ -729,6 +745,20 @@ struct BriefingView: View {
                 anchorRequest: anchorRequest
             )
             .equatable()
+            .environment(
+                \.rowSwipeEdgeExclusionWidth,
+                enablesNewsCategoryEdgeSwipe ? RowSwipeGeometry.categoryEdgeSwipeZoneWidth : 0
+            )
+            .briefingNewsEdgeSwipe(
+                isEnabled: enablesNewsCategoryEdgeSwipe,
+                mode: .directSelect { key in
+                    withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.panel)) {
+                        viewModel.selectLens(key: key)
+                    }
+                },
+                currentKey: lens.key,
+                newsLensKeys: newsLensKeys
+            )
             .dynamicTypeSize(contentTextSize)
             .id(lens.key)
         } else if viewModel.firstRun != nil {
