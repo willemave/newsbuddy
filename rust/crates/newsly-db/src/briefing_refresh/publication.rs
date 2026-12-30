@@ -777,7 +777,8 @@ pub(super) async fn next_sweep_delay(
     let deadline = sqlx::query_scalar::<_, Option<NaiveDateTime>>(
         r#"
         WITH pending_by_lens AS (
-            SELECT coalesce(pending.lens_key, '__unassigned__') AS lens_key,
+            SELECT CASE WHEN pending.lens_key IS NULL THEN $5::bigint ELSE $2::bigint END AS minimum_count,
+                   CASE WHEN pending.lens_key IS NULL THEN $3::bigint ELSE $4::bigint END AS max_age_seconds,
                    count(*)::bigint AS source_count,
                    min(pending.enqueued_at) AS oldest_at
             FROM briefing_pending_sources AS pending
@@ -788,7 +789,7 @@ pub(super) async fn next_sweep_delay(
                   pending.lens_key IS NULL
                   OR (lens.status = 'active' AND lens.tier = 'news')
               )
-            GROUP BY coalesce(pending.lens_key, '__unassigned__')
+            GROUP BY pending.lens_key
         ), uncomposed_by_lens AS (
             SELECT segment.lens_id,
                    count(*)::bigint AS group_count,
@@ -807,15 +808,15 @@ pub(super) async fn next_sweep_delay(
               )
             GROUP BY segment.lens_id
         ), deadlines AS (
-            SELECT CASE WHEN source_count >= $2
+            SELECT CASE WHEN source_count >= minimum_count
                         THEN timezone('UTC', clock_timestamp())
-                        ELSE oldest_at + ($4::text || ' seconds')::interval
+                        ELSE oldest_at + make_interval(secs => max_age_seconds)
                    END AS due_at
             FROM pending_by_lens
             UNION ALL
             SELECT CASE WHEN group_count >= $2
                         THEN timezone('UTC', clock_timestamp())
-                        ELSE oldest_at + ($3::text || ' seconds')::interval
+                        ELSE oldest_at + make_interval(secs => $3::bigint)
                    END AS due_at
             FROM uncomposed_by_lens
         )
@@ -827,10 +828,14 @@ pub(super) async fn next_sweep_delay(
     .bind(i64::try_from(config.window_min).unwrap_or(i64::MAX))
     .bind(config.pending_max_age_seconds)
     .bind(config.story_group_coalesce_seconds)
+    .bind(i64::try_from(config.new_lens_min_items).unwrap_or(i64::MAX))
     .fetch_one(&mut **transaction)
     .await?;
-    let pending_delay =
-        deadline.map(|deadline| (deadline - Utc::now().naive_utc()).num_seconds().max(0));
+    let pending_delay = deadline.map(|deadline| {
+        // Zero signals overdue work to the worker's no-progress backoff.
+        let remaining = deadline - Utc::now().naive_utc();
+        remaining.num_seconds().max(0) + i64::from(remaining.subsec_nanos() > 0)
+    });
     Ok(pending_delay.map_or(config.sweep_seconds, |delay| {
         config.sweep_seconds.min(delay)
     }))

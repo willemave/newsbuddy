@@ -349,3 +349,65 @@ async fn cross_batch_story_group_merge_updates_active_segment_and_handles_concur
         "fallback inserts only the new unread pending item without reviving read stories"
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn sweep_deadlines_follow_assignment_and_grouping_readiness(pool: PgPool) {
+    crate::run_migrations(&pool).await.unwrap();
+    let user_id = insert_eligible_article(&pool).await;
+    insert_news_backlog(&pool, user_id, 3).await;
+    let mut tx = pool.begin().await.unwrap();
+    let mut config = test_config();
+    config.window_min = 2;
+    let insert = "INSERT INTO briefing_pending_sources(user_id,source_kind,source_id,enqueued_at)
+                  SELECT $1::bigint::integer,'news',id,timezone('UTC',now()) - interval '120 seconds'
+                  FROM news_items ORDER BY id LIMIT $2 OFFSET $3";
+    sqlx::query(insert)
+        .bind(user_id)
+        .bind(2_i64)
+        .bind(0_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let delay = super::super::publication::next_sweep_delay(&mut tx, user_id, &config)
+        .await
+        .unwrap();
+    assert!(
+        (1370..=1380).contains(&delay),
+        "unassigned pair due in {delay}s"
+    );
+    sqlx::query(insert)
+        .bind(user_id)
+        .bind(1_i64)
+        .bind(2_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    config.window_min = 4;
+    assert_eq!(
+        super::super::publication::next_sweep_delay(&mut tx, user_id, &config)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query(
+        "INSERT INTO briefing_lenses(user_id,key,tier,title,deck,position,status,centroid_weight)
+        VALUES($1::bigint::integer,'news-tech','news','Tech','Tech news',2,'active',1)",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE briefing_pending_sources SET lens_key='news-tech' WHERE user_id=$1::bigint",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        super::super::publication::next_sweep_delay(&mut tx, user_id, &config)
+            .await
+            .unwrap(),
+        0
+    );
+}

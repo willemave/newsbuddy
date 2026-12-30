@@ -170,8 +170,13 @@ fn next_sweep_delay(
         repository_delay.min(5)
     } else if initial && !stale {
         repository_delay.clamp(30, 60)
+    } else if stale {
+        repository_delay.max(sweep_seconds)
+    } else if appended_segments == 0 && repository_delay == 0 {
+        // An overdue batch can still be blocked. Fresh arrivals pull this wake forward.
+        30
     } else {
-        repository_delay.max(if stale { sweep_seconds } else { 0 })
+        repository_delay
     }
 }
 
@@ -253,7 +258,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn productive_first_edition_advances_without_losing_retry_backoff() {
+    fn sweeps_advance_productive_work_and_back_off_when_blocked() {
         let cases = [
             (true, false, 0, true, true, 0, 0),
             (true, false, 0, true, true, 20, 5),
@@ -266,6 +271,9 @@ mod tests {
             (true, false, 0, false, false, 90, 60),
             (false, true, 2, false, true, 20, 5),
             (false, false, 0, true, false, 7, 7),
+            (false, false, 0, false, false, 0, 30),
+            (false, false, 0, false, false, 300, 300),
+            (false, false, 0, true, false, 0, 0),
         ];
         for (initial, stale, recoveries, appended, waiting, delay, expected) in cases {
             assert_eq!(

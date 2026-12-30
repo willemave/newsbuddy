@@ -5023,3 +5023,8 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - Replaced per-candidate metadata scans with one concurrent GIN index covering all metadata mirrors and legacy paths. Retained the P25 ledger so replacement still collects paired JPEGs.
 - PostgreSQL 17.9 used 1,492 index probes in 32 ms with a temporary contents copy and local task and deck tables. Tested both migration directions, two DB and six storage tests, and confirmed removing the reference guard fails the new test. Rust 1.94.1 formatting and newsly-db Clippy passed.
 - ART owns release validation and merge. Apply both migrations before starting updated workers.
+
+### 2026-12-29 — `daneel/briefing-sweep-loop-fix` — Briefing sweep deadlines
+
+- Complete locally. Unassigned news waits for assignment count or expiry, assigned stories keep their grouping deadlines. Settled sweeps that append nothing and report an immediate deadline wait 30 seconds. Fresh arrivals can still advance the wake.
+- Both regressions failed before the fix. Briefing refresh tests passed (44 database, 98 worker), including the scheduling check repeated after rounding future deadlines up. Rust 1.94.1 fmt, workspace Clippy with warnings denied, offline workspace check and SQLx prepare passed. Uncommitted for integration and release testing.

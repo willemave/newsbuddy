@@ -426,3 +426,27 @@ async fn a_capped_proposal_is_not_forced_into_a_category_created_in_the_same_swe
         4
     );
 }
+
+#[tokio::test]
+async fn expired_unassigned_pair_is_released_to_briefs() {
+    let gateway = BriefingCompositionGateway::from_env().unwrap();
+    let (mut seed, vectors) = cohort_with_vectors(vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+    let mut config = category_budget_config();
+    config.pending_max_age_seconds = 1_500;
+    seed.lens_assignment.pending_sources[0].enqueued_at -=
+        chrono::Duration::seconds(config.pending_max_age_seconds);
+    let plan = plan_semantic_lenses_with_namer(
+        &gateway,
+        &seed,
+        &config,
+        &discovery_routes(&seed),
+        vectors,
+        1,
+        |_| async { panic!("two stories cannot form a category") },
+    )
+    .await
+    .unwrap();
+    assert_assignment_coverage(&seed, &plan, &[]);
+    assert_eq!(plan.assignments.len(), 2);
+    assert!(plan.assignments.iter().all(|item| item.lens_key == "misc"));
+}
