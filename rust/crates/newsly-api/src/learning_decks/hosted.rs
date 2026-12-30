@@ -3,7 +3,10 @@ use std::path::{Component, Path as FilePath};
 
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{
+    ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
+    X_CONTENT_TYPE_OPTIONS,
+};
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode};
 use newsly_db::{HostedLearningDeckProjection, get_hosted_learning_deck};
 use sha2::{Digest, Sha256};
@@ -21,6 +24,20 @@ const MAX_HOSTED_ASSET_PATH_CHARS: usize = 2_048;
 const DEFAULT_INDEX_HTML_BYTES: usize = 2_000_000;
 const DEFAULT_SOURCE_NOTES_BYTES: usize = 1_000_000;
 const DEFAULT_ASSET_BYTES: usize = 5_000_000;
+const HOSTED_HTML_CSP: &str = "\
+sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; \
+default-src 'none'; \
+script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com; \
+style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com data:; \
+font-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://fonts.gstatic.com data:; \
+img-src 'self' data: blob: https:; \
+media-src 'self' data: blob:; \
+connect-src 'none'; \
+form-action 'none'; \
+frame-ancestors 'none'; \
+base-uri 'none'";
+
+const HOSTED_ASSET_CSP: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
 
 pub(super) async fn serve_shared_deck(
     State(state): State<AppState>,
@@ -137,6 +154,10 @@ async fn serve_hosted_object(
     }
     let deck = authorize_hosted_deck(state, token, access, &request_id).await?;
 
+    let response_kind = match target {
+        HostedTarget::Deck | HostedTarget::SourceNotes => HostedResponseKind::HtmlDocument,
+        HostedTarget::Asset(_) => HostedResponseKind::Asset,
+    };
     let (object_key, content_type, maximum_bytes) = match target {
         HostedTarget::Deck => (
             deck.deck_object_key
@@ -198,7 +219,15 @@ async fn serve_hosted_object(
             )
         }
     };
-    read_hosted_response(state, &object_key, content_type, maximum_bytes, &request_id).await
+    read_hosted_response(
+        state,
+        &object_key,
+        content_type,
+        maximum_bytes,
+        response_kind,
+        &request_id,
+    )
+    .await
 }
 
 async fn authorize_hosted_deck(
@@ -258,11 +287,18 @@ async fn load_hosted_deck(
         .ok_or_else(|| hosted_object_missing("Learning Deck is not available", request_id))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostedResponseKind {
+    HtmlDocument,
+    Asset,
+}
+
 async fn read_hosted_response(
     state: &AppState,
     object_key: &str,
     content_type: &'static str,
     maximum_bytes: usize,
+    kind: HostedResponseKind,
     request_id: &str,
 ) -> Result<Response<Body>, ApiError> {
     let bytes = state
@@ -271,11 +307,43 @@ async fn read_hosted_response(
         .await
         .map_err(|error| internal_error(error, request_id))?
         .ok_or_else(|| hosted_object_missing("Learning Deck artifact not found", request_id))?;
-    Response::builder()
+    build_hosted_response(bytes, content_type, kind, request_id)
+}
+
+fn build_hosted_response(
+    bytes: Vec<u8>,
+    content_type: &'static str,
+    kind: HostedResponseKind,
+    request_id: &str,
+) -> Result<Response<Body>, ApiError> {
+    let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, HeaderValue::from_static(content_type))
         .header(CACHE_CONTROL, HeaderValue::from_static("private, no-store"))
-        .header(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"))
+        .header(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    match kind {
+        HostedResponseKind::HtmlDocument => {
+            // Isolate model-authored deck HTML in an opaque sandbox origin (no `allow-same-origin`)
+            // so inline scripts cannot access `/admin` cookies or make same-origin authenticated
+            // requests, while still allowing pinned Reveal/CDN scripts and this deck's own assets.
+            builder = builder.header(
+                CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(HOSTED_HTML_CSP),
+            );
+        }
+        HostedResponseKind::Asset => {
+            // Sandbox every asset (especially SVGs) so navigating directly to an asset cannot
+            // execute same-origin scripts, and emit credential-less CORS so sandboxed (`null`
+            // origin) deck HTML can still load hosted font assets.
+            builder = builder
+                .header(
+                    CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static(HOSTED_ASSET_CSP),
+                )
+                .header(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+        }
+    }
+    builder
         .body(Body::from(bytes))
         .map_err(|error| internal_error(error, request_id))
 }
@@ -430,5 +498,81 @@ mod hosted_tests {
     fn token_field_comparison_is_value_sensitive() {
         assert!(constant_time_text_eq("same", "same"));
         assert!(!constant_time_text_eq("same", "different"));
+    }
+
+    #[test]
+    fn hosted_html_response_sandboxes_without_same_origin_and_blocks_connect() {
+        let response = build_hosted_response(
+            b"<html><body>deck</body></html>".to_vec(),
+            "text/html; charset=utf-8",
+            HostedResponseKind::HtmlDocument,
+            "req-html",
+        )
+        .unwrap();
+        let policy = response
+            .headers()
+            .get(CONTENT_SECURITY_POLICY)
+            .and_then(|value| value.to_str().ok())
+            .expect("html CSP header");
+        assert!(
+            policy.contains("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox")
+        );
+        assert!(!policy.contains("allow-same-origin"));
+        assert!(!policy.contains("allow-forms"));
+        assert!(policy.contains("script-src 'self' 'unsafe-inline'"));
+        assert!(policy.contains("connect-src 'none'"));
+        assert!(policy.contains("form-action 'none'"));
+        assert!(policy.contains("frame-ancestors 'none'"));
+        assert!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn hosted_svg_asset_response_carries_sandbox_csp_and_cors_headers() {
+        let response = build_hosted_response(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".to_vec(),
+            hosted_asset_content_type("diagram.svg"),
+            HostedResponseKind::Asset,
+            "req-svg",
+        )
+        .unwrap();
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("image/svg+xml")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some("sandbox; default-src 'none'; style-src 'unsafe-inline'")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("*")
+        );
+        assert!(
+            response
+                .headers()
+                .get("access-control-allow-credentials")
+                .is_none()
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
     }
 }
