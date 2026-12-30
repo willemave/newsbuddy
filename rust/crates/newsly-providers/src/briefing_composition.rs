@@ -77,6 +77,23 @@ no markdown emphasis such as asterisks or underscores, no quoted titles, and no 
 summary-speak such as "this episode explores", "the author discusses", or "in this article".
 For podcasts, attribute claims to the speaker or guest by name when the context supports it."#;
 
+/// The smaller limit is retained only for paired, opt-in canary runs.
+#[derive(Clone, Copy, Debug)]
+pub enum LensNamingBudget {
+    Baseline,
+    Expanded,
+}
+
+impl LensNamingBudget {
+    #[must_use]
+    pub const fn output_tokens(self) -> u64 {
+        match self {
+            Self::Baseline => 320,
+            Self::Expanded => 1_024,
+        }
+    }
+}
+
 const LENS_NAMING_SYSTEM_PROMPT: &str = r"Judge a proposed category of unread Fast Reads for Newsly and name its specific common theme.
 
 Return JSON matching the supplied schema. The key must begin with `news-`, contain only lowercase
@@ -89,12 +106,17 @@ sources. The title and deck must describe every member, and the theme must be sp
 every source that does not fit; never widen the theme to absorb an outlier. Do not use a vivid
 single story as the theme for unrelated sources.
 
-Return `member_source_keys` for the sources sharing that theme and `excluded_source_keys` for
+In `primary`, return `member_source_keys` for the sources sharing that theme and `excluded_source_keys` for
 every other supplied source. These two lists must partition the supplied source keys exactly:
 every supplied key appears once, in exactly one list, and no other key appears.
-If no `minimum_sources` sources share a specific common theme, return no members and exclude
+If the first pass finds no theme meeting `minimum_sources`, return no members and exclude
 all sources. In that case use an honest general placeholder such as key `news-mixed`, title
-`Mixed sources`, and deck `These sources do not share a specific common theme.`";
+`Mixed sources`, and deck `These sources do not share a specific common theme.`
+
+Then take one second look at the excluded keys only, even if the first pass found no theme.
+If a distinct, specific theme meets `minimum_sources`, return one entry in `second_look`
+partitioning just those excluded keys into members and exclusions. Otherwise return an empty second_look array. Never repeat
+the primary theme or move any of its members into the second theme.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BriefingCompositionSource {
@@ -208,23 +230,46 @@ impl BriefingLensName {
     /// Returns an error for duplicate input keys or unknown, missing, overlapping, or repeated
     /// output keys.
     pub fn validate_membership(&self, sources: &[BriefingCompositionSource]) -> Result<(), String> {
-        let supplied = Self::supplied_source_keys(sources)?;
-        let mut classified = BTreeSet::new();
+        self.validate_partition(Self::supplied_source_keys(sources)?)
+    }
+
+    /// # Errors
+    /// Rejects repeated themes or a second partition that reuses primary members.
+    pub fn validate_review_membership(
+        &self,
+        second_look: Option<&Self>,
+        sources: &[BriefingCompositionSource],
+    ) -> Result<(), String> {
+        self.validate_membership(sources)?;
+        if let Some(theme) = second_look {
+            self.validate_second(theme)?;
+        }
+        Ok(())
+    }
+
+    fn validate_second(&self, theme: &Self) -> Result<(), String> {
+        if theme.key == self.key || theme.title.eq_ignore_ascii_case(&self.title) {
+            return Err("second theme repeats the primary theme".into());
+        }
+        theme.validate_partition(
+            self.excluded_source_keys
+                .iter()
+                .map(String::as_str)
+                .collect(),
+        )
+    }
+
+    fn validate_partition(&self, mut remaining: BTreeSet<&str>) -> Result<(), String> {
         for key in self
             .member_source_keys
             .iter()
             .chain(&self.excluded_source_keys)
         {
-            if !supplied.contains(key.as_str()) {
-                return Err(format!(
-                    "lens membership contains unknown source key {key:?}"
-                ));
-            }
-            if !classified.insert(key.as_str()) {
-                return Err(format!("lens membership repeats source key {key:?}"));
+            if !remaining.remove(key.as_str()) {
+                return Err("lens membership contains an unknown or repeated source key".to_owned());
             }
         }
-        if classified != supplied {
+        if !remaining.is_empty() {
             return Err("lens membership must classify every supplied source key".to_owned());
         }
         Ok(())
@@ -281,8 +326,44 @@ pub struct GeneratedBriefingLayout {
     pub provider_response_id: Option<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LensReview {
+    primary: BriefingLensName,
+    #[schemars(length(max = 1))]
+    second_look: Vec<BriefingLensName>,
+}
+
+impl LensReview {
+    fn validate(
+        mut self,
+        sources: &[BriefingCompositionSource],
+    ) -> Result<(BriefingLensName, Option<BriefingLensName>), String> {
+        let primary = self.primary.validate()?;
+        if self.second_look.len() > 1 {
+            return Err("at most one additional theme is allowed".into());
+        }
+        primary.validate_membership(sources)?;
+        // An invalid optional theme cannot invalidate the primary's exact partition.
+        let second = self.second_look.pop().and_then(|candidate| {
+            match candidate.validate().and_then(|theme| {
+                primary.validate_second(&theme)?;
+                Ok(theme)
+            }) {
+                Ok(theme) => Some(theme),
+                Err(reason) => {
+                    tracing::warn!(%reason, "Discarded invalid second News theme");
+                    None
+                }
+            }
+        });
+        Ok((primary, second))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedBriefingLensName {
+    pub second_look: Option<BriefingLensName>,
     pub name: BriefingLensName,
     pub model: String,
     pub usage: ProviderUsage,
@@ -430,6 +511,20 @@ impl BriefingCompositionGateway {
         sources: &[BriefingCompositionSource],
         min_members: usize,
     ) -> Result<GeneratedBriefingLensName, BriefingCompositionGatewayError> {
+        self.name_lens_with_budget(sources, min_members, LensNamingBudget::Expanded)
+            .await
+    }
+
+    /// Runs one naming attempt for the paired membership canary.
+    ///
+    /// # Errors
+    /// Returns the same validation and provider failures as `name_lens`.
+    pub async fn name_lens_with_budget(
+        &self,
+        sources: &[BriefingCompositionSource],
+        min_members: usize,
+        budget: LensNamingBudget,
+    ) -> Result<GeneratedBriefingLensName, BriefingCompositionGatewayError> {
         if sources.is_empty() {
             return Err(BriefingCompositionGatewayError::EmptyLensSources);
         }
@@ -445,31 +540,28 @@ impl BriefingCompositionGateway {
                     feature: "briefing_lens_naming",
                     system_prompt: LENS_NAMING_SYSTEM_PROMPT,
                     user_prompt,
-                    schema_name: "briefing_lens_name_v2",
-                    schema: schemars::schema_for!(BriefingLensName),
-                    output_tokens: 320,
+                    schema_name: "briefing_lens_name_v3",
+                    schema: schemars::schema_for!(LensReview),
+                    output_tokens: budget.output_tokens(),
                     validation_retries: 0,
                 },
                 &self.naming_model_spec,
                 None,
             )
             .await?;
-        let name = outcome
+        let (name, second_look) = outcome
             .structured_output
             .ok_or_else(|| "provider returned no structured lens name".to_owned())
             .and_then(|value| {
-                serde_json::from_value::<BriefingLensName>(value).map_err(|error| error.to_string())
+                serde_json::from_value::<LensReview>(value).map_err(|error| error.to_string())
             })
-            .and_then(BriefingLensName::validate)
-            .and_then(|name| {
-                name.validate_membership(sources)?;
-                Ok(name)
-            })
+            .and_then(|review| review.validate(sources))
             .map_err(|reason| BriefingCompositionGatewayError::ObservedNaming {
                 reason,
                 usage: outcome.usage.clone(),
             })?;
         Ok(GeneratedBriefingLensName {
+            second_look,
             name,
             model: outcome.model_name,
             usage: outcome.usage,

@@ -552,12 +552,17 @@ later paid batches; a wholly failed plan returns through the retry path.
 Cancellation drops in-flight requests. Naming retries retain observed
 usage across failed attempts; completed planning errors persist observed naming and
 embedding usage in a separate short transaction, without publishing assignments.
-Initial category naming reviews a bounded proposal and returns a complete partition
-of its source identities into theme members and exclusions. The provider validates
-the partition; the planner retains the existing minimum for named categories and
-builds their centroids only from accepted members. Exclusions and mixed proposals
-remain reachable through the separate general-news desk. Similarity packing only
-forms proposals; it does not establish semantic membership.
+Category naming reviews up to ten sources independently of the display window.
+A single response partitions the proposal into members and exclusions, then may
+identify one more theme by partitioning only the exclusions. A failed proposal
+keeps its slot for retry before any sibling can use a second slot. An invalid
+optional partition leaves the primary partition intact. Each category must
+meet the configured minimum (two to ten sources), and its centroid uses only
+accepted members. Remaining exclusions and mixed proposals stay reachable
+through general news. Similarity alone cannot establish membership.
+Each single-proposal request allows 1,024 output tokens. The worker logs
+the finish reason and token counts for each response before decoding. The
+separate overnight batch retains its own budget.
 
 Existing categories are assigned by pinned Jev decisions over title, summary and key
 points, using the user's saved `briefing_lenses` title, deck and optional routing rule.

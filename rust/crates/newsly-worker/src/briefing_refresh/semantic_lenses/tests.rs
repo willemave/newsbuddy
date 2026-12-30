@@ -113,8 +113,12 @@ fn packing_small_clusters_leaves_a_remainder_durable() {
 }
 
 #[test]
-fn packing_small_clusters_never_overflows_a_naming_proposal() {
-    let packed = pack_small_clusters((1..=9).map(singleton_cluster).collect(), 3, 4);
+fn packing_singletons_fills_each_naming_sample_and_keeps_the_tail_pending() {
+    let packed = pack_small_clusters(
+        (1..=21).map(singleton_cluster).collect(),
+        3,
+        NEWS_NAMING_SAMPLE_SIZE,
+    );
     let ids: Vec<Vec<_>> = packed
         .iter()
         .map(|cluster| {
@@ -125,11 +129,15 @@ fn packing_small_clusters_never_overflows_a_naming_proposal() {
                 .collect()
         })
         .collect();
-    assert_eq!(ids, vec![vec![1, 2, 3, 4], vec![5, 6, 7, 8]]);
+    assert_eq!(
+        ids,
+        vec![(1..=10).collect::<Vec<_>>(), (11..=20).collect::<Vec<_>>()]
+    );
 }
 
 fn generated_name(id: i64) -> newsly_providers::GeneratedBriefingLensName {
     newsly_providers::GeneratedBriefingLensName {
+        second_look: None,
         name: newsly_providers::BriefingLensName {
             key: format!("news-{id}"),
             title: format!("Category {id}"),

@@ -271,7 +271,7 @@ async fn confident_other_discovers_a_category_below_cap_despite_matching_existin
 #[tokio::test]
 async fn unshown_tail_waits_at_zero_age_then_routes_to_the_persisted_category() {
     let gateway = BriefingCompositionGateway::from_env().unwrap();
-    let (mut seed, vectors) = routing_cohort(5);
+    let (mut seed, vectors) = routing_cohort(11);
     seed.mode = newsly_db::BriefingRefreshMode::Append;
     let config = category_budget_config();
     assert_eq!(config.pending_max_age_seconds, 0);
@@ -284,19 +284,19 @@ async fn unshown_tail_waits_at_zero_age_then_routes_to_the_persisted_category() 
         vectors.clone(),
         1,
         |candidates| async move {
-            assert_eq!(candidates.len(), 4);
+            assert_eq!(candidates.len(), 10);
             Ok(generated_for(&candidates))
         },
     )
     .await
     .unwrap();
-    assert_eq!(first.assignments.len(), 4);
-    assert!(first.assignments.iter().all(|item| item.pending_id != 5));
+    assert_eq!(first.assignments.len(), 10);
+    assert!(first.assignments.iter().all(|item| item.pending_id != 11));
     assert_eq!(first.new_lenses.len(), 1);
     assert_ne!(first.new_lenses[0].key, "misc");
-    assert_eq!(first.new_lenses[0].centroid_weight, 4);
+    assert_eq!(first.new_lenses[0].centroid_weight, 10);
     let named = &first.new_lenses[0];
-    seed.lens_assignment.pending_sources.drain(..4);
+    seed.lens_assignment.pending_sources.drain(..10);
     add_routing_category(
         &mut seed,
         &named.key,
@@ -309,23 +309,23 @@ async fn unshown_tail_waits_at_zero_age_then_routes_to_the_persisted_category() 
         &seed,
         &config,
         &[CategoryRoute::Existing(named.key.clone())],
-        vectors[4..].to_vec(),
+        vectors[10..].to_vec(),
         1,
         |_| async { panic!("next task uses the persisted category decision") },
     )
     .await
     .unwrap();
     assert_eq!(second.assignments.len(), 1);
-    assert_eq!(second.assignments[0].pending_id, 5);
+    assert_eq!(second.assignments[0].pending_id, 11);
     assert_eq!(second.assignments[0].lens_key, named.key);
-    assert_eq!(second.centroid_mutations[0].centroid_weight, 5);
+    assert_eq!(second.centroid_mutations[0].centroid_weight, 11);
     assert!(second.new_lenses.is_empty());
 }
 
 #[tokio::test]
 async fn full_rebuild_preserves_unreviewed_tail_in_general_news() {
     let gateway = BriefingCompositionGateway::from_env().unwrap();
-    let (seed, vectors) = routing_cohort(5);
+    let (seed, vectors) = routing_cohort(11);
     assert_eq!(seed.mode, newsly_db::BriefingRefreshMode::Full);
     let plan = plan_semantic_lenses_with_namer(
         &gateway,
@@ -338,11 +338,11 @@ async fn full_rebuild_preserves_unreviewed_tail_in_general_news() {
     )
     .await
     .unwrap();
-    assert_eq!(plan.assignments.len(), 5);
+    assert_eq!(plan.assignments.len(), 11);
     assert_eq!(
         plan.assignments
             .iter()
-            .find(|item| item.pending_id == 5)
+            .find(|item| item.pending_id == 11)
             .unwrap()
             .lens_key,
         "misc"
@@ -353,6 +353,6 @@ async fn full_rebuild_preserves_unreviewed_tail_in_general_news() {
             .find(|lens| lens.key != "misc")
             .unwrap()
             .centroid_weight,
-        4
+        10
     );
 }

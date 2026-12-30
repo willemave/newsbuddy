@@ -192,18 +192,23 @@ async fn large_cluster_defers_unseen_members_until_the_category_is_persisted() {
         angle(0.0),
         angle(0.0),
         angle(0.0),
+        angle(0.0),
+        angle(0.0),
+        angle(0.0),
+        angle(0.0),
+        angle(0.0),
         angle(20.0),
         angle(-20.0),
-        angle(30.0),
+        angle(27.0),
     ];
     let (mut seed, vectors) = cohort_with_vectors(vectors);
     seed.mode = newsly_db::BriefingRefreshMode::Append;
     let mut config = category_budget_config();
     config.category_cluster_similarity = 0.5;
-    config.news_window_max = 5;
+    config.news_window_max = 2;
     config.pending_max_age_seconds = 1_500;
-    assert!(cosine(&vectors[6], &mean_vector(&vectors)) >= 0.9);
-    assert!(cosine(&vectors[6], &mean_vector(&vectors[..4])) < 0.9);
+    assert!(cosine(&vectors[11], &mean_vector(&vectors)) >= 0.9);
+    assert!(cosine(&vectors[11], &mean_vector(&vectors[..9])) < 0.9);
     let plan = plan_semantic_lenses_with_namer(
         &gateway,
         &seed,
@@ -217,30 +222,30 @@ async fn large_cluster_defers_unseen_members_until_the_category_is_persisted() {
                     .iter()
                     .map(|c| c.pending.source_id)
                     .collect::<Vec<_>>(),
-                vec![1, 2, 3, 4, 5]
+                (1..=10).collect::<Vec<_>>()
             );
             let mut generated = generated_for(&candidates);
             generated
                 .name
                 .member_source_keys
-                .retain(|key| key != "news:5");
-            generated.name.excluded_source_keys.push("news:5".into());
+                .retain(|key| key != "news:10");
+            generated.name.excluded_source_keys.push("news:10".into());
             Ok(generated)
         },
     )
     .await
     .unwrap();
-    assert_assignment_coverage(&seed, &plan, &[6, 7]);
+    assert_assignment_coverage(&seed, &plan, &[11, 12]);
     let named = plan
         .new_lenses
         .iter()
         .find(|lens| lens.key != "misc")
         .unwrap();
-    assert_eq!(named.centroid_weight, 4);
+    assert_eq!(named.centroid_weight, 9);
     assert_eq!(
         plan.assignments
             .iter()
-            .find(|item| item.source_id == 5)
+            .find(|item| item.source_id == 10)
             .unwrap()
             .lens_key,
         "misc"
@@ -256,7 +261,7 @@ async fn large_cluster_defers_unseen_members_until_the_category_is_persisted() {
         1,
         |candidates| async move {
             let mut generated = generated_for(&candidates);
-            generated.name.member_source_keys.push("news:6".into());
+            generated.name.member_source_keys.push("news:11".into());
             Ok(generated)
         },
     )
@@ -394,6 +399,131 @@ async fn a_mixed_result_does_not_spend_unused_named_slots_on_unreviewed_proposal
     assert!(plan.assignments.iter().all(|item| item.lens_key == "misc"));
     assert_eq!(plan.new_lenses.len(), 1);
     assert_eq!(plan.new_lenses[0].key, "misc");
+}
+
+#[tokio::test]
+async fn one_review_can_recover_a_second_theme_without_crowding_out_a_sibling() {
+    let gateway = BriefingCompositionGateway::from_env().unwrap();
+    let (mut seed, vectors) =
+        cohort_with_vectors([vec![vec![1.0, 0.0]; 10], vec![vec![0.0, 1.0]; 3]].concat());
+    seed.mode = newsly_db::BriefingRefreshMode::Append;
+    let config = category_budget_config();
+    for (budget, fail_sibling, accepted, secondary, residual) in [
+        (3, false, 3, 3, 3),
+        (2, false, 3, 0, 6),
+        (2, true, 3, 0, 6),
+        (3, false, 2, 0, 6),
+    ] {
+        let plan = plan_semantic_lenses_with_namer(
+            &gateway,
+            &seed,
+            &config,
+            &discovery_routes(&seed),
+            vectors.clone(),
+            budget,
+            |candidates| async move {
+                let mut generated = generated_for(&candidates);
+                if candidates.len() == 10 {
+                    generated.name.excluded_source_keys =
+                        generated.name.member_source_keys.split_off(4);
+                    let mut theme = generated_for(&candidates[4..]).name;
+                    theme.excluded_source_keys = theme.member_source_keys.split_off(accepted);
+                    generated.second_look = Some(theme);
+                } else if fail_sibling {
+                    return Err(SemanticLensPlanningError::InvalidMembership(
+                        "failed sibling".into(),
+                    ));
+                }
+                Ok(generated)
+            },
+        )
+        .await
+        .unwrap();
+        let deferred: &[i64] = if fail_sibling { &[11, 12, 13] } else { &[] };
+        assert_assignment_coverage(&seed, &plan, deferred);
+        assert_eq!(plan.usage.len(), if fail_sibling { 1 } else { 2 });
+        for (key, count) in [
+            ("news-1", 4),
+            ("news-5", secondary),
+            ("news-11", 3 - deferred.len()),
+            ("misc", residual),
+        ] {
+            assert_eq!(
+                plan.assignments
+                    .iter()
+                    .filter(|item| item.lens_key == key)
+                    .count(),
+                count,
+                "{key}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn second_look_can_rescue_a_mixed_proposal_in_its_own_slot() {
+    let gateway = BriefingCompositionGateway::from_env().unwrap();
+    let (mut seed, vectors) = cohort_with_vectors(vec![vec![1.0, 0.0]; 5]);
+    seed.lens_assignment.all_lens_keys.push("news-music".into());
+    let plan = plan_semantic_lenses_with_namer(
+        &gateway,
+        &seed,
+        &category_budget_config(),
+        &discovery_routes(&seed),
+        vectors,
+        1,
+        |candidates| async move {
+            let mut generated = generated_for(&candidates);
+            let mut theme = generated.name.clone();
+            theme.key = "news-music".into();
+            theme.title = "Music".into();
+            theme.excluded_source_keys = theme.member_source_keys.split_off(3);
+            generated.name.excluded_source_keys =
+                std::mem::take(&mut generated.name.member_source_keys);
+            generated.second_look = Some(theme);
+            Ok(generated)
+        },
+    )
+    .await
+    .unwrap();
+    assert_assignment_coverage(&seed, &plan, &[]);
+    assert_eq!(
+        plan.assignments
+            .iter()
+            .filter(|item| item.lens_key == "news-music-2")
+            .count(),
+        3
+    );
+    assert_eq!(
+        plan.assignments
+            .iter()
+            .filter(|item| item.lens_key == "misc")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn two_small_clusters_can_meet_a_high_minimum_and_defer_the_tail() {
+    let gateway = BriefingCompositionGateway::from_env().unwrap();
+    let (mut seed, vectors) =
+        cohort_with_vectors([vec![vec![1.0, 0.0]; 6], vec![vec![0.0, 1.0]; 6]].concat());
+    seed.mode = newsly_db::BriefingRefreshMode::Append;
+    let mut config = category_budget_config();
+    config.new_lens_min_items = 10;
+    let plan = plan_semantic_lenses_with_namer(
+        &gateway,
+        &seed,
+        &config,
+        &discovery_routes(&seed),
+        vectors,
+        1,
+        |candidates| async move { Ok(generated_for(&candidates)) },
+    )
+    .await
+    .unwrap();
+    assert_assignment_coverage(&seed, &plan, &[11, 12]);
+    assert_eq!(plan.new_lenses[0].centroid_weight, 10);
 }
 
 #[tokio::test]

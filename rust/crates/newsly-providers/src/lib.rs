@@ -85,7 +85,7 @@ pub use briefing_composition::{
     BriefingCompositionSource, BriefingEmbeddingBatch, BriefingLayoutRejection, BriefingLensName,
     BriefingLensNamingBatch, BriefingLensNamingBatchRequest, BriefingLensNamingCategory,
     BriefingLensNamingResult, BriefingLensNamingStory, GeneratedBriefingLayout,
-    GeneratedBriefingLensName, GeneratedBriefingLensNamingBatch,
+    GeneratedBriefingLensName, GeneratedBriefingLensNamingBatch, LensNamingBudget,
     briefing_composition_response_contract,
 };
 pub use briefing_dig::{

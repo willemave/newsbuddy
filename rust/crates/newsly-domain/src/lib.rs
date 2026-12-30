@@ -37,6 +37,9 @@ pub use ownership::{
     TransitionState,
 };
 
+/// Maximum sources reviewed for one new News category proposal.
+pub const NEWS_NAMING_SAMPLE_SIZE: usize = 10;
+
 /// Provider-qualified model used to prepare shared news lens inputs.
 pub const DEFAULT_LENS_EMBEDDING_MODEL: &str = "openrouter:qwen/qwen3-embedding-8b";
 

@@ -117,4 +117,71 @@ mod tests {
             json!(50)
         );
     }
+
+    #[test]
+    fn lens_budget_replay_keeps_each_attempts_reason_and_usage_before_decoding() {
+        use crate::LensNamingBudget::{Baseline, Expanded};
+        use crate::rig_engine::{TranscriptFinishReason, transcript_finish_reason};
+        let complete = json!({
+            "primary": {"key":"news-security", "title":"Security", "deck":"Cybersecurity incidents",
+                "member_source_keys":["news:1","news:2","news:3"],"excluded_source_keys":[]},
+            "second_look":[]
+        })
+        .to_string();
+        for (budget, status, details, used, expected, text) in [
+            (
+                Baseline,
+                "incomplete",
+                json!({"reason":"max_output_tokens"}),
+                320,
+                TranscriptFinishReason::Length,
+                &complete[..complete.len() - 1],
+            ),
+            (
+                Expanded,
+                "completed",
+                json!(null),
+                421,
+                TranscriptFinishReason::Stop,
+                complete.as_str(),
+            ),
+        ] {
+            let response = normalize(
+                json!({
+                    "id": "resp_lens",
+                    "object": "response",
+                    "created_at": 0,
+                    "model": "gpt-test",
+                    "status": status,
+                    "incomplete_details": details,
+                    "max_output_tokens": budget.output_tokens(),
+                    "usage": {"input_tokens": 500, "output_tokens": used, "total_tokens": 500 + used},
+                    "output": [{
+                        "type": "message", "id": "msg_lens", "status": status, "role": "assistant",
+                        "content": [{"type": "output_text", "annotations": [], "text": text}]
+                    }],
+                    "tools": []
+                }),
+                None,
+            )
+            .unwrap();
+            let content = response.raw["output"][0]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(content).is_ok(),
+                status == "completed"
+            );
+            assert_eq!(
+                transcript_finish_reason(response.finish_reason().as_ref()),
+                expected
+            );
+            let observed = provider_usage(&response).output_tokens;
+            assert_eq!(observed, used);
+            assert_eq!(
+                observed == budget.output_tokens(),
+                expected == TranscriptFinishReason::Length
+            );
+        }
+    }
 }

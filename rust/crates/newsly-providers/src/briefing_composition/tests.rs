@@ -317,3 +317,56 @@ fn card_passages_do_not_validate_paragraph_counts() {
     let markdown = format!("{CARD_LEAD}\n\nA second paragraph.\n\nA third paragraph.");
     assert!(validate_passage(markdown, "longform", &[content_source(1)]).is_ok());
 }
+
+#[test]
+fn second_look_partitions_only_primary_exclusions_and_cannot_repeat_a_theme() {
+    let sources = [source(1), source(2), source(3)];
+    let primary = lens_membership(&["news:1"], &["news:2", "news:3"]);
+    let mut secondary = lens_membership(&["news:2"], &["news:3"]);
+    secondary.key = "news-other".to_owned();
+    secondary.title = "Other theme".to_owned();
+    let review = |second_look| {
+        LensReview {
+            primary: primary.clone(),
+            second_look,
+        }
+        .validate(&sources)
+    };
+    assert_eq!(
+        review(vec![secondary.clone()]).unwrap().1,
+        Some(secondary.clone())
+    );
+    assert!(review(vec![secondary.clone(), secondary.clone()]).is_err());
+    assert_eq!(
+        review(vec![lens_membership(&["news:2"], &["news:3"])]).unwrap(),
+        (primary.clone(), None)
+    );
+    secondary.member_source_keys.push("news:1".into());
+    assert_eq!(review(vec![secondary]).unwrap(), (primary, None));
+}
+
+#[test]
+fn naming_review_schema_requires_both_partitions_and_bounds_the_second() {
+    let schema = serde_json::to_value(schemars::schema_for!(LensReview)).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let primary = lens_membership(&["news:1"], &["news:2"]);
+    let second = lens_membership(&["news:2"], &[]);
+    let valid = serde_json::json!({"primary":primary,"second_look":[second]});
+    assert!(validator.is_valid(&valid));
+    assert!(validator.is_valid(&serde_json::json!({"primary":primary,"second_look":[]})));
+    for path in ["", "/$defs/BriefingLensName"] {
+        let shape = schema.pointer(path).unwrap();
+        assert_eq!(shape["additionalProperties"], false);
+        let required = shape["required"].as_array().unwrap();
+        assert!(
+            shape["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .all(|name| required.iter().any(|field| field == name))
+        );
+    }
+    assert!(
+        !validator.is_valid(&serde_json::json!({"primary":primary,"second_look":[second,second]}))
+    );
+}

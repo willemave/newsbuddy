@@ -147,7 +147,7 @@ impl BriefingRefreshConfig {
             || self.masthead_title.chars().count() > 220
             || !(1..=12).contains(&self.window_min)
             || !(2..=4).contains(&self.news_window_max)
-            || !(2..=20).contains(&self.new_lens_min_items)
+            || !(2..=newsly_domain::NEWS_NAMING_SAMPLE_SIZE).contains(&self.new_lens_min_items)
             || !(0..=86_400).contains(&self.pending_max_age_seconds)
             || !(0..=86_400).contains(&self.story_group_coalesce_seconds)
             || !(3..=10).contains(&self.max_news_lenses)

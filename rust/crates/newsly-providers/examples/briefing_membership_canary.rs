@@ -1,8 +1,9 @@
-//! Opt-in two-call membership canary using captured artifacts; never accesses the database.
+//! Opt-in membership canary. Two captures cost two requests, or four with `--compare`.
+//! Each first segment names 3–10 sources. JSON attempt diagnostics go to stderr.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use newsly_providers::{BriefingCompositionGateway, BriefingCompositionSource};
+use newsly_providers::{BriefingCompositionGateway, BriefingCompositionSource, LensNamingBudget};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -68,8 +69,10 @@ fn load_sources(path: &Path) -> Result<Vec<BriefingCompositionSource>, Box<dyn s
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    if keys.len() != 4 || segment.source_keys.len() != 4 {
-        return Err("first segment must name exactly four unique sources".into());
+    if !(3..=newsly_domain::NEWS_NAMING_SAMPLE_SIZE).contains(&keys.len())
+        || segment.source_keys.len() != keys.len()
+    {
+        return Err("first segment must name 3 to 10 unique sources".into());
     }
     let mut matching = BTreeMap::new();
     for source in artifact.sources {
@@ -94,45 +97,58 @@ fn load_sources(path: &Path) -> Result<Vec<BriefingCompositionSource>, Box<dyn s
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let paths = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args_os().skip(1).peekable();
+    let budgets = if args.next_if(|arg| arg == "--compare").is_some() {
+        &[LensNamingBudget::Baseline, LensNamingBudget::Expanded][..]
+    } else {
+        &[LensNamingBudget::Expanded][..]
+    };
+    let paths = args.collect::<Vec<_>>();
     if paths.len() != 2 {
         return Err("exactly two captured artifact JSON paths required".into());
     }
-    // Validate both captures before spending on either of the two authorized calls.
+    // Validate both captures before making any calls.
     let inputs = paths
         .iter()
         .map(|path| load_sources(Path::new(path)))
         .collect::<Result<Vec<_>, _>>()?;
+    tracing_subscriber::fmt()
+        .with_env_filter("newsly::lens_attempt=info")
+        .with_writer(std::io::stderr)
+        .json()
+        .init();
     let gateway = BriefingCompositionGateway::from_env()?;
     let mut observations = Vec::new();
     for (path, sources) in paths.iter().zip(inputs) {
-        let started = std::time::Instant::now();
-        // Exactly one attempt for each capture, sequentially, with no correction or judge call.
-        let result = gateway.name_lens(&sources, 3).await;
-        let observation = match result {
-            Ok(generated) => json!({
-                "artifact": path.to_string_lossy(),
-                "attempts": 1,
-                "elapsed_ms": started.elapsed().as_millis(),
-                "provider_succeeded": true,
-                "source_keys": sources.iter().map(|source| &source.source_key).collect::<Vec<_>>(),
-                "name": generated.name,
-                "model": generated.model,
-                "usage": generated.usage,
-                "provider_response_id": generated.provider_response_id,
-            }),
-            Err(error) => json!({
-                "artifact": path.to_string_lossy(),
-                "attempts": 1,
-                "elapsed_ms": started.elapsed().as_millis(),
-                "provider_succeeded": false,
-                "model": gateway.naming_model_spec(),
-                "usage": error.observed_usage(),
-                "rejection_code": error.reason_code(),
-                "error": error.to_string(),
-            }),
-        };
-        observations.push(observation);
+        for budget in budgets {
+            let started = std::time::Instant::now();
+            // Exactly one attempt for each capture and budget, sequentially, with no correction or judge call.
+            let result = gateway.name_lens_with_budget(&sources, 3, *budget).await;
+            let observation = match result {
+                Ok(generated) => json!({
+                    "artifact": path.to_string_lossy(),
+                    "attempts": 1, "output_limit": budget.output_tokens(),
+                    "elapsed_ms": started.elapsed().as_millis(),
+                    "provider_succeeded": true,
+                    "source_keys": sources.iter().map(|source| &source.source_key).collect::<Vec<_>>(),
+                    "name": generated.name, "second_look": generated.second_look,
+                    "model": generated.model,
+                    "usage": generated.usage,
+                    "provider_response_id": generated.provider_response_id,
+                }),
+                Err(error) => json!({
+                    "artifact": path.to_string_lossy(),
+                    "attempts": 1, "output_limit": budget.output_tokens(),
+                    "elapsed_ms": started.elapsed().as_millis(),
+                    "provider_succeeded": false,
+                    "model": gateway.naming_model_spec(),
+                    "usage": error.observed_usage(),
+                    "rejection_code": error.reason_code(),
+                    "error": error.to_string(),
+                }),
+            };
+            observations.push(observation);
+        }
     }
     println!("{}", serde_json::to_string_pretty(&observations)?);
     Ok(())

@@ -161,6 +161,15 @@ mod tests {
     }
 
     #[test]
+    fn minimum_membership_must_fit_the_naming_sample() {
+        let mut config = valid_config();
+        config.repository.new_lens_min_items = newsly_domain::NEWS_NAMING_SAMPLE_SIZE;
+        config.validate().unwrap();
+        config.repository.new_lens_min_items += 1;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
     fn legacy_compose_configuration_is_capped_without_disabling_workers() {
         for requested in 1..=16 {
             assert_eq!(

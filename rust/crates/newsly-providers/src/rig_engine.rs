@@ -248,6 +248,19 @@ impl RigAgentEngine {
             }
 
             let provider_finish_reason = response.finish_reason();
+            if request.feature == "briefing_lens_naming" {
+                // Observe each response before JSON decoding or retry aggregation.
+                tracing::info!(
+                    target: "newsly::lens_attempt",
+                    output_limit = request.limits.output_token_limit,
+                    finish_reason = ?transcript_finish_reason(provider_finish_reason.as_ref()),
+                    input_tokens = response_usage.input_tokens,
+                    output_tokens = response_usage.output_tokens,
+                    reasoning_tokens = response_usage.reasoning_tokens,
+                    usage_observed = response_reports_usage(&response),
+                    "Briefing category naming response"
+                );
+            }
             let finish_reason = if final_answer && normalize_final_response(&mut response)? {
                 TranscriptFinishReason::Stop
             } else {

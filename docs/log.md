@@ -5039,3 +5039,8 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 
 - Reserve publication queries per eligible topic within five lanes and three searches each. Explicit format exclusions suppress fallback lanes. Overlap publisher validation with directory lookups, follow advertised RSS/Atom links through guarded HTTP, and pass only validated final URLs to selection. Prioritize distinct topic matches across up to ten ranked candidates before the worker keeps five.
 - Replayed synthetic search, feed, redirect, duplicate, empty-plan, format-restriction, and Hyperallergic `/latest/rss/` HTML/XML fixtures (261 provider tests passed).
+
+### 2026-12-29 — `daneel/category-naming` — First-edition category review
+
+- Reviewed up to ten News sources per proposal independently of the four-story display window, raised single-category naming output budget to 1,024 tokens with finish-reason telemetry, allowed one additional second-look theme from exclusions, preserved failed-sibling slots, and narrowed `BRIEFING_NEW_LENS_MIN_ITEMS` validation to 2–10 (confirmed unset in prod and local env).
+- Verified 38 worker and 33 provider tests, formatting, Clippy, architecture guards, and loopback canary (320-token truncation vs 421-token completion under 1,024).

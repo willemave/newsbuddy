@@ -6,6 +6,7 @@ use newsly_db::{
     BriefingPendingLensAssignment, BriefingPlannedLens, BriefingRefreshConfig,
     BriefingSemanticLens, BriefingUnassignedSource, PreparedBriefingRefreshSeed,
 };
+use newsly_domain::NEWS_NAMING_SAMPLE_SIZE;
 use newsly_providers::{
     BriefingCompositionGateway, BriefingCompositionGatewayError, BriefingCompositionSource,
 };
@@ -137,7 +138,7 @@ where
             let (mut ready, small) = split_ready_clusters(clusters, config.new_lens_min_items);
             rank_clusters(&mut ready);
             let mut packed =
-                pack_small_clusters(small, config.new_lens_min_items, config.news_window_max);
+                pack_small_clusters(small, config.new_lens_min_items, NEWS_NAMING_SAMPLE_SIZE);
             rank_clusters(&mut packed);
             ready.extend(packed);
             // Only the central bounded sample is shown to the naming/membership model.
@@ -153,7 +154,7 @@ where
             let names = name_clusters(
                 &ready,
                 config.max_news_lenses.saturating_sub(active_count),
-                config.news_window_max,
+                NEWS_NAMING_SAMPLE_SIZE,
                 |candidates| namer(candidates.to_vec()),
             )
             .await?;
@@ -165,6 +166,23 @@ where
                     .map(|name| naming_usage(name, gateway.naming_model_spec())),
             );
             usage.extend(names.failed_usage);
+            // Reserve the first supported theme of each proposal, including retries
+            // for failed siblings. Only confirmed mixed proposals free a slot.
+            let supported = |theme: &newsly_providers::BriefingLensName| {
+                theme.member_source_keys.len() >= config.new_lens_min_items
+            };
+            let reserved = names
+                .names
+                .iter()
+                .filter(|result| {
+                    result.as_ref().is_none_or(|review| {
+                        supported(&review.name)
+                            || review.second_look.as_ref().is_some_and(supported)
+                    })
+                })
+                .count();
+            let mut extra_slots =
+                (config.max_news_lenses - active_count).min(new_category_budget) - reserved;
             let mut names = names.names.into_iter();
             for cluster in ready {
                 let Some(generated) = names.next() else {
@@ -186,63 +204,57 @@ where
                     continue;
                 };
                 let shown =
-                    &cluster.candidates[..cluster.candidates.len().min(config.news_window_max)];
+                    &cluster.candidates[..cluster.candidates.len().min(NEWS_NAMING_SAMPLE_SIZE)];
                 generated
                     .name
-                    .validate_membership(
+                    .validate_review_membership(
+                        generated.second_look.as_ref(),
                         &shown
                             .iter()
                             .map(|candidate| composition_source(&candidate.pending))
                             .collect::<Vec<_>>(),
                     )
                     .map_err(SemanticLensPlanningError::InvalidMembership)?;
-                let members = shown
-                    .iter()
-                    .filter(|candidate| {
-                        generated
-                            .name
+                let mut targets = vec![None; shown.len()];
+                let themes = std::iter::once(generated.name)
+                    .chain(generated.second_look)
+                    .filter(supported);
+                for (index, theme) in themes.enumerate() {
+                    if index > 0 {
+                        if extra_slots == 0 {
+                            break;
+                        }
+                        extra_slots -= 1;
+                    }
+                    let key = unique_lens_key(&theme.key, &mut used_keys);
+                    let mut vectors = Vec::new();
+                    for (candidate, target) in shown.iter().zip(&mut targets) {
+                        if theme
                             .member_source_keys
                             .contains(&candidate.pending.source.source_key)
-                    })
-                    .collect::<Vec<_>>();
-                if members.len() < config.new_lens_min_items {
-                    assignments.extend(
-                        shown
-                            .iter()
-                            .map(|candidate| assignment(&candidate.pending, "misc".to_owned())),
-                    );
-                    continue;
+                        {
+                            *target = Some(key.clone());
+                            vectors.push(candidate.vector.clone());
+                        }
+                    }
+                    lenses.push(WorkingLens::new(
+                        key,
+                        theme.title,
+                        theme.deck,
+                        next_position,
+                        mean_vector(&vectors),
+                        vectors.len(),
+                        &centroid_model,
+                    ));
+                    next_position = next_position.saturating_add(1);
+                    active_count += 1;
                 }
-                let accepted_centroid = mean_vector(
-                    &members
-                        .iter()
-                        .map(|candidate| candidate.vector.clone())
-                        .collect::<Vec<_>>(),
-                );
-                let key = unique_lens_key(&generated.name.key, &mut used_keys);
-                let lens = WorkingLens::new(
-                    key.clone(),
-                    generated.name.title,
-                    generated.name.deck,
-                    next_position,
-                    accepted_centroid,
-                    members.len(),
-                    &centroid_model,
-                );
-                next_position = next_position.saturating_add(1);
-                active_count += 1;
-                for candidate in shown {
-                    let target = if generated
-                        .name
-                        .member_source_keys
-                        .contains(&candidate.pending.source.source_key)
-                    {
-                        key.clone()
-                    } else {
-                        "misc".to_owned()
-                    };
-                    assignments.push(assignment(&candidate.pending, target));
-                }
+                assignments.extend(shown.iter().zip(targets).map(|(candidate, target)| {
+                    assignment(
+                        &candidate.pending,
+                        target.unwrap_or_else(|| "misc".to_owned()),
+                    )
+                }));
                 // A new category is not part of this task's frozen Jev choices. Its
                 // unshown sources wait for the next task, including during onboarding.
                 for candidate in &cluster.candidates[shown.len()..] {
@@ -254,7 +266,6 @@ where
                         deferred_ids.insert(candidate.pending.pending_id);
                     }
                 }
-                lenses.push(lens);
             }
         }
 
@@ -501,7 +512,10 @@ fn pack_small_clusters(
         let seed_index = most_connected_cluster_index(&remaining);
         let mut group = remaining.remove(seed_index);
         while !remaining.is_empty() && group.candidates.len() < maximum {
-            let Some(index) = nearest_cluster_index(&group, &remaining, Some(maximum)) else {
+            // Two undersized clusters can exceed the sample together. Let them
+            // form a proposal and defer the unshown tail as for a large cluster.
+            let limit = (group.candidates.len() >= minimum).then_some(maximum);
+            let Some(index) = nearest_cluster_index(&group, &remaining, limit) else {
                 break;
             };
             group = group.merge(remaining.remove(index));
@@ -552,7 +566,7 @@ fn nearest_cluster_index(
     maximum: Option<usize>,
 ) -> Option<usize> {
     let mut best = None;
-    let mut best_score = -1.0;
+    let mut best_score = f64::NEG_INFINITY;
     for (index, candidate) in candidates.iter().enumerate() {
         if maximum
             .is_some_and(|maximum| base.candidates.len() + candidate.candidates.len() > maximum)
@@ -695,7 +709,7 @@ fn best_similarity_index<T>(
     candidate_vector: impl Fn(&T) -> &[f64],
 ) -> Option<(usize, f64)> {
     let mut best = None;
-    let mut best_score = -1.0;
+    let mut best_score = f64::NEG_INFINITY;
     for (index, candidate) in candidates.iter().enumerate() {
         let score = cosine(vector, candidate_vector(candidate));
         if score > best_score {
