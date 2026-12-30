@@ -5034,3 +5034,8 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 - **Status:** Integrated onto `art/onboarding-fixes` after design sign-off (including 0.6 s idle-turn ease-in).
 - **Scope:** `AuthenticationViewModel.swift`, `newslyApp.swift`, `LandingView.swift`, `DebugMenuView.swift`, `LoadingView.swift`, `InteractiveLogoView.swift`, `LogoMotion.swift`, `LogoSculptureGeometry.swift`, `OnboardingIntroStep.swift`, `OnboardingAggregatorsStep.swift`, `E2EVisualStateView.swift`, `scripts/ios_onboarding_audio_e2e.sh`, laws A14 and A15, and tests.
 - **Validation:** 913 `newslyTests` + 8/8 `LogoMotionTests` (with 0.6 s ease-in) + 20/20 `newslyUITests`, design-token and architecture guards, light/dark/Reduce Motion stills reviewed and signed off by design.
+
+### 2026-12-29 — `daneel/rss-coverage` — RSS discovery coverage
+
+- Reserve publication queries per eligible topic within five lanes and three searches each. Explicit format exclusions suppress fallback lanes. Overlap publisher validation with directory lookups, follow advertised RSS/Atom links through guarded HTTP, and pass only validated final URLs to selection. Prioritize distinct topic matches across up to ten ranked candidates before the worker keeps five.
+- Replayed synthetic search, feed, redirect, duplicate, empty-plan, format-restriction, and Hyperallergic `/latest/rss/` HTML/XML fixtures (261 provider tests passed).

@@ -33,7 +33,7 @@ const DEFAULT_REDDIT_USER_AGENT: &str = "Newsly/1.0 (onboarding discovery)";
 const DIRECTORY_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(super) const EXA_RESULTS_PER_QUERY: usize = 8;
-const MAX_LANE_QUERIES: usize = 3;
+pub(super) const MAX_LANE_QUERIES: usize = 3;
 const MAX_DIRECTORY_TERMS: usize = 4;
 const PODCASTS_PER_TERM: usize = 6;
 const MIN_PODCAST_EPISODES: u64 = 5;
@@ -160,7 +160,7 @@ impl OnboardingGateway {
             .buffered(MAX_DIRECTORY_TERMS)
             .collect::<Vec<_>>()
             .await;
-        super::balanced_web_results(groups, MAX_DIRECTORY_TERMS * PODCASTS_PER_TERM)
+        balanced_web_results(groups, MAX_DIRECTORY_TERMS * PODCASTS_PER_TERM)
     }
 
     async fn podcast_directory_term(&self, term: &str) -> Vec<WebResult> {
@@ -379,7 +379,7 @@ fn subreddit_result(community: RedditCommunity, term: &str) -> Option<WebResult>
 
 /// The lane's own queries, searched one by one. Search operators are dropped: the web index
 /// treats them as literal text, which is how whole lanes used to return nothing.
-fn lane_queries(lane: &OnboardingAudioLane) -> Vec<String> {
+pub(super) fn lane_queries(lane: &OnboardingAudioLane) -> Vec<String> {
     let mut queries = lane
         .queries
         .iter()
@@ -445,7 +445,7 @@ fn unique_terms(terms: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 /// Only URLs present in search evidence that explicitly identify a feed, never invented paths.
-fn explicit_feed_url(result: &WebResult) -> Option<String> {
+pub(super) fn explicit_feed_url(result: &WebResult) -> Option<String> {
     std::iter::once(result.url.as_str())
         .chain(
             result
@@ -461,9 +461,10 @@ fn explicit_feed_url(result: &WebResult) -> Option<String> {
                 return None;
             }
             let path = url.path().trim_end_matches('/').to_ascii_lowercase();
-            let explicit = path.rsplit_once('.').is_some_and(|(_, extension)| {
-                extension.eq_ignore_ascii_case("rss") || extension.eq_ignore_ascii_case("xml")
-            }) || path.ends_with("/feed")
+            let explicit = path
+                .rsplit_once('.')
+                .is_some_and(|(_, extension)| matches!(extension, "rss" | "xml" | "atom"))
+                || path.ends_with("/feed")
                 || path.ends_with("/rss")
                 || url.query_pairs().any(|(key, value)| {
                     matches!(key.as_ref(), "format" | "feed" | "vrtx")
@@ -471,6 +472,31 @@ fn explicit_feed_url(result: &WebResult) -> Option<String> {
                 });
             explicit.then(|| url.to_string())
         })
+}
+
+pub(super) fn balanced_web_results(groups: Vec<Vec<WebResult>>, limit: usize) -> Vec<WebResult> {
+    let mut groups = groups.into_iter().map(Vec::into_iter).collect::<Vec<_>>();
+    let mut selected = Vec::new();
+    let mut seen = HashSet::new();
+    loop {
+        let mut advanced = false;
+        for group in &mut groups {
+            for result in group.by_ref() {
+                if !seen.insert(result.url.trim().to_lowercase()) {
+                    continue;
+                }
+                selected.push(result);
+                advanced = true;
+                break;
+            }
+            if selected.len() >= limit {
+                return selected;
+            }
+        }
+        if !advanced {
+            return selected;
+        }
+    }
 }
 
 #[cfg(test)]

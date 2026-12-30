@@ -191,7 +191,10 @@ impl FeedValidator {
         .await
     }
 
-    async fn fetch(&self, raw_url: &str) -> Result<Option<PublicDocument>, FeedValidationError> {
+    pub(crate) async fn fetch(
+        &self,
+        raw_url: &str,
+    ) -> Result<Option<PublicDocument>, FeedValidationError> {
         match fetch_public(
             raw_url,
             REQUEST_TIMEOUT,
@@ -334,7 +337,9 @@ fn validated_feed_document_with_evidence(
     Some((validated, evidence))
 }
 
-fn parse_validated_feed_document(document: &PublicDocument) -> Option<(ValidatedFeed, Feed)> {
+pub(crate) fn parse_validated_feed_document(
+    document: &PublicDocument,
+) -> Option<(ValidatedFeed, Feed)> {
     if !has_feed_document_root(&document.body) {
         return None;
     }
@@ -503,7 +508,7 @@ fn entry_item_url(entry: &Entry) -> Option<String> {
         .or_else(|| safe_item_url(&entry.id))
 }
 
-fn readable_title(title: &Text) -> Option<String> {
+pub(crate) fn readable_title(title: &Text) -> Option<String> {
     let plain = if title.content_type.as_str() == "text/plain" {
         title.content.clone()
     } else {

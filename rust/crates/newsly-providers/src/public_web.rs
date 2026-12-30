@@ -142,6 +142,46 @@ fn normalize_text<'a>(nodes: impl IntoIterator<Item = &'a str>) -> String {
         .join(" ")
 }
 
+pub(crate) fn alternate_feed_urls(url: &PublicUrl, body: &[u8]) -> Vec<String> {
+    if body.len() > PAGE_BYTES {
+        return Vec::new();
+    }
+    let document = Html::parse_document(&String::from_utf8_lossy(body));
+    feed_links(url.as_url(), &document)
+}
+
+fn feed_links(base: &reqwest::Url, document: &Html) -> Vec<String> {
+    let mut seen = HashSet::new();
+    document
+        .select(&selector("link[href]"))
+        .filter(|link| {
+            link.value().attr("rel").is_some_and(|v| {
+                v.split_whitespace()
+                    .any(|v| v.eq_ignore_ascii_case("alternate"))
+            }) && link.value().attr("type").is_some_and(|v| {
+                matches!(
+                    v.split(';')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "application/rss+xml" | "application/atom+xml"
+                )
+            })
+        })
+        .filter_map(|link| {
+            let mut url = base.join(link.value().attr("href")?).ok()?;
+            url.set_fragment(None);
+            PublicUrl::parse(url.as_str())
+                .ok()
+                .map(|value| value.to_string())
+        })
+        .filter(|url| seen.insert(url.clone()))
+        .take(16)
+        .collect()
+}
+
 fn parse_page(url: &str, body: &str, max_chars: usize, html: bool) -> PublicWebPage {
     let mut page = PublicWebPage {
         url: url.to_owned(),
@@ -158,6 +198,7 @@ fn parse_page(url: &str, body: &str, max_chars: usize, html: bool) -> PublicWebP
             .next()
             .map(|e| normalize_text(e.text()));
         let base = reqwest::Url::parse(url).expect("validated URL");
+        page.feed_urls = feed_links(&base, &document);
         let mut seen = HashSet::new();
         for link in document.select(&selector("a[href], link[href]")) {
             let Some(target) = link
@@ -171,22 +212,6 @@ fn parse_page(url: &str, body: &str, max_chars: usize, html: bool) -> PublicWebP
             let mut target = target;
             target.set_fragment(None);
             let target = target.to_string();
-            if link.value().name() == "link"
-                && link.value().attr("rel").is_some_and(|v| {
-                    v.split_whitespace()
-                        .any(|v| v.eq_ignore_ascii_case("alternate"))
-                })
-                && link.value().attr("type").is_some_and(|v| {
-                    matches!(
-                        v.to_ascii_lowercase().as_str(),
-                        "application/rss+xml" | "application/atom+xml"
-                    )
-                })
-                && page.feed_urls.len() < 16
-                && !page.feed_urls.contains(&target)
-            {
-                page.feed_urls.push(target.clone());
-            }
             if page.links.len() < 64 && seen.insert(target.clone()) {
                 let title = normalize_text(link.text()).chars().take(240).collect();
                 page.links.push(PublicWebLink { url: target, title });

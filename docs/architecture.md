@@ -843,8 +843,14 @@ audio, and model operations execute outside transactions; persistence and task
 fan-out occur through fresh ownership-fenced transactions.
 
 Audio onboarding plans lanes by target, and each lane gathers evidence from the
-source that can ground it: feed lanes run one Exa search per planned query with a
-short text excerpt; podcast lanes add Apple's podcast directory (which carries
+source that can ground it. Web lanes persist up to three executable Exa queries
+each. Feed lanes reserve a query per eligible topic. In parallel with directory
+lookups, a shared six-second budget covers up to 18 public search hits and 18
+advertised RSS or Atom links, with six concurrent requests and at most four
+candidate URLs per host. Only strictly validated feeds reach publication
+selection. The worker takes up to five from the ranked shortlist after distinct
+topics have priority, reusing the same attempt's validation by exact URL.
+Podcast lanes add Apple's podcast directory (which carries
 RSS URLs) and resolve Apple Podcasts pages found on the web to their feeds;
 Reddit lanes use Reddit's own community search through app-only OAuth, since
 web search does not index reddit.com. One structured model call then selects
