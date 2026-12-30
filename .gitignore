@@ -42,7 +42,7 @@ static/
 
 # Visual artifacts; retain product and reference assets
 *.png
-!docs/assets/newsbuddy-hero.png
+!docs/assets/readme/*.png
 !docs/brand-exploration-2026-08/**/*.png
 docs/brand-exploration-2026-08/build_assets/
 !client/newsly/newsly/Assets.xcassets/**/*.png
