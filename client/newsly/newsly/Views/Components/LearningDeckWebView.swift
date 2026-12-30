@@ -149,6 +149,11 @@ enum LearningDeckNavigationPolicy {
             return .allow
         }
 
+        // Never bounce same-origin escapes (for example `/admin/` or sibling decks) out to Safari.
+        if !allowedURL.isFileURL, targetURL.newslySameOrigin(as: allowedURL) {
+            return .cancel
+        }
+
         if isMainFrame,
            navigationType == .linkActivated,
            let scheme = targetURL.scheme?.lowercased(),
@@ -161,20 +166,23 @@ enum LearningDeckNavigationPolicy {
 
     private static func isAllowedInDeck(targetURL: URL, allowedURL: URL) -> Bool {
         if allowedURL.isFileURL {
-            guard targetURL.isFileURL else { return false }
-            let targetPath = targetURL.standardizedFileURL.path
-            let allowedPath = allowedURL.standardizedFileURL.path
+            guard targetURL.isFileURL,
+                  let targetPath = normalizedContainedPath(for: targetURL.standardizedFileURL),
+                  let allowedPath = normalizedContainedPath(for: allowedURL.standardizedFileURL) else {
+                return false
+            }
             if targetPath == allowedPath {
                 return true
             }
-            let baseDir = allowedURL.standardizedFileURL.deletingLastPathComponent().path
+            let baseDir = (allowedPath as NSString).deletingLastPathComponent
             let prefix = baseDir.hasSuffix("/") ? baseDir : baseDir + "/"
             return targetPath.hasPrefix(prefix)
         }
 
         guard let scheme = targetURL.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
-              targetURL.newslySameOrigin(as: allowedURL) else {
+              targetURL.newslySameOrigin(as: allowedURL),
+              let targetPath = normalizedContainedPath(for: targetURL) else {
             return false
         }
 
@@ -182,9 +190,32 @@ enum LearningDeckNavigationPolicy {
             return true
         }
 
-        let targetPath = targetURL.standardized.path
         let basePrefix = allowedURL.newslyDeckBaseDirectoryPath
         return targetPath == basePrefix || targetPath.hasPrefix(basePrefix)
+    }
+
+    /// Rejects raw or percent-encoded path traversal (`..`, `%2e%2e`, `..%2f`, double-encoded
+    /// variants, backslashes, and NULs) before checking deck directory containment.
+    private static func normalizedContainedPath(for url: URL) -> String? {
+        var candidate = url.standardized.path
+        for _ in 0..<3 {
+            if candidate.contains("\\") || candidate.contains("\0") {
+                return nil
+            }
+            if candidate.split(separator: "/").contains("..") {
+                return nil
+            }
+            guard let decoded = candidate.removingPercentEncoding, decoded != candidate else {
+                break
+            }
+            candidate = decoded
+        }
+        if candidate.contains("\\")
+            || candidate.contains("\0")
+            || candidate.split(separator: "/").contains("..") {
+            return nil
+        }
+        return (candidate as NSString).standardizingPath
     }
 }
 
