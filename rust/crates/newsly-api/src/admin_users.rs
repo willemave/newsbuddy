@@ -16,10 +16,12 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use crate::admin_api_keys::{admin_login_redirect, escape_html, has_valid_admin_session};
+use crate::admin_shell::{ADMIN_CLOSE, AdminSection, admin_shell, fmt_count, fmt_time};
 use crate::error::ApiError;
 use crate::gateway::RouteOwnershipStamp;
 use crate::write_support::{internal_error, not_found};
 use crate::{AppState, request_id_from_headers};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 const MAX_DAILY_CAP: i32 = 1_000_000;
 
@@ -117,7 +119,7 @@ pub(super) async fn users_page(
         load_admin_users_snapshot(state.database.pool(), user_filter, event_filter, limit)
             .await
             .map_err(|error| internal_error(error, &request_id))?;
-    Ok(Html(render_users_page(&snapshot, &query)).into_response())
+    Ok(Html(render_users_page(&snapshot, &query, user_filter, limit)).into_response())
 }
 
 #[utoipa::path(
@@ -309,173 +311,278 @@ fn redirect_see_other(location: &'static str) -> Response {
     response
 }
 
-fn render_users_page(snapshot: &AdminUsersSnapshot, query: &AdminUsersQuery) -> String {
-    let mut html = crate::admin_shell::admin_shell("Users & Daily Caps");
-    html.push_str("<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/users\">Users &amp; Caps</a> · <a href=\"/admin/api-keys\">API Keys</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/vendor-usage\">Usage</a> · <a href=\"/admin/logs\">Logs</a></nav><h1>Users, Activity &amp; Daily Caps</h1>");
+/// The four capped features, in display order: column label, form field, global limit,
+/// per-user override, and today's usage.
+struct CapColumn {
+    label: &'static str,
+    field: &'static str,
+    global: i32,
+}
 
+fn cap_columns(settings: &newsly_db::AppRateLimitSettings) -> [CapColumn; 4] {
+    [
+        CapColumn {
+            label: "Decks",
+            field: "daily_learning_decks_limit",
+            global: settings.daily_learning_decks_limit,
+        },
+        CapColumn {
+            label: "Audio",
+            field: "daily_audio_episodes_limit",
+            global: settings.daily_audio_episodes_limit,
+        },
+        CapColumn {
+            label: "Chat turns",
+            field: "daily_chat_turns_limit",
+            global: settings.daily_chat_turns_limit,
+        },
+        CapColumn {
+            label: "Transcriptions",
+            field: "daily_transcriptions_limit",
+            global: settings.daily_transcriptions_limit,
+        },
+    ]
+}
+
+fn user_caps(user: &newsly_db::AdminUserOverviewRow) -> [(i64, Option<i32>); 4] {
+    [
+        (user.today_decks, user.override_decks_limit),
+        (
+            user.today_audio_episodes,
+            user.override_audio_episodes_limit,
+        ),
+        (user.today_chat_turns, user.override_chat_turns_limit),
+        (
+            user.today_transcriptions,
+            user.override_transcriptions_limit,
+        ),
+    ]
+}
+
+fn render_users_page(
+    snapshot: &AdminUsersSnapshot,
+    query: &AdminUsersQuery,
+    user_filter: Option<i64>,
+    activity_limit: i64,
+) -> String {
+    let mut html = admin_shell("Users & caps", Some(AdminSection::Users));
+    // The overview query returns at most 250 accounts, most recently active first.
+    let scope = match (user_filter, snapshot.users.len()) {
+        (Some(id), _) => format!("Account #{id}. <a href=\"/admin/users\">Show all accounts</a>."),
+        (None, 1) => "1 account.".to_owned(),
+        (None, 250) => "The 250 most recently active accounts.".to_owned(),
+        (None, count) => format!("{count} accounts."),
+    };
+    let _ = write!(
+        html,
+        "<main><div class=\"head\"><div><h1>Users &amp; caps</h1><p class=\"lede\">{scope} Today's usage counts from midnight UTC.</p></div>\
+         <label class=\"muted\" style=\"display:flex;flex-direction:column;gap:.2rem;font-size:12px\">Find a user<input id=\"user-search\" type=\"search\" placeholder=\"Name, email or #id\" autocomplete=\"off\"></label></div>"
+    );
     match query.saved.as_deref() {
-        Some("global") => html.push_str("<p><strong>Saved global daily caps.</strong></p>"),
+        Some("global") => {
+            html.push_str(
+                "<p class=\"notice\" role=\"status\">Saved the default daily limits.</p>",
+            );
+        }
         Some("user") => {
-            html.push_str("<p><strong>Saved per-user daily cap overrides.</strong></p>");
+            html.push_str(
+                "<p class=\"notice\" role=\"status\">Saved this user's daily limits.</p>",
+            );
         }
         _ => {}
     }
 
     render_global_caps_section(&mut html, &snapshot.settings);
     render_users_table(&mut html, snapshot);
-    render_recent_activity_section(&mut html, snapshot, query);
-    html.push_str("</main></body></html>");
+    render_recent_activity_section(&mut html, snapshot, query, activity_limit);
+    html.push_str(
+        "</main><script>(()=>{const input=document.getElementById('user-search');const rows=[...document.querySelectorAll('tr[data-user]')];input.addEventListener('input',()=>{const q=input.value.trim().toLowerCase();const id=q.match(/^#(\\d+)$/);rows.forEach(r=>{const key=r.dataset.user;r.hidden=q!==''&&(id?key.split(' ')[0]!==id[1]:!key.includes(q))})})})();</script>",
+    );
+    html.push_str(ADMIN_CLOSE);
     html
 }
 
 fn render_global_caps_section(html: &mut String, settings: &newsly_db::AppRateLimitSettings) {
+    html.push_str("<section class=\"panel\"><h2 style=\"margin-top:0\">Default daily limits</h2><form class=\"inline\" method=\"post\" action=\"/admin/users/rate-limits\">");
+    for column in cap_columns(settings) {
+        let _ = write!(
+            html,
+            "<label>{}<input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"{}\" value=\"{}\" required></label>",
+            column.label, column.field, column.global
+        );
+    }
     let _ = write!(
         html,
-        "<section><h2>Global daily caps (per user, UTC day)</h2>\
-         <p>Default per-user cap (<code>0</code> disables a feature for users without a per-user override). Last updated: {}</p>\
-         <form method=\"post\" action=\"/admin/users/rate-limits\">\
-         <label>Learning Decks / day <input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_learning_decks_limit\" value=\"{}\" required></label>\
-         <label>Audio Episodes / day <input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_audio_episodes_limit\" value=\"{}\" required></label>\
-         <label>Chat Turns / day <input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_chat_turns_limit\" value=\"{}\" required></label>\
-         <label>Transcriptions (attempts) / day <input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_transcriptions_limit\" value=\"{}\" required></label>\
-         <button type=\"submit\">Save global caps</button>\
-         </form></section>",
-        settings.updated_at.to_rfc3339(),
-        settings.daily_learning_decks_limit,
-        settings.daily_audio_episodes_limit,
-        settings.daily_chat_turns_limit,
-        settings.daily_transcriptions_limit,
+        "<button type=\"submit\">Save default limits</button></form><p class=\"muted\" style=\"margin:.75rem 0 0\">Each user gets these per UTC day unless they have their own limit. 0 turns a feature off. Transcriptions count attempts. Last changed {}.</p></section>",
+        fmt_time(settings.updated_at)
     );
 }
 
 fn render_users_table(html: &mut String, snapshot: &AdminUsersSnapshot) {
-    let settings = &snapshot.settings;
-    html.push_str("<h2>Users &amp; today's usage (UTC)</h2><table><thead><tr><th>User</th><th>Status</th><th>Last active</th><th>Today (Decks / Audio / Chat / Transcriptions attempts)</th><th>7d / Saves / Sources</th><th>Per-user overrides (blank = default)</th></tr></thead><tbody>");
-    for user in &snapshot.users {
-        let eff_decks = user
-            .override_decks_limit
-            .unwrap_or(settings.daily_learning_decks_limit);
-        let eff_audio = user
-            .override_audio_episodes_limit
-            .unwrap_or(settings.daily_audio_episodes_limit);
-        let eff_chat = user
-            .override_chat_turns_limit
-            .unwrap_or(settings.daily_chat_turns_limit);
-        let eff_trans = user
-            .override_transcriptions_limit
-            .unwrap_or(settings.daily_transcriptions_limit);
-        let status_parts = [
-            if user.is_active { "active" } else { "inactive" },
-            if user.has_completed_onboarding {
-                "onboarded"
-            } else {
-                "onboarding"
-            },
-            if user.is_admin { "admin" } else { "user" },
-        ]
-        .join(" · ");
-        let last_active = user
-            .last_activity_at
-            .map_or_else(|| "never".to_owned(), |ts| ts.to_rfc3339());
-        let name_line = user
-            .full_name
-            .as_deref()
-            .filter(|name| !name.trim().is_empty())
-            .map_or_else(String::new, |name| {
-                format!("<br><small>{}</small>", escape_html(name))
-            });
-
+    let columns = cap_columns(&snapshot.settings);
+    html.push_str("<h2>Accounts</h2><div class=\"table-wrap\"><table><thead><tr><th>User</th><th>Status</th><th>Last active</th>");
+    for column in &columns {
         let _ = write!(
             html,
-            "<tr>\
-             <td><a href=\"/admin/users?user_id={}\">#{} {}</a>{}</td>\
-             <td>{}<br><small>joined {}</small></td>\
-             <td>{}</td>\
-             <td>Decks: {}/{}<br>Audio: {}/{}<br>Chat: {}/{}<br>Transc: {}/{}</td>\
-             <td>7d: {}<br>Saves: {}<br>Sources: {}</td>\
-             <td><form method=\"post\" action=\"/admin/users/{}/rate-limits\">\
-               D:<input style=\"width:4.5rem\" type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_learning_decks_limit\" value=\"{}\" placeholder=\"{}\">\
-               A:<input style=\"width:4.5rem\" type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_audio_episodes_limit\" value=\"{}\" placeholder=\"{}\"><br>\
-               C:<input style=\"width:4.5rem\" type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_chat_turns_limit\" value=\"{}\" placeholder=\"{}\">\
-               T:<input style=\"width:4.5rem\" type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"daily_transcriptions_limit\" value=\"{}\" placeholder=\"{}\">\
-               <button type=\"submit\">Save</button>\
-             </form></td>\
-             </tr>",
-            user.user_id,
-            user.user_id,
-            escape_html(&user.email),
-            name_line,
-            status_parts,
-            user.created_at.format("%Y-%m-%d"),
-            escape_html(&last_active),
-            user.today_decks,
-            eff_decks,
-            user.today_audio_episodes,
-            eff_audio,
-            user.today_chat_turns,
-            eff_chat,
-            user.today_transcriptions,
-            eff_trans,
-            user.events_7d,
-            user.saved_count,
-            user.active_sources_count,
-            user.user_id,
-            opt_i32_value(user.override_decks_limit),
-            settings.daily_learning_decks_limit,
-            opt_i32_value(user.override_audio_episodes_limit),
-            settings.daily_audio_episodes_limit,
-            opt_i32_value(user.override_chat_turns_limit),
-            settings.daily_chat_turns_limit,
-            opt_i32_value(user.override_transcriptions_limit),
-            settings.daily_transcriptions_limit,
+            "<th class=\"num\">{}<br><small>today</small></th>",
+            column.label
         );
     }
-    html.push_str("</tbody></table>");
+    html.push_str("<th class=\"num\">Events<br><small>7 days</small></th><th class=\"num\">Saved</th><th class=\"num\">Sources</th><th>Limits</th></tr></thead><tbody>");
+    for user in &snapshot.users {
+        render_user_row(html, user, &columns);
+    }
+    if snapshot.users.is_empty() {
+        html.push_str("<tr><td colspan=\"11\" class=\"empty\">No users match.</td></tr>");
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn render_user_row(
+    html: &mut String,
+    user: &newsly_db::AdminUserOverviewRow,
+    columns: &[CapColumn; 4],
+) {
+    let name = user
+        .full_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty());
+    let search_key = format!(
+        "{} {} {}",
+        user.user_id,
+        user.email.to_lowercase(),
+        name.unwrap_or_default().to_lowercase()
+    );
+    let mut pills = Vec::new();
+    if !user.is_active {
+        pills.push("<span class=\"pill bad\">inactive</span>");
+    }
+    if !user.has_completed_onboarding {
+        pills.push("<span class=\"pill warn\">onboarding</span>");
+    }
+    if user.is_admin {
+        pills.push("<span class=\"pill\">admin</span>");
+    }
+    if pills.is_empty() {
+        pills.push("<span class=\"pill ok\">active</span>");
+    }
+    let last_active = user
+        .last_activity_at
+        .map_or_else(|| "<span class=\"muted\">never</span>".to_owned(), fmt_time);
+    let title = name.map_or_else(
+        || escape_html(&user.email),
+        |name| {
+            format!(
+                "{}<br><small>{}</small>",
+                escape_html(name),
+                escape_html(&user.email)
+            )
+        },
+    );
+    let _ = write!(
+        html,
+        "<tr data-user=\"{}\"><td><a href=\"/admin/users?user_id={}\">{title}</a> <small>#{}</small></td><td>{}<br><small>joined {}</small></td><td class=\"nowrap\">{last_active}</td>",
+        escape_html(&search_key),
+        user.user_id,
+        user.user_id,
+        pills.join(" "),
+        user.created_at.format("%b %-d, %Y"),
+    );
+    for (column, (used, custom)) in columns.iter().zip(user_caps(user)) {
+        let limit = custom.unwrap_or(column.global);
+        // A zero limit with no use is a feature switched off, not a user over their cap.
+        let class = if limit == 0 && used == 0 {
+            " muted"
+        } else if i64::from(limit) <= used {
+            " over"
+        } else if used * 5 >= i64::from(limit) * 4 {
+            " near"
+        } else {
+            ""
+        };
+        let marker = if custom.is_some() {
+            " <small title=\"Custom limit for this user\">custom</small>"
+        } else {
+            ""
+        };
+        let _ = write!(
+            html,
+            "<td class=\"num\"><span class=\"{}\">{}</span> <small>/ {}</small>{marker}</td>",
+            class.trim(),
+            fmt_count(used),
+            fmt_count(i64::from(limit)),
+        );
+    }
+    let _ = write!(
+        html,
+        "<td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td><details><summary>Edit</summary><form method=\"post\" action=\"/admin/users/{}/rate-limits\" style=\"display:grid;gap:.4rem;min-width:11rem\">",
+        fmt_count(user.events_7d),
+        fmt_count(user.saved_count),
+        fmt_count(user.active_sources_count),
+        user.user_id,
+    );
+    for (column, (_, custom)) in columns.iter().zip(user_caps(user)) {
+        let _ = write!(
+            html,
+            "<label style=\"display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:12px;color:var(--muted)\">{}<input type=\"number\" min=\"0\" max=\"{MAX_DAILY_CAP}\" name=\"{}\" value=\"{}\" placeholder=\"{}\"></label>",
+            column.label,
+            column.field,
+            opt_i32_value(custom),
+            column.global,
+        );
+    }
+    html.push_str("<small>Leave blank to use the default.</small><button type=\"submit\">Save limits</button></form></details></td></tr>");
 }
 
 fn render_recent_activity_section(
     html: &mut String,
     snapshot: &AdminUsersSnapshot,
     query: &AdminUsersQuery,
+    limit: i64,
 ) {
     let _ = write!(
         html,
-        "<h2>Recent user activity</h2>\
-         <form method=\"get\" action=\"/admin/users\">\
-         User ID: <input style=\"width:6rem\" name=\"user_id\" value=\"{}\">\
-         Event: <input style=\"width:14rem\" name=\"event_type\" value=\"{}\" placeholder=\"chat_turn, learning_deck_created...\">\
-         Limit: <input style=\"width:5rem\" name=\"limit\" value=\"{}\">\
-         <button type=\"submit\">Filter</button> <a href=\"/admin/users\">Reset</a>\
+        "<h2>Recent activity</h2>\
+         <form class=\"filters\" method=\"get\" action=\"/admin/users\">\
+         <label>User ID<input name=\"user_id\" value=\"{}\" inputmode=\"numeric\" size=\"6\" placeholder=\"Any\"></label>\
+         <label>Event<input name=\"event_type\" value=\"{}\" placeholder=\"Any\"></label>\
+         <label>Show<input type=\"number\" min=\"1\" max=\"500\" name=\"limit\" value=\"{limit}\"></label>\
+         <button type=\"submit\">Apply filters</button><a class=\"button quiet\" href=\"/admin/users\">Clear</a>\
          </form>\
-         <table><thead><tr><th>Time (UTC)</th><th>User</th><th>Event</th><th>Resource</th><th>Detail</th></tr></thead><tbody>",
+         <div class=\"table-wrap\"><table><thead><tr><th>When</th><th>User</th><th>Event</th><th>Resource</th><th>Detail</th></tr></thead><tbody>",
         escape_html(query.user_id.as_deref().unwrap_or("")),
         escape_html(query.event_type.as_deref().unwrap_or("")),
-        escape_html(query.limit.as_deref().unwrap_or("100")),
     );
     for event in &snapshot.recent_activity {
-        let detail_text = if event.detail.is_object()
-            && event
-                .detail
-                .as_object()
-                .is_some_and(serde_json::Map::is_empty)
-        {
-            String::new()
-        } else {
-            event.detail.to_string()
+        let detail_text = match &event.detail {
+            serde_json::Value::Object(map) if map.is_empty() => String::new(),
+            serde_json::Value::Null => String::new(),
+            detail => detail.to_string(),
         };
+        let user = event
+            .user_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&event.user_email);
         let _ = write!(
             html,
-            "<tr><td>{}</td><td><a href=\"/admin/users?user_id={}\">#{} {}</a></td><td><code>{}</code></td><td>{}</td><td><pre>{}</pre></td></tr>",
-            event.created_at.to_rfc3339(),
+            "<tr><td class=\"nowrap\">{}</td><td><a href=\"/admin/users?user_id={}\">{}</a></td><td><a class=\"mono\" href=\"/admin/users?event_type={}\">{}</a></td><td class=\"mono\">{}</td><td class=\"mono clip\" title=\"{}\">{}</td></tr>",
+            fmt_time(event.created_at),
             event.user_id,
-            event.user_id,
-            escape_html(&event.user_email),
+            escape_html(user),
+            utf8_percent_encode(&event.event_type, NON_ALPHANUMERIC),
             escape_html(&event.event_type),
             escape_html(event.resource_id.as_deref().unwrap_or("")),
             escape_html(&detail_text),
+            escape_html(&detail_text),
         );
     }
-    html.push_str("</tbody></table>");
+    if snapshot.recent_activity.is_empty() {
+        html.push_str(
+            "<tr><td colspan=\"5\" class=\"empty\">No activity matches these filters.</td></tr>",
+        );
+    }
+    html.push_str("</tbody></table></div>");
 }
 
 fn opt_i32_value(value: Option<i32>) -> String {

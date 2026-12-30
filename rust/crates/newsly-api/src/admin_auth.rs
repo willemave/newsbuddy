@@ -37,7 +37,7 @@ pub(super) async fn login_page(
 ) -> Result<Response, ApiError> {
     let mut response = Html(format!(
         "{}{}",
-        crate::admin_shell::admin_shell("Newsly Operator Login"),
+        crate::admin_shell::admin_shell("Sign in", None),
         ADMIN_LOGIN_PAGE
     ))
     .into_response();

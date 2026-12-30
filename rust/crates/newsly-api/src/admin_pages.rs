@@ -7,12 +7,15 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use newsly_db::{
-    AdminDashboardSnapshot, AdminFeedbackRow, AdminVendorUsageFilter, AdminVendorUsageSnapshot,
-    list_admin_feedback, load_admin_dashboard, load_admin_vendor_usage,
+    AdminDashboardSnapshot, AdminFeedbackRow, AdminProviderCostRow, AdminRecentFailureRow,
+    AdminVendorUsageDailyRow, AdminVendorUsageFilter, AdminVendorUsageRow,
+    AdminVendorUsageSnapshot, list_admin_feedback, load_admin_dashboard, load_admin_vendor_usage,
 };
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 
 use crate::admin_api_keys::{admin_login_redirect, escape_html, has_valid_admin_session};
+use crate::admin_shell::{ADMIN_CLOSE, AdminSection, admin_shell, fmt_count, fmt_time, fmt_usd};
 use crate::error::ApiError;
 use crate::gateway::RouteOwnershipStamp;
 use crate::write_support::internal_error;
@@ -189,8 +192,86 @@ fn parse_date(value: Option<&str>, end_of_day: bool) -> Option<DateTime<Utc>> {
     ))
 }
 
+/// One cost cell for the web UI. A total is only exact when every call is priced;
+/// otherwise the priced subtotal is a lower bound and the unpriced count is shown.
+struct CostCell {
+    cost: Option<f64>,
+    known_cost: f64,
+    public_list_estimate: f64,
+    provider_estimate: f64,
+    non_billable_records: i64,
+    unpriced_records: i64,
+}
+
+impl CostCell {
+    fn amount(&self) -> String {
+        match self.cost {
+            Some(cost) => fmt_usd(cost),
+            // Nothing priced yet: a "≥ $0.00" bound says nothing, so say unknown.
+            None if self.known_cost == 0.0 => "Unknown".to_owned(),
+            None => format!("≥ {}", fmt_usd(self.known_cost)),
+        }
+    }
+
+    fn note(&self) -> String {
+        if self.unpriced_records > 0 {
+            format!("{} calls unpriced", fmt_count(self.unpriced_records))
+        } else {
+            String::new()
+        }
+    }
+
+    fn title(&self) -> String {
+        escape_html(&newsly_db::render_vendor_usage_cost(
+            self.cost,
+            self.known_cost,
+            self.public_list_estimate,
+            self.provider_estimate,
+            self.non_billable_records,
+            self.unpriced_records,
+        ))
+    }
+
+    fn cell(&self) -> String {
+        let note = self.note();
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            format!("<br><small>{note}</small>")
+        };
+        format!(
+            "<td class=\"num\" title=\"{}\">{}{note}</td>",
+            self.title(),
+            self.amount()
+        )
+    }
+}
+
+macro_rules! cost_cell {
+    ($row:expr) => {
+        CostCell {
+            cost: $row.cost_usd,
+            known_cost: $row.known_cost_usd,
+            public_list_estimate: $row.public_list_estimate_usd,
+            provider_estimate: $row.provider_estimate_usd,
+            non_billable_records: $row.non_billable_record_count,
+            unpriced_records: $row.unpriced_call_count,
+        }
+    };
+}
+
+const DASHBOARD_RANGES: [(&str, &str); 4] = [
+    ("24h", "24 hours"),
+    ("7d", "7 days"),
+    ("30d", "30 days"),
+    ("all", "All time"),
+];
+
+/// Task statuses in lifecycle order; unknown statuses follow alphabetically.
+const STATUS_ORDER: [&str; 4] = ["pending", "processing", "failed", "completed"];
+
 fn render_dashboard(snapshot: &AdminDashboardSnapshot, range: &str) -> String {
-    let mut html = crate::admin_shell::admin_shell("Dashboard");
+    let mut html = admin_shell("Dashboard", Some(AdminSection::Dashboard));
     let total_content = snapshot
         .content_counts
         .iter()
@@ -201,203 +282,389 @@ fn render_dashboard(snapshot: &AdminDashboardSnapshot, range: &str) -> String {
         .iter()
         .map(|row| row.count)
         .sum::<i64>();
+    let range_label = DASHBOARD_RANGES
+        .iter()
+        .find(|(key, _)| *key == range)
+        .map_or(range, |(_, label)| label);
+    let spend = total_spend(&snapshot.provider_costs);
+    let failures = snapshot.recent_failures.len();
+    let failure_label = if failures >= 30 {
+        "30+".to_owned()
+    } else {
+        failures.to_string()
+    };
+
+    html.push_str("<main><div class=\"head\"><div><h1>Dashboard</h1><p class=\"lede\">Counts for the selected window. Queue state, spend and failures use their own fixed windows.</p></div><div class=\"seg\" role=\"group\" aria-label=\"Window\">");
+    for (key, label) in DASHBOARD_RANGES {
+        let current = if key == range {
+            " aria-current=\"true\""
+        } else {
+            ""
+        };
+        let _ = write!(html, "<a href=\"?stats_range={key}\"{current}>{label}</a>");
+    }
     let _ = write!(
         html,
-        "<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/users\">Users &amp; Caps</a> · <a href=\"/admin/api-keys\">API Keys</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/vendor-usage\">Usage</a> · <a href=\"/admin/logs\">Logs</a></nav><h1>Newsly Admin</h1><p>Selected window: <strong>{range}</strong> — <a href=\"?stats_range=24h\">24h</a> · <a href=\"?stats_range=7d\">7d</a> · <a href=\"?stats_range=30d\">30d</a> · <a href=\"?stats_range=all\">all</a></p><section class=\"cards\"><div><strong>{total_content}</strong><span>Content rows</span></div><div><strong>{total_tasks}</strong><span>Tasks</span></div><div><strong>{}</strong><span>Active users</span></div><div><strong>{}</strong><span>Onboarded</span></div></section>",
-        snapshot.user_stats.active_users, snapshot.user_stats.onboarding_completed,
+        "</div></div><section class=\"stats\">\
+         <div class=\"stat\"><b>{}</b><span>Active users · {} onboarded</span></div>\
+         <div class=\"stat\"><b>{}</b><span>Content added · {range_label}</span></div>\
+         <div class=\"stat\"><b>{}</b><span>Tasks created · {range_label}</span></div>\
+         <div class=\"stat{}\"><b>{failure_label}</b><span>Failed tasks · last 24 hours</span></div>\
+         <div class=\"stat\" title=\"{}\"><b>{}</b><span>Provider spend · last 30 days{}</span></div>\
+         </section>",
+        fmt_count(snapshot.user_stats.active_users),
+        fmt_count(snapshot.user_stats.onboarding_completed),
+        fmt_count(total_content),
+        fmt_count(total_tasks),
+        if failures > 0 { " alert" } else { "" },
+        spend.title(),
+        spend.amount(),
+        if spend.unpriced_records > 0 {
+            format!(" · {}", spend.note())
+        } else {
+            String::new()
+        },
     );
-    html.push_str("<h2>Content</h2>");
+
+    html.push_str("<div class=\"grid2\"><div><h2>Content by type</h2>");
     render_counts(
         &mut html,
+        "Type",
         snapshot
             .content_counts
             .iter()
             .map(|row| (&row.label, row.count)),
     );
-    html.push_str("<h2>Tasks</h2>");
+    html.push_str("</div><div><h2>Tasks by status</h2>");
     render_counts(
         &mut html,
+        "Status",
         snapshot
             .task_counts
             .iter()
             .map(|row| (&row.label, row.count)),
     );
-    html.push_str("<h2>Queue state</h2><table><thead><tr><th>Queue</th><th>Status</th><th>Count</th></tr></thead><tbody>");
-    for row in &snapshot.queue_counts {
-        let _ = write!(
-            html,
-            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
-            escape_html(&row.queue_name),
-            escape_html(&row.status),
-            row.count
-        );
-    }
-    html.push_str("</tbody></table><h2>Provider cost (30 days)</h2><table><thead><tr><th>Provider</th><th>Rows</th><th>Requests</th><th>Cost</th></tr></thead><tbody>");
-    for row in &snapshot.provider_costs {
-        let _ = write!(
-            html,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-            escape_html(&row.provider),
-            row.row_count,
-            row.request_count,
-            render_usage_cost(
-                row.cost_usd,
-                row.known_cost_usd,
-                row.public_list_estimate_usd,
-                row.provider_estimate_usd,
-                row.non_billable_record_count,
-                row.unpriced_call_count
-            )
-        );
-    }
-    html.push_str("</tbody></table><h2>Recent task failures</h2>");
-    for row in &snapshot.recent_failures {
-        let _ = write!(
-            html,
-            "<article><h3>#{} {} / {}</h3><p>{}</p><pre>{}</pre></article>",
-            row.id,
-            escape_html(&row.queue_name),
-            escape_html(&row.task_type),
-            row.created_at.to_rfc3339(),
-            escape_html(row.error_message.as_deref().unwrap_or("No error message"))
-        );
-    }
-    html.push_str("</main></body></html>");
+    html.push_str("</div></div>");
+
+    render_queue_state(&mut html, snapshot);
+
+    render_provider_costs(&mut html, &snapshot.provider_costs);
+    render_recent_failures(&mut html, &snapshot.recent_failures);
+    html.push_str("</main>");
+    html.push_str(ADMIN_CLOSE);
     html
 }
 
-fn render_counts<'a>(html: &mut String, rows: impl Iterator<Item = (&'a String, i64)>) {
-    html.push_str("<table><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody>");
-    for (label, count) in rows {
+fn total_spend(rows: &[AdminProviderCostRow]) -> CostCell {
+    rows.iter().fold(
+        CostCell {
+            cost: Some(0.0),
+            known_cost: 0.0,
+            public_list_estimate: 0.0,
+            provider_estimate: 0.0,
+            non_billable_records: 0,
+            unpriced_records: 0,
+        },
+        |mut total, row| {
+            total.cost = total.cost.zip(row.cost_usd).map(|(a, b)| a + b);
+            total.known_cost += row.known_cost_usd;
+            total.public_list_estimate += row.public_list_estimate_usd;
+            total.provider_estimate += row.provider_estimate_usd;
+            total.non_billable_records += row.non_billable_record_count;
+            total.unpriced_records += row.unpriced_call_count;
+            total
+        },
+    )
+}
+
+fn render_provider_costs(html: &mut String, rows: &[AdminProviderCostRow]) {
+    html.push_str("<h2>Provider cost · last 30 days</h2><div class=\"table-wrap\"><table><thead><tr><th>Provider</th><th class=\"num\">Records</th><th class=\"num\">Requests</th><th class=\"num\">Cost</th></tr></thead><tbody>");
+    for row in rows {
         let _ = write!(
             html,
-            "<tr><td>{}</td><td>{count}</td></tr>",
-            escape_html(label)
+            "<tr><td><a href=\"/admin/vendor-usage?provider={}\">{}</a></td><td class=\"num\">{}</td><td class=\"num\">{}</td>{}</tr>",
+            utf8_percent_encode(&row.provider, NON_ALPHANUMERIC),
+            escape_html(&row.provider),
+            fmt_count(row.row_count),
+            fmt_count(row.request_count),
+            cost_cell!(row).cell(),
         );
     }
-    html.push_str("</tbody></table>");
+    if rows.is_empty() {
+        html.push_str("<tr><td colspan=\"4\" class=\"empty\">No provider calls in the last 30 days.</td></tr>");
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn render_recent_failures(html: &mut String, rows: &[AdminRecentFailureRow]) {
+    html.push_str("<h2>Failed tasks · last 24 hours</h2><div class=\"table-wrap\"><table><thead><tr><th>When</th><th>Task</th><th>Queue</th><th>Error</th></tr></thead><tbody>");
+    for row in rows {
+        let message = row.error_message.as_deref().unwrap_or("No error message");
+        let first_line = message.lines().next().unwrap_or_default();
+        let detail = if message.trim() == first_line.trim() {
+            format!("<span class=\"mono\">{}</span>", escape_html(first_line))
+        } else {
+            format!(
+                "<details><summary class=\"mono\">{}</summary><pre>{}</pre></details>",
+                escape_html(first_line),
+                escape_html(message)
+            )
+        };
+        let _ = write!(
+            html,
+            "<tr><td class=\"nowrap\">{}</td><td><span class=\"mono\">{}</span><br><small>#{}</small></td><td>{}</td><td>{detail}</td></tr>",
+            fmt_time(row.created_at),
+            escape_html(&row.task_type),
+            row.id,
+            escape_html(&row.queue_name),
+        );
+    }
+    if rows.is_empty() {
+        html.push_str(
+            "<tr><td colspan=\"4\" class=\"empty\">No failed tasks in the last 24 hours.</td></tr>",
+        );
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn render_queue_state(html: &mut String, snapshot: &AdminDashboardSnapshot) {
+    let mut statuses: Vec<&str> = Vec::new();
+    for row in &snapshot.queue_counts {
+        if !statuses.contains(&row.status.as_str()) {
+            statuses.push(&row.status);
+        }
+    }
+    statuses.sort_by_key(|status| {
+        (
+            STATUS_ORDER
+                .iter()
+                .position(|known| known == status)
+                .unwrap_or(STATUS_ORDER.len()),
+            *status,
+        )
+    });
+    let mut queues: Vec<&str> = Vec::new();
+    for row in &snapshot.queue_counts {
+        if !queues.contains(&row.queue_name.as_str()) {
+            queues.push(&row.queue_name);
+        }
+    }
+    queues.sort_unstable();
+
+    html.push_str(
+        "<h2>Queues · all time</h2><div class=\"table-wrap\"><table><thead><tr><th>Queue</th>",
+    );
+    for status in &statuses {
+        let _ = write!(html, "<th class=\"num\">{}</th>", escape_html(status));
+    }
+    html.push_str("</tr></thead><tbody>");
+    for queue in &queues {
+        let _ = write!(html, "<tr><td>{}</td>", escape_html(queue));
+        for status in &statuses {
+            let count = snapshot
+                .queue_counts
+                .iter()
+                .find(|row| row.queue_name == *queue && row.status == *status)
+                .map_or(0, |row| row.count);
+            let class = match (*status, count) {
+                (_, 0) => " muted",
+                ("failed", _) => " over",
+                ("pending" | "processing", _) => " near",
+                _ => "",
+            };
+            let _ = write!(html, "<td class=\"num{class}\">{}</td>", fmt_count(count));
+        }
+        html.push_str("</tr>");
+    }
+    if queues.is_empty() {
+        html.push_str("<tr><td class=\"empty\">No tasks yet.</td></tr>");
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn render_counts<'a>(
+    html: &mut String,
+    label: &str,
+    rows: impl Iterator<Item = (&'a String, i64)>,
+) {
+    let _ = write!(
+        html,
+        "<div class=\"table-wrap\"><table><thead><tr><th>{label}</th><th class=\"num\">Count</th></tr></thead><tbody>"
+    );
+    let mut empty = true;
+    for (label, count) in rows {
+        empty = false;
+        let _ = write!(
+            html,
+            "<tr><td>{}</td><td class=\"num\">{}</td></tr>",
+            escape_html(label),
+            fmt_count(count)
+        );
+    }
+    if empty {
+        html.push_str("<tr><td colspan=\"2\" class=\"empty\">Nothing in this window.</td></tr>");
+    }
+    html.push_str("</tbody></table></div>");
 }
 
 fn render_feedback(rows: &[AdminFeedbackRow]) -> String {
-    let mut html = crate::admin_shell::admin_shell("Feedback");
-    html.push_str("<main><p><a href=\"/admin/\">Dashboard</a></p><h1>User feedback</h1>");
+    let mut html = admin_shell("Feedback", Some(AdminSection::Feedback));
+    let _ = write!(
+        html,
+        "<main><div class=\"head\"><div><h1>Feedback</h1><p class=\"lede\">The newest {} messages people sent from the app.</p></div></div><div class=\"table-wrap\"><table><thead><tr><th>When</th><th>From</th><th>Message</th><th>App</th></tr></thead><tbody>",
+        rows.len()
+    );
     for row in rows {
-        let user = row
+        let name = row
             .full_name
             .as_deref()
+            .filter(|name| !name.trim().is_empty())
             .or(row.email.as_deref())
-            .map_or_else(
-                || format!("User {}", row.user_id),
-                |label| format!("{label} ({})", row.user_id),
-            );
+            .unwrap_or("Unknown user");
         let _ = write!(
             html,
-            "<article><h2>{}</h2><p>{} · {} · {}</p><blockquote>{}</blockquote><small>{}</small></article>",
-            escape_html(&user),
+            "<tr><td class=\"nowrap\">{}</td><td><a href=\"/admin/users?user_id={}\">{}</a><br><small>#{}</small></td><td><pre>{}</pre></td><td><small>{} · {} · {}</small></td></tr>",
+            fmt_time(row.created_at),
+            row.user_id,
+            escape_html(name),
+            row.user_id,
+            escape_html(&row.message),
             escape_html(&row.source),
             escape_html(row.platform.as_deref().unwrap_or("unknown platform")),
             escape_html(row.app_version.as_deref().unwrap_or("unknown version")),
-            escape_html(&row.message),
-            row.created_at.to_rfc3339()
         );
     }
-    html.push_str("</main></body></html>");
+    if rows.is_empty() {
+        html.push_str("<tr><td colspan=\"4\" class=\"empty\">No feedback yet.</td></tr>");
+    }
+    html.push_str("</tbody></table></div></main>");
+    html.push_str(ADMIN_CLOSE);
     html
 }
 
 fn render_vendor_usage(snapshot: &AdminVendorUsageSnapshot, query: &VendorUsageQuery) -> String {
-    let mut html = crate::admin_shell::admin_shell("Vendor Usage");
+    let mut html = admin_shell("Usage & cost", Some(AdminSection::Usage));
+    let field = |value: &Option<String>| escape_html(value.as_deref().unwrap_or(""));
+    let totals = &snapshot.totals;
+    let total_cost = cost_cell!(totals);
     let _ = write!(
         html,
-        "<main><p><a href=\"/admin/\">Dashboard</a></p><h1>Vendor usage</h1><form method=\"get\"><input name=\"provider\" placeholder=\"provider\" value=\"{}\"><input name=\"model\" placeholder=\"model\" value=\"{}\"><input name=\"feature\" placeholder=\"feature\" value=\"{}\"><input name=\"user_id\" placeholder=\"user id\" value=\"{}\"><input name=\"start_date\" type=\"date\" value=\"{}\"><input name=\"end_date\" type=\"date\" value=\"{}\"><button>Filter</button></form><section class=\"cards\"><div><strong>{}</strong><span>Rows</span></div><div><strong>{}</strong><span>Tokens</span></div><div><strong>{}</strong><span>Requests</span></div><div><strong>{}</strong><span>Cost</span></div></section>",
-        escape_html(query.provider.as_deref().unwrap_or("")),
-        escape_html(query.model.as_deref().unwrap_or("")),
-        escape_html(query.feature.as_deref().unwrap_or("")),
-        escape_html(query.user_id.as_deref().unwrap_or("")),
-        escape_html(query.start_date.as_deref().unwrap_or("")),
-        escape_html(query.end_date.as_deref().unwrap_or("")),
-        snapshot.totals.row_count,
-        snapshot.totals.total_tokens,
-        snapshot.totals.request_count,
-        render_usage_cost(
-            snapshot.totals.cost_usd,
-            snapshot.totals.known_cost_usd,
-            snapshot.totals.public_list_estimate_usd,
-            snapshot.totals.provider_estimate_usd,
-            snapshot.totals.non_billable_record_count,
-            snapshot.totals.unpriced_call_count
-        )
+        "<main><div class=\"head\"><div><h1>Usage &amp; cost</h1><p class=\"lede\">Provider calls recorded by the backend. Filter to narrow every table below.</p></div></div>\
+         <form class=\"filters\" method=\"get\">\
+         <label>Provider<input name=\"provider\" value=\"{}\" placeholder=\"Any\"></label>\
+         <label>Model<input name=\"model\" value=\"{}\" placeholder=\"Any\"></label>\
+         <label>Feature<input name=\"feature\" value=\"{}\" placeholder=\"Any\"></label>\
+         <label>User ID<input name=\"user_id\" value=\"{}\" inputmode=\"numeric\" size=\"6\" placeholder=\"Any\"></label>\
+         <label>From<input name=\"start_date\" type=\"date\" value=\"{}\"></label>\
+         <label>To<input name=\"end_date\" type=\"date\" value=\"{}\"></label>\
+         <button type=\"submit\">Apply filters</button><a class=\"button quiet\" href=\"/admin/vendor-usage\">Clear</a></form>\
+         <section class=\"stats\">\
+         <div class=\"stat\" title=\"{}\"><b>{}</b><span>Cost{}</span></div>\
+         <div class=\"stat\"><b>{}</b><span>Requests</span></div>\
+         <div class=\"stat\"><b>{}</b><span>Tokens</span></div>\
+         <div class=\"stat\"><b>{}</b><span>Records</span></div>\
+         </section>",
+        field(&query.provider),
+        field(&query.model),
+        field(&query.feature),
+        field(&query.user_id),
+        field(&query.start_date),
+        field(&query.end_date),
+        total_cost.title(),
+        total_cost.amount(),
+        if total_cost.unpriced_records > 0 {
+            format!(" · {}", total_cost.note())
+        } else {
+            String::new()
+        },
+        fmt_count(totals.request_count),
+        fmt_count(totals.total_tokens),
+        fmt_count(totals.row_count),
     );
-    html.push_str("<h2>Daily</h2><table><thead><tr><th>Date</th><th>Rows</th><th>Tokens</th><th>Requests</th><th>Cost</th></tr></thead><tbody>");
-    for row in &snapshot.daily {
-        let _ = write!(
-            html,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-            row.usage_day,
-            row.row_count,
-            row.total_tokens,
-            row.request_count,
-            render_usage_cost(
-                row.cost_usd,
-                row.known_cost_usd,
-                row.public_list_estimate_usd,
-                row.provider_estimate_usd,
-                row.non_billable_record_count,
-                row.unpriced_call_count
-            )
-        );
-    }
-    html.push_str("</tbody></table><h2>Recent calls</h2><table><thead><tr><th>Time</th><th>Provider</th><th>Model</th><th>Feature</th><th>User</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>");
-    for row in &snapshot.rows {
-        let user = row
-            .user_name
-            .as_deref()
-            .or(row.user_email.as_deref())
-            .map_or_else(
-                || {
-                    row.user_id
-                        .map_or_else(|| "-".to_owned(), |id| id.to_string())
-                },
-                std::borrow::ToOwned::to_owned,
-            );
-        let _ = write!(
-            html,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-            row.created_at.to_rfc3339(),
-            escape_html(&row.provider),
-            escape_html(&row.model),
-            escape_html(&row.feature),
-            escape_html(&user),
-            row.total_tokens.unwrap_or_default(),
-            row.cost_usd.map_or_else(
-                || "Unknown".to_owned(),
-                |cost| format!(
-                    "${cost:.6} ({})",
-                    escape_html(row.cost_basis.as_deref().unwrap_or("basis unknown"))
-                )
-            )
-        );
-    }
-    html.push_str("</tbody></table></main></body></html>");
+
+    render_daily_usage(&mut html, &snapshot.daily);
+    render_usage_calls(&mut html, &snapshot.rows);
+    html.push_str("</main>");
+    html.push_str(ADMIN_CLOSE);
     html
 }
 
-fn render_usage_cost(
-    cost: Option<f64>,
-    known_cost: f64,
-    public_list_estimate: f64,
-    provider_estimate: f64,
-    non_billable_records: i64,
-    unpriced_records: i64,
-) -> String {
-    newsly_db::render_vendor_usage_cost(
-        cost,
-        known_cost,
-        public_list_estimate,
-        provider_estimate,
-        non_billable_records,
-        unpriced_records,
-    )
+fn render_daily_usage(html: &mut String, rows: &[AdminVendorUsageDailyRow]) {
+    html.push_str("<h2>By day</h2><div class=\"table-wrap\"><table><thead><tr><th>Day (UTC)</th><th class=\"num\">Requests</th><th class=\"num\">Tokens</th><th class=\"num\">Records</th><th class=\"num\">Cost</th></tr></thead><tbody>");
+    for row in rows {
+        let _ = write!(
+            html,
+            "<tr><td class=\"nowrap\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>{}</tr>",
+            row.usage_day.format("%a %b %-d, %Y"),
+            fmt_count(row.request_count),
+            fmt_count(row.total_tokens),
+            fmt_count(row.row_count),
+            cost_cell!(row).cell(),
+        );
+    }
+    if rows.is_empty() {
+        html.push_str(
+            "<tr><td colspan=\"5\" class=\"empty\">No usage matches these filters.</td></tr>",
+        );
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn render_usage_calls(html: &mut String, rows: &[AdminVendorUsageRow]) {
+    let _ = write!(
+        html,
+        "<h2>Latest {} calls</h2><div class=\"table-wrap\"><table><thead><tr><th>When</th><th>Provider</th><th>Model</th><th>Feature</th><th>User</th><th class=\"num\">Tokens</th><th class=\"num\">Cost</th></tr></thead><tbody>",
+        rows.len()
+    );
+    for row in rows {
+        let user = row.user_id.map_or_else(
+            || "<span class=\"muted\">—</span>".to_owned(),
+            |id| {
+                let label = row
+                    .user_name
+                    .as_deref()
+                    .filter(|name| !name.trim().is_empty())
+                    .or(row.user_email.as_deref())
+                    .unwrap_or("Unknown user");
+                format!(
+                    "<a href=\"/admin/users?user_id={id}\">{}</a>",
+                    escape_html(label)
+                )
+            },
+        );
+        let cost = row.cost_usd.map_or_else(
+            || "<span class=\"pill warn\">unpriced</span>".to_owned(),
+            |cost| {
+                format!(
+                    "{}<br><small>{}</small>",
+                    fmt_usd(cost),
+                    escape_html(
+                        &row.cost_basis
+                            .as_deref()
+                            .unwrap_or("basis unknown")
+                            .replace('_', " ")
+                    )
+                )
+            },
+        );
+        let _ = write!(
+            html,
+            "<tr><td class=\"nowrap\">{}</td><td>{}</td><td class=\"mono clip\" title=\"{}\">{}</td><td>{}</td><td>{user}</td><td class=\"num\">{}</td><td class=\"num\">{cost}</td></tr>",
+            fmt_time(row.created_at),
+            escape_html(&row.provider),
+            escape_html(&row.model),
+            escape_html(&row.model),
+            escape_html(&row.feature),
+            row.total_tokens
+                .map_or_else(|| "—".to_owned(), |tokens| fmt_count(i64::from(tokens))),
+        );
+    }
+    if rows.is_empty() {
+        html.push_str(
+            "<tr><td colspan=\"7\" class=\"empty\">No calls match these filters.</td></tr>",
+        );
+    }
+    html.push_str("</tbody></table></div>");
 }
 
 #[cfg(test)]
@@ -439,11 +706,19 @@ mod usage_tests {
         };
         let query: VendorUsageQuery = serde_json::from_value(serde_json::json!({})).unwrap();
         let html = render_vendor_usage(&snapshot, &query);
-        assert!(html.contains("Unknown ($0.250000 priced subtotal: $0.200000 public-list estimates, $0.050000 provider estimates; 0 non-billable, 1 unpriced records)"));
-        assert!(!html.contains("<strong>$0.000000</strong>"));
-        assert_eq!(
-            render_usage_cost(Some(0.0), 0.0, 0.0, 0.0, 1, 0),
-            "$0.000000 ($0.000000 public-list estimates, $0.000000 provider estimates; 1 non-billable records)"
-        );
+        // Two calls but only one priced: the subtotal is a lower bound, never a total.
+        assert!(html.contains("<b>≥ $0.250</b><span>Cost · 1 calls unpriced</span>"));
+        assert!(!html.contains("<b>$0.250</b>"));
+        assert!(html.contains("1 unpriced records"));
+        let priced = CostCell {
+            cost: Some(0.0),
+            known_cost: 0.0,
+            public_list_estimate: 0.0,
+            provider_estimate: 0.0,
+            non_billable_records: 1,
+            unpriced_records: 0,
+        };
+        assert_eq!(priced.amount(), "$0.00");
+        assert!(priced.note().is_empty());
     }
 }

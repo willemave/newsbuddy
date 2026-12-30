@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-30 — `vader/admin-ergonomics` — Admin dashboard fix and admin UI ergonomics
+
+- **Status:** Complete locally; awaiting owner review before commit.
+- **Scope:** `rust/crates/newsly-db/src/admin.rs`, `rust/crates/newsly-api/src/{admin_shell,admin_pages,admin_users,admin_api_keys,admin_logs,admin_evals,admin_onboarding,admin_auth}.rs`, `rust/crates/newsly-api/templates/admin_login.html`.
+- **Decisions:**
+  - Root cause of the `/admin/` 500: `processing_tasks` and `user_feedback` timestamps are `timestamp without time zone` (naive UTC) but were decoded as `DateTime<Utc>`; it only fired once failed tasks or feedback existed. The queries now project `AT TIME ZONE 'UTC'` (the `vendor_usage` pattern) and compare cutoffs as `$1::timestamptz AT TIME ZONE 'UTC'`, independent of session `TimeZone`.
+  - One shared shell (`admin_shell(title, Option<AdminSection>)`) owns the top navigation, light/dark tokens from `docs/DESIGN.md`, and number/money/time formatting; pages no longer carry their own link lists or styles.
+  - Costs follow the vendor-cost rule: totals with unpriced calls show `≥ $known · N calls unpriced`, all-unpriced totals show `Unknown`, never a bare `$0.00`.
+  - Per-user cap overrides sit behind an `Edit` disclosure; the user search is client-side over the already-loaded rows (`#id` is an exact id match).
+- **Changes:** Dashboard stat cards, queue × status pivot, provider cost links into Usage, failed tasks with expandable errors; tables for Feedback, Usage, API keys, and Logs; labelled filters with Clear; Users page with cap usage (`used / limit`, near/over states) and inline search; Evals/Lane preview forms rebuilt with fieldsets; login copy and error states.
+- **Validation:** New `newsly-db` `dashboard_and_feedback_read_naive_utc_timestamps` (failed before the fix with TIMESTAMPTZ/TIMESTAMP decode error); `newsly-db` admin tests and `newsly-api` admin unit tests pass; Rust 1.94.1 `cargo fmt` and `clippy -D warnings` clean for `newsly-api`/`newsly-db`. Local run against the local DB: all 8 admin pages 200 at 1280 and 390 px, light and dark; Playwright exercised bad/good login, user search, per-user override save and reset, default-limit save, API key create and revoke. Clean-context review found no important issues; fixed its nits: the spend tile now sums every provider, the activity limit echoes the clamped value, the account count wording is correct, and the vendor-usage date filters use the same naive-UTC comparison.
+- **Remaining:** Commit/push after owner review.
+- **Commits:** Uncommitted.
+
 ### 2026-12-30 — `art/testflight-readiness-fixes` — Public TestFlight readiness, daily caps, user activity dashboard, Learning Deck CSP, and UX polish
 
 - **Status:** Complete locally; running full release gate prior to push to `main`.

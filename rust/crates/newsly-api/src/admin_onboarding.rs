@@ -118,14 +118,17 @@ pub(super) async fn preview(
 }
 
 fn render_preview_page() -> String {
-    let mut html = crate::admin_shell::admin_shell("Onboarding Lane Preview");
+    let mut html = crate::admin_shell::admin_shell(
+        "Lane preview",
+        Some(crate::admin_shell::AdminSection::LanePreview),
+    );
     html.push_str(
-        r#"<main><h1>Onboarding Lane Preview</h1>
-<p>Generate the same discovery plan used by native onboarding without creating a run.</p>
-<form id="preview-form">
-<label for="locale">Locale</label><input id="locale" name="locale" value="en-US">
-<label for="transcript">Transcript</label><textarea id="transcript" name="transcript" rows="12" required></textarea>
-<button type="submit">Generate preview</button></form><pre id="result"></pre>
+        r#"<main><div class="head"><div><h1>Lane preview</h1>
+<p class="lede">Generate the discovery plan native onboarding would build, without creating a run.</p></div></div>
+<form id="preview-form" class="panel" style="display:grid;gap:.75rem;max-width:760px">
+<label for="locale" class="muted">Locale</label><input id="locale" name="locale" value="en-US" style="max-width:12rem">
+<label for="transcript" class="muted">Transcript</label><textarea id="transcript" name="transcript" rows="12" required placeholder="Paste what the person said during onboarding"></textarea>
+<div><button type="submit">Generate preview</button></div></form><h2>Result</h2><pre id="result" class="block">No preview yet.</pre>
 <script>
 document.getElementById('preview-form').addEventListener('submit', async (event) => {
   event.preventDefault();

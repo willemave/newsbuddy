@@ -219,20 +219,24 @@ async fn read_bounded(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
 }
 
 fn render_log_index(entries: &[LogEntry]) -> String {
-    let mut html = crate::admin_shell::admin_shell("Logs");
-    html.push_str("<main><h1>Logs</h1><table><thead><tr><th>File</th><th>Size</th><th>Modified</th><th></th></tr></thead><tbody>");
+    let mut html =
+        crate::admin_shell::admin_shell("Logs", Some(crate::admin_shell::AdminSection::Logs));
+    html.push_str("<main><div class=\"head\"><div><h1>Logs</h1><p class=\"lede\">Log files on this server, newest first.</p></div></div><div class=\"table-wrap\"><table><thead><tr><th>File</th><th class=\"num\">Size</th><th>Modified</th><th></th></tr></thead><tbody>");
     for entry in entries {
         let encoded = utf8_percent_encode(&entry.relative_name, NON_ALPHANUMERIC);
         let modified: DateTime<Utc> = entry.modified.into();
         let _ = write!(
             html,
-            "<tr><td><a href=\"/admin/logs/{encoded}\">{}</a></td><td>{:.1} KB</td><td>{}</td><td><a href=\"/admin/logs/{encoded}/download\">Download</a></td></tr>",
+            "<tr><td><a href=\"/admin/logs/{encoded}\">{}</a></td><td class=\"num\">{:.1} KB</td><td class=\"nowrap\">{}</td><td><a href=\"/admin/logs/{encoded}/download\">Download</a></td></tr>",
             escape_html(&entry.relative_name),
             size_kibibytes(entry.size),
-            modified.format("%Y-%m-%d %H:%M:%S UTC")
+            crate::admin_shell::fmt_time(modified)
         );
     }
-    html.push_str("</tbody></table></main></body></html>");
+    if entries.is_empty() {
+        html.push_str("<tr><td colspan=\"4\" class=\"empty\">No log files found.</td></tr>");
+    }
+    html.push_str("</tbody></table></div></main></body></html>");
     html
 }
 
@@ -243,10 +247,11 @@ fn size_kibibytes(bytes: u64) -> f64 {
 }
 
 fn render_log_detail(filename: &str, content: &str) -> String {
-    let mut html = crate::admin_shell::admin_shell(filename);
+    let mut html =
+        crate::admin_shell::admin_shell(filename, Some(crate::admin_shell::AdminSection::Logs));
     let _ = write!(
         html,
-        "<main><p><a href=\"/admin/logs\">Back to logs</a></p><h1>{}</h1><pre>{}</pre></main></body></html>",
+        "<main><p><a href=\"/admin/logs\">← All logs</a></p><div class=\"head\"><h1 class=\"mono\">{}</h1></div><pre class=\"block\">{}</pre></main></body></html>",
         escape_html(filename),
         escape_html(content)
     );

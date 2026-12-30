@@ -1,6 +1,6 @@
-<main class="login"><h1>Newsly Operator Login</h1><p>Private operator console. Authorized access only.</p>
-<form id="login-form"><label for="password">Password</label><input type="password" id="password" name="password" required autofocus placeholder="Admin password">
-<div id="error-message" class="hidden"></div><button type="submit" id="submit-btn">Sign In</button></form><p><a href="/">Back to Home</a></p></main>
+<main class="login"><h1>Newsbuddy admin</h1><p class="muted">Operators only.</p>
+<form id="login-form"><label for="password">Admin password<input type="password" id="password" name="password" required autofocus autocomplete="current-password"></label>
+<div id="error-message" class="hidden" role="alert"></div><button type="submit" id="submit-btn">Sign in</button></form></main>
   <script>
     const form = document.getElementById('login-form');
     const passwordInput = document.getElementById('password');
@@ -10,7 +10,7 @@
       event.preventDefault();
       errorMessage.classList.add('hidden');
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Signing in...';
+      submitBtn.textContent = 'Signing in…';
       try {
         const response = await fetch('/auth/admin/login', {
           method: 'POST',
@@ -22,7 +22,7 @@
           const requested = new URLSearchParams(window.location.search).get('next');
           window.location.href = requested && requested.startsWith('/') && !requested.startsWith('//') ? requested : '/admin/';
         } else {
-          errorMessage.textContent = data.message || data.detail || 'Invalid password';
+          errorMessage.textContent = response.status === 401 ? 'That password is not right. Try again.' : (data.message || data.detail || 'Sign-in failed. Try again.');
           errorMessage.classList.remove('hidden');
           passwordInput.focus();
           passwordInput.select();
@@ -32,7 +32,7 @@
         errorMessage.classList.remove('hidden');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
+        submitBtn.textContent = 'Sign in';
       }
     });
   </script>

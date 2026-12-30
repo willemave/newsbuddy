@@ -258,7 +258,7 @@ pub async fn load_admin_dashboard(
         r#"
         SELECT content_type AS label, COUNT(*)::bigint AS count
         FROM contents
-        WHERE ($1::timestamptz IS NULL OR created_at >= $1)
+        WHERE ($1::timestamptz IS NULL OR created_at >= $1::timestamptz AT TIME ZONE 'UTC')
         GROUP BY content_type
         ORDER BY content_type
         "#,
@@ -270,7 +270,7 @@ pub async fn load_admin_dashboard(
         r#"
         SELECT status AS label, COUNT(*)::bigint AS count
         FROM processing_tasks
-        WHERE ($1::timestamptz IS NULL OR created_at >= $1)
+        WHERE ($1::timestamptz IS NULL OR created_at >= $1::timestamptz AT TIME ZONE 'UTC')
         GROUP BY status
         ORDER BY status
         "#,
@@ -309,7 +309,6 @@ pub async fn load_admin_dashboard(
         WHERE created_at >= timezone('UTC', clock_timestamp()) - interval '30 days'
         GROUP BY provider
         ORDER BY COALESCE(SUM(cost_usd), 0.0) DESC, COUNT(*) DESC
-        LIMIT 12
         "#
     )))
     .fetch_all(pool)
@@ -321,7 +320,7 @@ pub async fn load_admin_dashboard(
             queue_name,
             task_type,
             error_message,
-            created_at
+            COALESCE(completed_at, created_at) AT TIME ZONE 'UTC' AS created_at
         FROM processing_tasks
         WHERE status = 'failed'
           AND COALESCE(completed_at, created_at) >= timezone('UTC', clock_timestamp()) - interval '24 hours'
@@ -359,7 +358,7 @@ pub async fn list_admin_feedback(
             feedback.source,
             feedback.app_version,
             feedback.platform,
-            feedback.created_at
+            feedback.created_at AT TIME ZONE 'UTC' AS created_at
         FROM user_feedback AS feedback
         LEFT JOIN users ON users.id = feedback.user_id
         ORDER BY feedback.created_at DESC
@@ -399,8 +398,8 @@ pub async fn load_admin_vendor_usage(
           AND ($2::text IS NULL OR usage.model = $2)
           AND ($3::text IS NULL OR usage.feature = $3)
           AND ($4::bigint IS NULL OR usage.user_id = $4)
-          AND ($5::timestamptz IS NULL OR usage.created_at >= $5)
-          AND ($6::timestamptz IS NULL OR usage.created_at <= $6)
+          AND ($5::timestamptz IS NULL OR usage.created_at >= $5::timestamptz AT TIME ZONE 'UTC')
+          AND ($6::timestamptz IS NULL OR usage.created_at <= $6::timestamptz AT TIME ZONE 'UTC')
         ORDER BY usage.created_at DESC
         LIMIT $7
         "#,
@@ -426,8 +425,8 @@ pub async fn load_admin_vendor_usage(
           AND ($2::text IS NULL OR model = $2)
           AND ($3::text IS NULL OR feature = $3)
           AND ($4::bigint IS NULL OR user_id = $4)
-          AND ($5::timestamptz IS NULL OR created_at >= $5)
-          AND ($6::timestamptz IS NULL OR created_at <= $6)
+          AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz AT TIME ZONE 'UTC')
+          AND ($6::timestamptz IS NULL OR created_at <= $6::timestamptz AT TIME ZONE 'UTC')
         "#
     )))
     .bind(filter.provider.as_deref())
@@ -451,8 +450,8 @@ pub async fn load_admin_vendor_usage(
           AND ($2::text IS NULL OR model = $2)
           AND ($3::text IS NULL OR feature = $3)
           AND ($4::bigint IS NULL OR user_id = $4)
-          AND ($5::timestamptz IS NULL OR created_at >= $5)
-          AND ($6::timestamptz IS NULL OR created_at <= $6)
+          AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz AT TIME ZONE 'UTC')
+          AND ($6::timestamptz IS NULL OR created_at <= $6::timestamptz AT TIME ZONE 'UTC')
         GROUP BY created_at::date
         ORDER BY created_at::date DESC
         LIMIT 60
@@ -482,6 +481,48 @@ pub enum AdminRepositoryError {
 #[cfg(test)]
 mod usage_tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn dashboard_and_feedback_read_naive_utc_timestamps(pool: PgPool) {
+        let user_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (apple_id, email, is_admin, is_active)
+             VALUES ('admin-dashboard', 'admin-dashboard@example.com', false, true)
+             RETURNING id::bigint",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO processing_tasks
+                (task_type, queue_name, status, error_message, executor_runtime,
+                 executor_version, executor_namespace, created_at, completed_at)
+             VALUES ('process_podcast_media', 'media', 'failed', 'boom', 'rust', 2,
+                 'process_podcast_media', timezone('UTC', now()), timezone('UTC', now()))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_feedback (user_id, message, created_at)
+             VALUES ($1, 'Love it', timezone('UTC', now()))",
+        )
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let dashboard = load_admin_dashboard(&pool, None).await.unwrap();
+        assert_eq!(dashboard.recent_failures.len(), 1);
+        assert!(
+            (Utc::now() - dashboard.recent_failures[0].created_at)
+                .num_minutes()
+                .abs()
+                < 5
+        );
+        let feedback = list_admin_feedback(&pool).await.unwrap();
+        assert_eq!(feedback.len(), 1);
+        assert!((Utc::now() - feedback[0].created_at).num_minutes().abs() < 5);
+    }
 
     #[sqlx::test]
     async fn token_prices_apply_only_to_observed_standard_single_requests(pool: PgPool) {

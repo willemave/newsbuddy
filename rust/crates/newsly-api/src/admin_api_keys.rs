@@ -7,7 +7,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Router, body::Body, http::Request};
-use chrono::{DateTime, Timelike as _, Utc};
 use newsly_db::{
     ApiKeySummaryProjection, ApiKeyTargetUser, create_api_key, ensure_system_admin_user,
     list_api_key_target_users, list_api_keys, revoke_api_key,
@@ -16,6 +15,7 @@ use secrecy::ExposeSecret as _;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
+use crate::admin_shell::{ADMIN_CLOSE, AdminSection, admin_shell, fmt_time};
 use crate::error::ApiError;
 use crate::gateway::RouteOwnershipStamp;
 use crate::write_support::{internal_error, not_found};
@@ -221,80 +221,67 @@ fn render_api_keys_page(
     keys: &[ApiKeySummaryProjection],
     created: Option<&str>,
 ) -> String {
-    let mut html = crate::admin_shell::admin_shell("API Keys");
-    html.push_str("<main><nav><a href=\"/admin/\">Dashboard</a> · <a href=\"/admin/users\">Users &amp; Caps</a> · <a href=\"/admin/evals/summaries\">Evals</a> · <a href=\"/admin/onboarding/lane-preview\">Lane Preview</a> · <a href=\"/admin/feedback\">Feedback</a> · <a href=\"/admin/logs\">Logs</a><form method=\"post\" action=\"/auth/admin/logout\"><button type=\"submit\">Sign Out</button></form></nav><section><h1>API Keys</h1><p>Create and revoke CLI API keys for users.</p>");
+    let mut html = admin_shell("API keys", Some(AdminSection::ApiKeys));
+    html.push_str("<main><div class=\"head\"><div><h1>API keys</h1><p class=\"lede\">Keys for the newsly CLI. Each key acts as the user it belongs to.</p></div></div>");
     if let Some(created) = created {
         let _ = write!(
             html,
-            "  <div class=\"rounded border border-green-500 p-4\">\n    <h2>New Key</h2>\n    <p>Copy this key now. It will not be shown again.</p>\n    <pre>{}</pre>\n  </div>\n",
+            "<section class=\"notice\" role=\"status\"><h3>New key created</h3><p style=\"margin:.25rem 0 .5rem\">Copy it now. It won't be shown again.</p><pre class=\"block\">{}</pre></section>",
             escape_html(created)
         );
     }
-    html.push_str(
-        "  <form method=\"post\" action=\"/admin/api-keys/create\" class=\"space-y-3\">\n    <label for=\"user_id\">Target user</label>\n    <select id=\"user_id\" name=\"user_id\">\n",
-    );
+    html.push_str("<form class=\"panel inline\" method=\"post\" action=\"/admin/api-keys/create\"><label for=\"user_id\">Create a key for<select id=\"user_id\" name=\"user_id\">");
     for user in users {
-        let _ = writeln!(
+        let _ = write!(
             html,
-            "      <option value=\"{}\">{} ({})</option>",
+            "<option value=\"{}\">{} (#{})</option>",
             user.id,
             escape_html(&user.email),
             user.id
         );
     }
-    html.push_str(
-        r#"    </select>
-    <button type="submit">Create API Key</button>
-  </form>
-
-  <table>
-    <thead>
-      <tr>
-        <th>ID</th><th>User</th><th>Prefix</th><th>Created</th><th>Last Used</th><th>Revoked</th><th></th>
-      </tr>
-    </thead>
-    <tbody>
-"#,
-    );
+    html.push_str("</select></label><button type=\"submit\">Create key</button></form><h2>Keys</h2><div class=\"table-wrap\"><table><thead><tr><th>Key</th><th>User</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>");
     for key in keys {
+        let user = users
+            .iter()
+            .find(|user| user.id == key.user_id)
+            .map_or_else(
+                || format!("#{}", key.user_id),
+                |user| format!("{} <small>#{}</small>", escape_html(&user.email), user.id),
+            );
         let last_used = key
             .last_used_at
-            .as_ref()
-            .map_or_else(|| "-".to_owned(), format_legacy_datetime);
-        let revoked = key
-            .revoked_at
-            .as_ref()
-            .map_or_else(|| "-".to_owned(), format_legacy_datetime);
+            .map_or_else(|| "<span class=\"muted\">never</span>".to_owned(), fmt_time);
+        let (status, action) = match key.revoked_at {
+            Some(revoked_at) => (
+                format!(
+                    "<span class=\"pill\">revoked</span> <small>{}</small>",
+                    fmt_time(revoked_at)
+                ),
+                String::new(),
+            ),
+            None => (
+                "<span class=\"pill ok\">active</span>".to_owned(),
+                format!(
+                    "<form method=\"post\" action=\"/admin/api-keys/{}/revoke\" onsubmit=\"return confirm('Revoke this key? The CLI using it will stop working.')\"><button class=\"danger\" type=\"submit\">Revoke</button></form>",
+                    key.id
+                ),
+            ),
+        };
         let _ = write!(
             html,
-            "      <tr>\n        <td>{}</td><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>",
+            "<tr><td><code>{}…</code> <small>#{}</small></td><td><a href=\"/admin/users?user_id={}\">{user}</a></td><td class=\"nowrap\">{}</td><td class=\"nowrap\">{last_used}</td><td>{status}</td><td>{action}</td></tr>",
+            escape_html(&key.key_prefix),
             key.id,
             key.user_id,
-            escape_html(&key.key_prefix),
-            format_legacy_datetime(&key.created_at),
-            last_used,
-            revoked,
+            fmt_time(key.created_at),
         );
-        if key.revoked_at.is_none() {
-            let _ = write!(
-                html,
-                "<form method=\"post\" action=\"/admin/api-keys/{}/revoke\"><button type=\"submit\">Revoke</button></form>",
-                key.id
-            );
-        } else {
-            html.push_str("revoked");
-        }
-        html.push_str("</td>\n      </tr>\n");
     }
-    html.push_str(
-        r"    </tbody>
-  </table>
-</section>
-  </main>
-</body>
-</html>
-",
-    );
+    if keys.is_empty() {
+        html.push_str("<tr><td colspan=\"6\" class=\"empty\">No API keys yet.</td></tr>");
+    }
+    html.push_str("</tbody></table></div></main>");
+    html.push_str(ADMIN_CLOSE);
     html
 }
 
@@ -311,14 +298,6 @@ pub(super) fn escape_html(value: &str) -> String {
         }
     }
     escaped
-}
-
-fn format_legacy_datetime(value: &DateTime<Utc>) -> String {
-    if value.nanosecond() == 0 {
-        value.format("%Y-%m-%d %H:%M:%S").to_string()
-    } else {
-        value.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
-    }
 }
 
 #[cfg(test)]
