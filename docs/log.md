@@ -5044,3 +5044,8 @@ Planning and implementation reviewed through explicit Claude Opus 5.5. Verified 
 
 - Reviewed up to ten News sources per proposal independently of the four-story display window, raised single-category naming output budget to 1,024 tokens with finish-reason telemetry, allowed one additional second-look theme from exclusions, preserved failed-sibling slots, and narrowed `BRIEFING_NEW_LENS_MIN_ITEMS` validation to 2–10 (confirmed unset in prod and local env).
 - Verified 38 worker and 33 provider tests, formatting, Clippy, architecture guards, and loopback canary (320-token truncation vs 421-token completion under 1,024).
+
+### 2026-12-29 — `daneel/onboarding-evals` — Paired onboarding evaluation
+
+- Added 12 onboarding discovery prompts, three paired trials per prompt, optional human labels and News category metrics, and a loopback-only capture command in `python/evals/`.
+- Verified Ruff, mypy, package build, 218 tests (5 skipped), and 72-run local HTTP simulation.

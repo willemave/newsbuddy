@@ -120,3 +120,24 @@ The historical embedding comparator is described in
 and its [`research_notes` archive](../../research_notes/Low%20cost%20Newsly%20filtering/)
 retain the original research and independent-review evidence; they are not loaded
 by either Python package or the application runtime.
+
+## Onboarding discovery and News scoring
+
+Run from `python/evals`. The paid smoke test sends 72 discovery requests (12 prompts × three trials × two versions) to two separate loopback API and worker stacks. Use isolated disposable databases and test users, with `NEWSLY_BASELINE_TOKEN` and `NEWSLY_CANDIDATE_TOKEN` set to the respective bearer tokens. Keep the provider configuration matched. Each run persists suggestions. The client never confirms subscriptions. A transport error stops the run without retrying a possibly accepted request. Check the server before repeating a partial run. The output file must be new.
+
+```sh
+uv run python -m newsly_evals.onboarding live --baseline http://127.0.0.1:8001 --candidate http://127.0.0.1:8002 --output /tmp/discovery.jsonl
+uv run python -m newsly_evals.onboarding score /tmp/discovery.jsonl
+```
+
+The live command records server-validated feeds, other source counts and time from submission to the observed terminal status, including polling. It alternates version order. Score preserves failures as incomplete discoveries and rejects missing trials, repeated run IDs within a version, and mismatched prompts.
+
+Review a copy of the JSONL before measuring relevance. Label each feed's `topics` using exact labels in `prompt.topics`. Use an empty list for irrelevant sources and null for unreviewed ones. The audio-only case requires podcasts and excludes written feeds and subreddits. Optional fields come from matched worker or client evidence. Use the same validation stage on both arms. For the publication pool, set `proposed` to `candidates` and `validated` to the pre-deduplication `validated` count from the same `onboarding feed pool` event. The later selector's `proposed` counts ranked suggestions and has a different denominator. When comparing with a baseline that validates only after selection, leave these two fields unset unless you have comparable counts. Set `retries` to retry count, `cost_usd` to total spend, and `first_list_ms` and `first_topic_ms` to elapsed times from onboarding completion. The API alone does not expose these.
+
+For a matched News replay add a `news` object to each result. Use the same human-labeled story IDs for each pair. Put stories with no recurring topic in `misc`.
+
+```json
+{"expected":{"1":"art","2":"art","3":"misc"},"groups":{"Museums":["1","2"],"misc":["3"]}}
+```
+
+Precision and recall compare story pairs placed together, ignoring title wording and excluding pairs within Briefs. Missing stories, duplicate assignments and the Briefs share are separate measures. A metric contributes only where both versions have all three observations. The report gives counts, candidate minus baseline, relative change when defined and a 95% paired bootstrap interval resampling prompts (2,000 draws, omitted for one prompt). Treat this small suite as a smoke test.

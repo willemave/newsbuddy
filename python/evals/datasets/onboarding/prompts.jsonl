@@ -1,0 +1,12 @@
+{"key":"mixed","text":"I really like tech, pianos, and art.","topics":["technology","piano","art"]}
+{"key":"piano","text":"Find piano teaching and practice newsletters.","topics":["piano"]}
+{"key":"hardware","text":"I read about chip design and robotics.","topics":["chips","robotics"]}
+{"key":"visual","text":"I follow photography, sculpture and museums.","topics":["photography","sculpture","museums"]}
+{"key":"science","text":"I follow ocean science and astronomy.","topics":["oceans","astronomy"]}
+{"key":"spanish","text":"Quiero leer en español sobre cine y arquitectura.","topics":["cine","arquitectura"],"locale":"es-ES"}
+{"key":"french","text":"Je cherche des publications en français sur le jazz et la cuisine.","topics":["jazz","cuisine"],"locale":"fr-FR"}
+{"key":"audio","text":"Only podcasts about trail running, no written feeds.","topics":[]}
+{"key":"feeds","text":"Only RSS feeds covering cycling and transit.","topics":["cycling","transit"]}
+{"key":"sparse","text":"I follow restoration of mechanical player pianos.","topics":["player piano restoration"]}
+{"key":"general","text":"I am interested in current events.","topics":["general news"]}
+{"key":"policy","text":"I read about housing, wages and education policy.","topics":["housing","wages","education"]}
