@@ -27,6 +27,21 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-31 — `art/landing-invite-page` — Public landing page, Get an invite flow, and admin admission toggle
+
+- **Status:** Complete; ready to push to `main`.
+- **Scope:** `rust/assets/public/*`, `rust/crates/newsly-db/migrations/20261231000000_beta_invites.{up,down}.sql`, `rust/crates/newsly-db/src/{beta_invites,lib}.rs`, `rust/crates/newsly-api/src/{public_pages,public_invites,admin_invites,admin_shell,config,health,lib}.rs`, `contracts/{policy-manifest.toml,openapi/public.openapi.json}`, `scripts/deploy/newsly-nginx.conf`, `.env.example`.
+- **Decisions:**
+  - Embedded WebP screenshots, brand marks, Schibsted Grotesk / Newsreader TTF fonts, and CSS in `rust/assets/public/` via `include_bytes!` (~1.06 MB total) so the binary-only Docker image serves `/assets/site/*` with immutable caching and zero runtime disk or third-party font dependencies.
+  - Modeled public signup as a single "Get an invite" CTA (`POST /invite`) supporting both JSON `fetch` and progressive-enhancement HTML form POST, backed by PostgreSQL (`beta_invite_config` singleton + `beta_invite_requests`).
+  - Runtime admission mode (`waitlist` | `open`) and optional `https://testflight.apple.com/...` URL are live-editable on `/admin/invites` with env fallbacks (`NEWSLY_INVITE_MODE` defaulting to `waitlist`, `TESTFLIGHT_PUBLIC_URL`); `open` mode fails closed to `waitlist` if no valid TestFlight URL is configured.
+  - Protected `POST /invite` with an in-memory bounded IP-hash rate limiter (10 req / 10 min / 10k keys), a hidden honeypot field, strict 254-byte email validation, and idempotent upserts that upgrade waitlisted→admitted without downgrading admitted rows.
+  - Removed blanket `X-Robots-Tag: noindex` from `/` and legal pages (`/privacy`, `/terms`, `/support`) in Rust and Nginx while keeping explicit `noindex, nofollow, noarchive` on `/admin` and `/api/`.
+- **Changes:** Added `beta_invites` migration and repository, public landing page and restyled legal pages, `/invite` submission handler, `/admin/invites` control panel + request list, OpenAPI/policy-manifest registration, and Nginx indexing split.
+- **Validation:** `cargo fmt --all -- --check`, Rust 1.94.1 `cargo clippy -p newsly-db -p newsly-api --lib --bins -- -D warnings`, `newsly-api --lib` (132/132 passed), `newsly-db --lib -- beta_invites` PostgreSQL tests (2/2 passed), `scripts/check_public_contracts.sh`, `scripts/architecture_guard.sh`, migration up/down/up check, and end-to-end live `newsly-api` + headless Chrome render verification across desktop/mobile light/dark, admitted/waitlisted states, `/admin/invites`, and `/privacy`.
+- **Remaining:** Set `TESTFLIGHT_PUBLIC_URL` (or paste it in `/admin/invites`) when ready to flip live mode to `open`, and add any future custom domain to `scripts/deploy/newsly-nginx.conf` + Cloudflare DNS.
+- **Commits:** Pending commit on `art/landing-invite-page`.
+
 ### 2026-12-30 — `vader/admin-ergonomics` — Admin dashboard fix and admin UI ergonomics
 
 - **Status:** Complete locally; awaiting owner review before commit.

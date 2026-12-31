@@ -279,6 +279,8 @@ async fn check_readiness(state: &AppState) -> (StatusCode, Json<HealthResponse>)
         crate::admin_pages::dashboard,
         crate::admin_pages::feedback,
         crate::admin_pages::vendor_usage,
+        crate::admin_invites::invites_page,
+        crate::admin_invites::update_invite_config,
         crate::admin_users::users_page,
         crate::admin_users::update_global_rate_limits,
         crate::admin_users::update_user_rate_limits,

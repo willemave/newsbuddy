@@ -9,6 +9,7 @@ use crate::admin_api_keys::escape_html;
 pub(super) enum AdminSection {
     Dashboard,
     Users,
+    Invites,
     Usage,
     Feedback,
     Evals,
@@ -17,9 +18,10 @@ pub(super) enum AdminSection {
     Logs,
 }
 
-const SECTIONS: [(AdminSection, &str, &str); 8] = [
+const SECTIONS: [(AdminSection, &str, &str); 9] = [
     (AdminSection::Dashboard, "/admin/", "Dashboard"),
     (AdminSection::Users, "/admin/users", "Users &amp; caps"),
+    (AdminSection::Invites, "/admin/invites", "Invites"),
     (
         AdminSection::Usage,
         "/admin/vendor-usage",

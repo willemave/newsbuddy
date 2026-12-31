@@ -6,6 +6,7 @@ mod account_deletion;
 mod admin_api_keys;
 mod admin_auth;
 mod admin_evals;
+mod admin_invites;
 mod admin_logs;
 mod admin_onboarding;
 mod admin_pages;
@@ -50,6 +51,7 @@ mod onboarding;
 mod onboarding_flow;
 mod openai;
 mod pagination_cursor;
+mod public_invites;
 mod public_pages;
 mod refresh;
 mod route_manifest;
@@ -69,7 +71,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::{HeaderMap, HeaderName};
-use newsly_db::{Database, OwnershipRepository};
+use newsly_db::{BetaInviteMode, Database, OwnershipRepository};
 use newsly_providers::{
     BriefingDigGateway, ContentMiscGateway, IntegrationTokenCipher, NewsFilterGateway,
     OnboardingGateway, OpenAiTranscriptionGateway, ScrapeGateway, XOAuthGateway,
@@ -96,6 +98,9 @@ pub struct AppState {
     secure_admin_cookie: bool,
     is_production: bool,
     public_base_url: Option<reqwest::Url>,
+    beta_invite_default_mode: BetaInviteMode,
+    testflight_public_url: Option<String>,
+    invite_rate_limiter: Arc<public_invites::InviteRateLimiter>,
     auth: AuthConfig,
     audio_storage: Arc<audio_storage::AudioStorage>,
     content_body_store: Arc<content_body_storage::ContentBodyStore>,
@@ -154,6 +159,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(admin_api_keys::router())
         .merge(admin_auth::router())
         .merge(admin_evals::router())
+        .merge(admin_invites::router())
         .merge(admin_logs::router())
         .merge(admin_onboarding::router())
         .merge(admin_pages::router())
@@ -276,6 +282,9 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         secure_admin_cookie: config.environment.requires_secure_cookies(),
         is_production: config.environment.is_production(),
         public_base_url: config.public_base_url,
+        beta_invite_default_mode: config.beta_invite_default_mode,
+        testflight_public_url: config.testflight_public_url,
+        invite_rate_limiter: Arc::new(public_invites::InviteRateLimiter::new()),
         auth: config.auth,
         audio_storage,
         learning_deck_artifact_store: Arc::new(LearningDeckArtifactStore::from_content_store(

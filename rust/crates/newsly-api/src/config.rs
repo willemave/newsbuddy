@@ -3,7 +3,7 @@ use std::fmt::{self, Debug, Formatter};
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use newsly_db::DatabaseConfig;
+use newsly_db::{BetaInviteMode, DatabaseConfig};
 use newsly_domain::{ApplicationSha, ReplicaId};
 use reqwest::Url;
 use secrecy::SecretString;
@@ -98,6 +98,8 @@ pub struct ServerConfig {
     pub service_name: String,
     pub environment: DeploymentEnvironment,
     pub public_base_url: Option<Url>,
+    pub beta_invite_default_mode: BetaInviteMode,
+    pub testflight_public_url: Option<String>,
     pub debug: bool,
     pub log_filter: String,
     pub log_format: LogFormat,
@@ -127,6 +129,11 @@ impl Debug for ServerConfig {
             .field("service_name", &self.service_name)
             .field("environment", &self.environment)
             .field("public_base_url", &self.public_base_url)
+            .field("beta_invite_default_mode", &self.beta_invite_default_mode)
+            .field(
+                "testflight_public_url_configured",
+                &self.testflight_public_url.is_some(),
+            )
             .field("debug", &self.debug)
             .field("log_filter", &self.log_filter)
             .field("log_format", &self.log_format)
@@ -184,6 +191,10 @@ impl ServerConfig {
             DeploymentEnvironment::parse(&value_or_default("ENVIRONMENT", DEFAULT_ENVIRONMENT))?;
         let public_base_url =
             parse_public_base_url(environment, optional_string("PUBLIC_BASE_URL"))?;
+        let beta_invite_default_mode =
+            parse_beta_invite_mode(optional_string("NEWSLY_INVITE_MODE"))?;
+        let testflight_public_url =
+            parse_testflight_public_url(optional_string("TESTFLIGHT_PUBLIC_URL"))?;
         let debug = parse_bool("DEBUG", false)?;
         validate_debug_auth(environment, debug)?;
         let log_filter = env::var("RUST_LOG").unwrap_or_else(|_| DEFAULT_LOG_FILTER.to_owned());
@@ -310,6 +321,8 @@ impl ServerConfig {
             service_name,
             environment,
             public_base_url,
+            beta_invite_default_mode,
+            testflight_public_url,
             debug,
             log_filter,
             log_format,
@@ -342,6 +355,49 @@ fn optional_string(name: &'static str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+fn parse_beta_invite_mode(value: Option<String>) -> Result<BetaInviteMode, ConfigError> {
+    let Some(raw) = value else {
+        return Ok(BetaInviteMode::Waitlist);
+    };
+    BetaInviteMode::parse(&raw).ok_or(ConfigError::InvalidValue {
+        name: "NEWSLY_INVITE_MODE",
+        value: raw,
+        expected: "waitlist or open",
+    })
+}
+
+pub(crate) fn validate_testflight_public_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" || parsed.host_str() != Some("testflight.apple.com") {
+        return None;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let path = parsed.path();
+    if path.len() <= 1 {
+        return None;
+    }
+    Some(parsed.to_string())
+}
+
+fn parse_testflight_public_url(value: Option<String>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    validate_testflight_public_url(&raw)
+        .map(Some)
+        .ok_or(ConfigError::InvalidValue {
+            name: "TESTFLIGHT_PUBLIC_URL",
+            value: raw,
+            expected: "an https://testflight.apple.com/... invite URL",
+        })
 }
 
 fn parse_https_url(name: &'static str, default: &'static str) -> Result<Url, ConfigError> {
@@ -591,6 +647,42 @@ mod tests {
             super::parse_public_base_url(DeploymentEnvironment::Development, None)
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn beta_invite_env_config_validates_unset_default_and_unknown_values() {
+        assert_eq!(
+            super::parse_beta_invite_mode(None).unwrap(),
+            newsly_db::BetaInviteMode::Waitlist
+        );
+        assert_eq!(
+            super::parse_beta_invite_mode(Some("open".to_owned())).unwrap(),
+            newsly_db::BetaInviteMode::Open
+        );
+        assert!(super::parse_beta_invite_mode(Some("invalid".to_owned())).is_err());
+
+        assert_eq!(super::parse_testflight_public_url(None).unwrap(), None);
+        assert_eq!(
+            super::parse_testflight_public_url(Some(
+                "https://testflight.apple.com/join/AbCdEf12".to_owned()
+            ))
+            .unwrap()
+            .as_deref(),
+            Some("https://testflight.apple.com/join/AbCdEf12")
+        );
+        assert!(
+            super::parse_testflight_public_url(Some(
+                "http://testflight.apple.com/join/x".to_owned()
+            ))
+            .is_err()
+        );
+        assert!(
+            super::parse_testflight_public_url(Some("https://example.com/join/x".to_owned()))
+                .is_err()
+        );
+        assert!(
+            super::parse_testflight_public_url(Some("javascript:alert(1)".to_owned())).is_err()
         );
     }
 }

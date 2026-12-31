@@ -102,6 +102,22 @@ e2b_namespace = "none"
 
 [[routes]]
 method = "GET"
+path = "/admin/invites"
+operation_id = "adminInvitesPage"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[routes]]
+method = "POST"
+path = "/admin/invites/config"
+operation_id = "adminUpdateInviteConfig"
+current_owner = "rust"
+database_writer = "rust"
+e2b_namespace = "none"
+
+[[routes]]
+method = "GET"
 path = "/admin/users"
 operation_id = "adminUsersPage"
 current_owner = "rust"

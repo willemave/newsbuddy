@@ -26,6 +26,7 @@ mod agent_usage;
 mod api_keys;
 mod audio_episodes;
 mod auth;
+mod beta_invites;
 mod briefing;
 mod briefing_refresh;
 mod chat;
@@ -119,6 +120,12 @@ pub use audio_episodes::{
 };
 pub use auth::{
     AuthenticatedUserRow, AuthenticationRepositoryError, find_user_by_api_key, find_user_by_id,
+};
+pub use beta_invites::{
+    AdminBetaInvitesSnapshot, BetaInviteConfigRecord, BetaInviteCounts, BetaInviteMode,
+    BetaInviteRepositoryError, BetaInviteRequestRow, BetaInviteStatus, UpdateBetaInviteConfig,
+    load_admin_beta_invites_snapshot, load_beta_invite_config, record_beta_invite_request,
+    update_beta_invite_config,
 };
 pub use briefing::{
     AudioEpisodeProjection, BriefingDiscussionProjection, BriefingFirstRunProjection,
