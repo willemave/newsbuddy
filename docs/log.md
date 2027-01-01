@@ -27,6 +27,19 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-31 — `art/landing-bc-and-lens-titles` — Use active lens name for iOS masthead/tab and simplify landing page
+
+- **Status:** Complete locally; awaiting owner go-ahead to commit/push.
+- **Scope:** `client/newsly/newsly/{ContentView.swift,ViewModels/BriefingViewModel.swift,Views/RootTabs.swift,Views/Briefing/{BriefingView,BriefingSupportViews,BriefingEmptyStateView}.swift}`, `client/newsly/newslyTests/BriefingViewModelNavigationTests.swift`, `rust/crates/newsly-api/src/public_pages.rs`, `rust/assets/public/{styles.css,news-light.webp,news-dark.webp,articles-light.webp,articles-dark.webp,deck-light.webp}`, `docs/assets/readme/{news-light,news-dark,articles-light,articles-dark,deck-light}.png`.
+- **Decisions:**
+  - Replaced hardcoded `"Briefing"` masthead and compact tab labels on the main content surface with `BriefingViewModel.activeSectionTitle` (`"News"` for News categories, `"Podcasts"` for audio, `"Articles"` for longform, `"News"` fallback before lenses load), keeping `accessibilityIdentifier`s (`briefing.screen`, `tab.briefing`) stable and preserving `"Briefing"` for the News reading-experience setting (`Stories` vs `Briefing`).
+  - Simplified `/` from ~282 words down to 83 visible words (centered Variant B composition + Variant C's 4 feature items directly under the 4 screenshots, 2×2 grid on mobile, no top bar, GitHub in footer, `"A calmer internet, built from what you love."`).
+  - Replaced the plain box-stack Learning Deck screenshot with Deck 40 (`Heartbeat Thinking`) and re-captured News/Articles light & dark from the updated iOS build without the home indicator.
+- **Changes:** Added `BriefingViewModel.activeSectionTitle` + unit test, wired iOS masthead/tab/column headers, re-captured fresh News/Articles/Deck screenshots for both landing page and README, and updated `public_pages.rs` + `styles.css` (bumping `SITE_ASSET_VERSION` to `20261231b`).
+- **Validation:** `BriefingViewModelNavigationTests` (including `testActiveSectionTitleTracksSelectedLens`), `scripts/architecture_guard.sh`, `cargo fmt`, Rust 1.94.1 `clippy -D warnings`, `newsly-api` tests, and live `newsly-api` + headless Chrome renders (desktop/mobile light & dark, admitted/waitlisted states).
+- **Remaining:** Commit and push to `main` on owner sign-off.
+- **Commits:** Uncommitted on `art/landing-bc-and-lens-titles`.
+
 ### 2026-12-31 — `art/landing-invite-page` — Public landing page, Get an invite flow, and admin admission toggle
 
 - **Status:** Complete; ready to push to `main`.

@@ -4,7 +4,7 @@ struct BriefingLoadingView: View {
     var body: some View {
         VStack(spacing: 0) {
             EditorialMastheadHeader(
-                title: "Briefing",
+                title: "News",
                 titleAccessibilityIdentifier: "briefing.screen"
             )
 

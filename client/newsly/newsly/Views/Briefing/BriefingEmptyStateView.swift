@@ -9,7 +9,7 @@ struct BriefingEmptyStateView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 EditorialMastheadHeader(
-                    title: "Briefing",
+                    title: "News",
                     titleAccessibilityIdentifier: "briefing.screen"
                 )
 

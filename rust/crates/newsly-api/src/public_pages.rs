@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use crate::admin_api_keys::escape_html;
 use crate::{AppState, public_invites, request_id_from_headers};
 
-const SITE_ASSET_VERSION: &str = "20261231";
+const SITE_ASSET_VERSION: &str = "20261231b";
 const PUBLIC_HTML_CACHE_CONTROL: HeaderValue = HeaderValue::from_static("no-cache");
 const IMMUTABLE_ASSET_CACHE_CONTROL: HeaderValue =
     HeaderValue::from_static("public, max-age=31536000, immutable");
@@ -160,7 +160,7 @@ pub(crate) fn render_landing_response(
 }
 
 fn render_landing_html(form_state: &LandingFormState) -> String {
-    let mut html = String::with_capacity(8_192);
+    let mut html = String::with_capacity(6_144);
     let _ = write!(
         html,
         r#"<!doctype html>
@@ -168,73 +168,39 @@ fn render_landing_html(form_state: &LandingFormState) -> String {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Newsbuddy: a calm edition you can finish</title>
-<meta name="description" content="Newsbuddy gathers the feeds, newsletters, podcasts and links you follow into a daily Briefing with a real end. Get an invite for the iPhone beta on TestFlight.">
+<title>Newsbuddy</title>
+<meta name="description" content="A calmer internet, built from what you love. Your feeds, newsletters, podcasts and links in one iPhone app to read, listen, ask and learn.">
 <link rel="stylesheet" href="/assets/site/styles.css?v={v}">
 </head>
 <body>
-{header}
-<hr class="rule">
 <main class="wrap">
 <section class="hero" id="invite">
-  <div>
-    <p class="status"><b>Beta</b> · for iPhone, on TestFlight</p>
-    <h1>Your news, articles and podcasts as one calm edition you can finish.</h1>
-    <p class="deck">Newsbuddy gathers the feeds, newsletters, podcasts and links you follow into a daily Briefing with a real end. Read it, listen to it, ask questions about any piece, and save what's worth keeping.</p>
-    {form_top}
-  </div>
-  <div class="shots">
-    <figure><img class="shot light-only rise" src="/assets/site/news-light.webp?v={v}" width="520" height="1131" alt="Briefing showing News story rows"><img class="shot dark-only rise" src="/assets/site/news-dark.webp?v={v}" width="520" height="1131" alt="Briefing showing News story rows"><figcaption>News, as story rows</figcaption></figure>
-    <figure><img class="shot light-only rise" src="/assets/site/articles-light.webp?v={v}" width="520" height="1131" alt="Briefing showing the Articles grid with artwork"><img class="shot dark-only rise" src="/assets/site/articles-dark.webp?v={v}" width="520" height="1131" alt="Briefing showing the Articles grid with artwork"><figcaption>Articles and podcasts, as a contents grid</figcaption></figure>
-  </div>
+  <img class="mark light-only" src="/assets/site/brandmark-light.webp?v={v}" width="88" height="88" alt=""><img class="mark dark-only" src="/assets/site/brandmark-dark.webp?v={v}" width="88" height="88" alt="">
+  <p class="name">Newsbuddy</p>
+  <h1>A calmer internet, <br>built from what you love.</h1>
+  <p class="lede">Your feeds, newsletters, podcasts and links in one iPhone app to read, listen, ask and learn.</p>
+  {form}
+</section>
+<section class="strip">
+  <figure><img class="shot rise light-only" src="/assets/site/news-light.webp?v={v}" width="520" height="1131" alt="News story rows"><img class="shot rise dark-only" src="/assets/site/news-dark.webp?v={v}" width="520" height="1131" alt="News story rows"><figcaption><h2>Filter the noise</h2><p>Tell it what to hide, in plain English.</p></figcaption></figure>
+  <figure><img class="shot rise light-only" src="/assets/site/articles-light.webp?v={v}" width="520" height="1131" alt="Articles grid"><img class="shot rise dark-only" src="/assets/site/articles-dark.webp?v={v}" width="520" height="1131" alt="Articles grid"><figcaption><h2>Read or listen</h2><p>Skim the stories or play the spoken edition.</p></figcaption></figure>
+  <figure><img class="shot rise light-only" src="/assets/site/detail-light.webp?v={v}" width="520" height="1131" alt="An article with Save, Read, Ask and Deck actions"><img class="shot rise dark-only" src="/assets/site/detail-dark.webp?v={v}" width="520" height="1131" alt="An article with Save, Read, Ask and Deck actions"><figcaption><h2>Ask anything</h2><p>Chat with a piece or your whole library, with sources.</p></figcaption></figure>
+  <figure><img class="shot rise" src="/assets/site/deck-light.webp?v={v}" width="520" height="1131" alt="Heartbeat Thinking Learning Deck slide with a timeline diagram"><figcaption><h2>Make a deck</h2><p>Turn an article or podcast into illustrated slides.</p></figcaption></figure>
 </section>
 </main>
-<hr class="rule">
-<div class="wrap">
-<section class="contents" id="contents">
-  <div>
-    <h2>What's in it</h2>
-    <dl class="index">
-      <div><dt>Briefing</dt><dd>A finite edition of unread news, articles and podcasts that you can finish.</dd></div>
-      <div><dt>News two ways</dt><dd>Clustered story rows, or short newspaper-style roundups by category.</dd></div>
-      <div><dt>News Filter</dt><dd>Say in plain language what you don't want, and still see what was held back.</dd></div>
-      <div><dt>Listen</dt><dd>A spoken edition of any unread Briefing tier, plus narrations of individual pieces.</dd></div>
-      <div><dt>Ask</dt><dd>A chat attached to any item, deck or your whole library, with answers that cite their sources.</dd></div>
-      <div><dt>Learning Decks</dt><dd>Illustrated, interactive slide decks that teach an article, podcast or story through a running example.</dd></div>
-      <div><dt>Knowledge</dt><dd>A saved library where each source keeps its chats, decks and narrations together.</dd></div>
-      <div><dt>Sources</dt><dd>RSS and Atom, podcasts, Substack, YouTube, Hacker News, Reddit, Techmeme, arXiv, X bookmarks, and anything you send from the iOS share sheet.</dd></div>
-    </dl>
-  </div>
-  <div class="shots">
-    <figure><img class="shot light-only" src="/assets/site/detail-light.webp?v={v}" width="520" height="1131" alt="Article detail with Save, Read, Ask and Deck actions above the summary"><img class="shot dark-only" src="/assets/site/detail-dark.webp?v={v}" width="520" height="1131" alt="Article detail with Save, Read, Ask and Deck actions above the summary"><figcaption>Any piece: save, read, ask, or make a deck</figcaption></figure>
-    <figure><img class="shot" src="/assets/site/deck-light.webp?v={v}" width="520" height="1131" alt="Learning Deck slide with a five-step diagram"><figcaption>A Learning Deck slide</figcaption></figure>
-  </div>
-</section>
-</div>
-<hr class="rule">
-<div class="wrap">
-<section class="end">
-  <p class="endmark">End of page</p>
-  <h2>You're caught up.</h2>
-  <p class="deck">That was all of it. The Briefing ends the same way.</p>
-  {form_bottom}
-</section>
-</div>
 <hr class="rule">
 {footer}
 <script>{script}</script>
 </body></html>"#,
         v = SITE_ASSET_VERSION,
-        header = render_site_header(true),
-        form_top = render_invite_form("1", form_state),
-        form_bottom = render_invite_form("2", form_state),
+        form = render_invite_form(form_state),
         footer = SITE_FOOTER_HTML,
         script = INVITE_FORM_SCRIPT,
     );
     html
 }
 
-fn render_invite_form(suffix: &str, state: &LandingFormState) -> String {
+fn render_invite_form(state: &LandingFormState) -> String {
     let (data_state, email_value, error_msg, done_outcome, testflight_url) = match state {
         LandingFormState::Idle => ("idle", "", "", "waitlisted", ""),
         LandingFormState::Invalid { email, message } => {
@@ -256,44 +222,43 @@ fn render_invite_form(suffix: &str, state: &LandingFormState) -> String {
     let escaped_email = escape_html(email_value);
     let escaped_error = escape_html(error_msg);
     let escaped_url = escape_html(testflight_url);
+    let display_url = escape_html(
+        testflight_url
+            .strip_prefix("https://")
+            .unwrap_or(testflight_url),
+    );
 
     format!(
         r#"<form class="invite" method="post" action="/invite" data-state="{data_state}" novalidate>
-  <label for="email-{suffix}">Email address</label>
+  <label class="sr" for="email">Email address</label>
   <div class="field">
-    <input id="email-{suffix}" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" value="{escaped_email}" required aria-describedby="note-{suffix}"{aria_invalid}>
+    <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" value="{escaped_email}" required aria-describedby="invite-note"{aria_invalid}>
     <input name="website" type="text" tabindex="-1" autocomplete="off" hidden>
     <button class="btn" type="submit">Get an invite</button>
   </div>
-  <p class="hint" id="note-{suffix}">Get your TestFlight link right away, or save your spot when demand is high.</p>
+  <p class="note" id="invite-note">iPhone beta on TestFlight.</p>
   <p class="msg" role="alert"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11v.25"/></svg><span>{escaped_error}</span></p>
 </form>
 <div class="done" role="status" tabindex="-1" data-outcome="{done_outcome}">
   <div class="waitlisted-only">
-    <h3><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="7.25"/><path d="M5.75 9.25l2.25 2.25 4.25-4.75"/></svg>You're on the waitlist</h3>
-    <p>Demand is high right now. We saved your email and will reach out when a spot opens.</p>
+    <h2><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="7.25"/><path d="M5.75 9.25l2.25 2.25 4.25-4.75"/></svg>You're on the waitlist</h2>
+    <p>Demand is high, so we saved your email for the next batch.</p>
   </div>
   <div class="admitted-only">
-    <h3><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="7.25"/><path d="M5.75 9.25l2.25 2.25 4.25-4.75"/></svg>Your invite is ready</h3>
-    <p>Install the Newsbuddy beta on your iPhone through TestFlight.</p>
-    <p class="cta"><a class="btn js-tf-link" href="{escaped_url}" target="_blank" rel="noopener noreferrer">Open your TestFlight invite</a></p>
-    <ol>
-      <li>Install TestFlight from the App Store, if you don't have it.</li>
-      <li>Open the invite link above, then tap Accept and Install.</li>
-      <li>Open Newsbuddy and sign in with Apple.</li>
-    </ol>
-    <p class="fallback">Direct link: <a class="js-tf-fallback" href="{escaped_url}" target="_blank" rel="noopener noreferrer">{escaped_url}</a></p>
+    <h2><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="7.25"/><path d="M5.75 9.25l2.25 2.25 4.25-4.75"/></svg>Your invite is ready</h2>
+    <p>Install TestFlight on your iPhone, tap Accept, then sign in with Apple.</p>
+    <div class="cta"><a class="btn js-tf-link" href="{escaped_url}" target="_blank" rel="noopener noreferrer">Open TestFlight</a></div>
+    <a class="direct js-tf-fallback" href="{escaped_url}" target="_blank" rel="noopener noreferrer">{display_url}</a>
   </div>
 </div>"#
     )
 }
 
-fn render_site_header(is_home: bool) -> String {
-    let contents_href = if is_home { "#contents" } else { "/#contents" };
+fn render_site_header() -> String {
     format!(
         r#"<header class="wrap top">
-  <a class="brand" href="/"><img class="light-only" src="/assets/site/brandmark-light.webp?v={SITE_ASSET_VERSION}" width="40" height="40" alt=""><img class="dark-only" src="/assets/site/brandmark-dark.webp?v={SITE_ASSET_VERSION}" width="40" height="40" alt="">Newsbuddy</a>
-  <nav aria-label="Site"><a href="{contents_href}">What's in it</a><a href="https://github.com/willemave/newsbuddy">GitHub</a></nav>
+  <a class="brand" href="/"><img class="light-only" src="/assets/site/brandmark-light.webp?v={SITE_ASSET_VERSION}" width="36" height="36" alt=""><img class="dark-only" src="/assets/site/brandmark-dark.webp?v={SITE_ASSET_VERSION}" width="36" height="36" alt="">Newsbuddy</a>
+  <nav aria-label="Site"><a href="/">Home</a><a href="https://github.com/willemave/newsbuddy">GitHub</a></nav>
 </header>"#,
     )
 }
@@ -329,7 +294,7 @@ fn render_legal_page(title: &str, heading: &str, meta: &str, body_html: &str) ->
         title = escape_html(title),
         heading = escape_html(heading),
         v = SITE_ASSET_VERSION,
-        header = render_site_header(false),
+        header = render_site_header(),
         footer = SITE_FOOTER_HTML,
     )
 }
@@ -477,8 +442,8 @@ fn content_type_for(path: &FilePath) -> &'static str {
 }
 
 const SITE_FOOTER_HTML: &str = r#"<footer class="wrap">
-  <span>Newsbuddy</span>
-  <nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="https://github.com/willemave/newsbuddy">GitHub</a></nav>
+  <nav aria-label="Footer"><a class="quiet" href="/privacy">Privacy</a><a class="quiet" href="/terms">Terms</a><a class="quiet" href="/support">Support</a></nav>
+  <a class="quiet" href="https://github.com/willemave/newsbuddy">GitHub</a>
 </footer>"#;
 
 const INVITE_FORM_SCRIPT: &str = r#"(function(){
@@ -506,7 +471,7 @@ const INVITE_FORM_SCRIPT: &str = r#"(function(){
         if (cta) cta.href = testflightUrl;
         if (fallback) {
           fallback.href = testflightUrl;
-          fallback.textContent = testflightUrl;
+          fallback.textContent = testflightUrl.replace(/^https?:\/\//, "");
         }
       }
     });

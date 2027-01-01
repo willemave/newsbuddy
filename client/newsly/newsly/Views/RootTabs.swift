@@ -120,6 +120,7 @@ struct KnowledgeTab: View {
 
 struct RootCompactTabBarInset: View {
     let selectedTab: RootTab
+    let briefingTitle: String
     let isVisible: Bool
     /// Read here rather than at the root, so condensing re-renders only the bar.
     let minimizer: RootTabBarMinimizer
@@ -128,7 +129,7 @@ struct RootCompactTabBarInset: View {
     var body: some View {
         if isVisible {
             CompactTabBar(
-                items: Self.items,
+                items: items,
                 selection: selectedTab,
                 isMinimized: minimizer.isMinimized,
                 onSelect: onSelect
@@ -152,18 +153,20 @@ struct RootCompactTabBarInset: View {
         .allowsHitTesting(false)
     }
 
-    private static let items: [CompactTabBar.Item] = [
-        CompactTabBar.Item(
-            tab: .briefing,
-            label: "Briefing",
-            icon: "newspaper",
-            accessibilityIdentifier: "tab.briefing"
-        ),
-        CompactTabBar.Item(
-            tab: .knowledge,
-            label: "Knowledge",
-            icon: "books.vertical.fill",
-            accessibilityIdentifier: "tab.knowledge"
-        ),
-    ]
+    private var items: [CompactTabBar.Item] {
+        [
+            CompactTabBar.Item(
+                tab: .briefing,
+                label: briefingTitle,
+                icon: "newspaper",
+                accessibilityIdentifier: "tab.briefing"
+            ),
+            CompactTabBar.Item(
+                tab: .knowledge,
+                label: "Knowledge",
+                icon: "books.vertical.fill",
+                accessibilityIdentifier: "tab.knowledge"
+            ),
+        ]
+    }
 }

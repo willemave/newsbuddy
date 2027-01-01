@@ -181,6 +181,11 @@ final class BriefingViewModel {
         orderedLenses.first { $0.key == selectedLensKey }
     }
 
+    var activeSectionTitle: String {
+        if isNewsTierSelected { return "News" }
+        return selectedLensSummary?.title ?? "News"
+    }
+
     func setActive(_ active: Bool) {
         guard isActive != active else { return }
         if !active, let selectedLensKey {

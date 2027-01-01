@@ -197,7 +197,7 @@ struct ContentView: View {
     private var compactShell: some View {
         @Bindable var tabCoordinator = tabCoordinator
         return TabView(selection: $tabCoordinator.selectedTab) {
-            Tab("Briefing", systemImage: "newspaper", value: RootTab.briefing) {
+            Tab(tabCoordinator.briefingVM.activeSectionTitle, systemImage: "newspaper", value: RootTab.briefing) {
                 BriefingTab(
                     path: $briefingPath,
                     scrollToTopRequest: tabCoordinator.scrollToTopRequest(for: .briefing),
@@ -268,6 +268,7 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             RootCompactTabBarInset(
                 selectedTab: tabCoordinator.selectedTab,
+                briefingTitle: tabCoordinator.briefingVM.activeSectionTitle,
                 isVisible: isCompactTabBarVisible,
                 minimizer: tabBarMinimizer,
                 onSelect: selectRootTab

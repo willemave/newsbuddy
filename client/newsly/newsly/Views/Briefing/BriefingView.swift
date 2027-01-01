@@ -482,7 +482,7 @@ struct BriefingView: View {
     private var headerChrome: some View {
         VStack(spacing: 0) {
             EditorialMastheadHeader(
-                title: "Briefing",
+                title: viewModel.activeSectionTitle,
                 titleAccessibilityIdentifier: "briefing.screen",
                 trailingAccessory: mastheadListenAccessory
             )
@@ -554,7 +554,7 @@ struct BriefingView: View {
                 if let lensKey = viewModel.selectedLensKey {
                     BriefingListenPanelView(
                         lensKey: lensKey,
-                        lensTitle: viewModel.selectedLensSummary?.title ?? "Briefing",
+                        lensTitle: viewModel.selectedLensSummary?.title ?? viewModel.activeSectionTitle,
                         narrationController: narrationController,
                         playbackService: playbackService,
                         isMinimized: isListenPanelMinimized,
@@ -592,8 +592,7 @@ struct BriefingView: View {
     // MARK: Open-display column
 
     private var columnTitle: String {
-        if viewModel.isNewsTierSelected { return "News" }
-        return viewModel.selectedLensSummary?.title ?? "Briefing"
+        viewModel.activeSectionTitle
     }
 
     private var showsColumnCategoryStrip: Bool {
@@ -609,7 +608,7 @@ struct BriefingView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Briefing")
+                    Text(ContentTimestampFormatter.mastheadDate(from: AppClock.now))
                         .kicker(color: .onSurfaceTertiary)
                     Text(columnTitle)
                         .font(.appTitle2)

@@ -121,6 +121,35 @@ final class BriefingViewModelNavigationTests: XCTestCase {
         XCTAssertEqual(viewModel.pagerLenses.map(\.key), expectedPagerKeys)
     }
 
+    func testActiveSectionTitleTracksSelectedLens() async {
+        let service = MockBriefingService()
+        service.indexResults = [
+            .value(
+                makeIndex(lenses: [
+                    makeLensSummary(key: "news-tech", title: "Tech", position: 1),
+                    makeLensSummary(key: "podcasts", title: "Podcasts", position: 2, tier: .audio),
+                    makeLensSummary(key: "articles", title: "Articles", position: 3, tier: .longform)
+                ]),
+                etag: nil
+            )
+        ]
+        let viewModel = BriefingViewModel(service: service)
+        XCTAssertEqual(viewModel.activeSectionTitle, "News")
+
+        await viewModel.loadIndexIfNeeded()
+        await waitForBriefingCondition { viewModel.selectedLens != nil }
+        XCTAssertEqual(viewModel.activeSectionTitle, "News")
+
+        viewModel.selectLens(key: "podcasts")
+        XCTAssertEqual(viewModel.activeSectionTitle, "Podcasts")
+
+        viewModel.selectLens(key: "articles")
+        XCTAssertEqual(viewModel.activeSectionTitle, "Articles")
+
+        viewModel.selectNewsTier()
+        XCTAssertEqual(viewModel.activeSectionTitle, "News")
+    }
+
     func testSelectNewsTierPicksFirstCategoryThenRemembersLastRead() async {
         let service = MockBriefingService()
         service.indexResults = [
