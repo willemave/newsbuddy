@@ -38,6 +38,7 @@ struct ContentView: View {
     /// The closed Duo's status column; its root screens navigate from there,
     /// so the floating tab bar is hidden.
     @State private var rootStatusGutter: SideStatusGutter?
+    @State private var railMarkAllReadPrompt: BriefingMarkAllReadPrompt?
 
     @MainActor
     init(session: AuthenticatedSession) {
@@ -230,6 +231,10 @@ struct ContentView: View {
             }
         }
         .environment(tabBarMinimizer)
+        .briefingMarkAllReadAlert(
+            prompt: $railMarkAllReadPrompt,
+            viewModel: tabCoordinator.briefingVM
+        )
         .overlay {
             ZStack {
                 Color.clear
@@ -244,6 +249,7 @@ struct ContentView: View {
                         selection: closedDuoRailSelection,
                         player: tabCoordinator.briefingVM.railPlayerState,
                         onSelect: selectClosedDuoRail,
+                        onMarkAllRead: requestRailMarkAllRead,
                         onSearch: openKnowledgeSearchFromRail,
                         onOpenSettings: { showSettingsSheet = true },
                         settingsNeedsAttention: session.xConnectionStore.needsAttention
@@ -359,6 +365,13 @@ struct ContentView: View {
         if tabCoordinator.selectedTab != .knowledge {
             selectRootTab(.knowledge)
         }
+    }
+
+    private func requestRailMarkAllRead(lensKey: String) {
+        railMarkAllReadPrompt = BriefingMarkAllReadPrompt(
+            lensKey: lensKey,
+            in: tabCoordinator.briefingVM
+        )
     }
 
     private var isAtCompactRoot: Bool {

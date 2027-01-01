@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// The open iPhone Duo layout: a tight icon rail, then the selected tier.
 ///
@@ -28,6 +29,7 @@ struct OpenDisplayShell: View {
     let onOpenSettings: () -> Void
     let onSelectSession: (ChatSessionRoute) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var contentWidth: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
     /// The system's fold, in the content area's coordinates (iOS 27.1+).
@@ -35,6 +37,8 @@ struct OpenDisplayShell: View {
     /// Held upright, an open item fills the page and its list slides in over
     /// it on demand.
     @State private var showsUprightList = false
+    @State private var uprightSlideOverDragOffset: CGFloat = 0
+    @State private var railMarkAllReadPrompt: BriefingMarkAllReadPrompt?
     @Namespace private var chatTransitionNamespace
 
     private var tabCoordinator: TabCoordinatorViewModel { session.tabCoordinator }
@@ -61,6 +65,7 @@ struct OpenDisplayShell: View {
                 selection: railSelection,
                 player: briefing.railPlayerState,
                 onSelect: selectRail,
+                onMarkAllRead: requestRailMarkAllRead,
                 onSearch: openKnowledgeSearch,
                 onOpenSettings: onOpenSettings,
                 settingsNeedsAttention: session.xConnectionStore.needsAttention
@@ -74,6 +79,7 @@ struct OpenDisplayShell: View {
                 .ignoresSafeArea(.container, edges: .trailing)
         }
         .background(Color.surfacePrimary.ignoresSafeArea())
+        .briefingMarkAllReadAlert(prompt: $railMarkAllReadPrompt, viewModel: briefing)
         // The rail shows Briefing's tiers and badges even when Knowledge is
         // selected, so the index must load without Briefing being active.
         .task {
@@ -99,7 +105,12 @@ struct OpenDisplayShell: View {
             contentHeight = size.height
         }
         // The slide-over list closes once the page shows something else.
-        .onChange(of: pageState) { showsUprightList = false }
+        .onChange(of: pageState) { dismissUprightSlideOver() }
+        .onChange(of: showsUprightList) { _, isShown in
+            if !isShown {
+                uprightSlideOverDragOffset = 0
+            }
+        }
     }
 
     private struct PageState: Equatable {
@@ -225,7 +236,7 @@ struct OpenDisplayShell: View {
         }
         briefingPath = [route]
         // Also when the pick is the item already open.
-        showsUprightList = false
+        dismissUprightSlideOver()
     }
 
     private func briefingLayout(for arrangement: OpenBriefingArrangement) -> BriefingLayout {
@@ -331,7 +342,16 @@ struct OpenDisplayShell: View {
                 if showsSlideOver {
                     Color.black.opacity(0.25)
                         .ignoresSafeArea()
-                        .onTapGesture { showsUprightList = false }
+                        .onTapGesture { dismissUprightSlideOver() }
+                        .gesture(
+                            UprightSlideOverDismissPanGesture(
+                                isEnabled: true,
+                                trailingEdgeStripWidth: nil,
+                                containerWidth: contentWidth,
+                                onChanged: { handleUprightSlideOverDragChanged($0, maxWidth: listWidth ?? OpenDisplayMetrics.sidebarWidth) },
+                                onEnded: handleUprightSlideOverDragEnded
+                            )
+                        )
                         .accessibilityAddTraits(.isButton)
                         .accessibilityLabel("Hide list")
                         .transition(.opacity)
@@ -345,15 +365,57 @@ struct OpenDisplayShell: View {
                 .overlay(alignment: .trailing) {
                     if hasPane { divider().offset(x: 1) }
                 }
+                // Trailing edge pan recognizer lets the reader swipe the
+                // slide-over drawer shut without swallowing taps on trailing
+                // buttons (Knowledge composer mic/send, row shortcuts).
+                .gesture(
+                    UprightSlideOverDismissPanGesture(
+                        isEnabled: showsSlideOver,
+                        trailingEdgeStripWidth: 28,
+                        containerWidth: listWidth ?? OpenDisplayMetrics.sidebarWidth,
+                        onChanged: { handleUprightSlideOverDragChanged($0, maxWidth: listWidth ?? OpenDisplayMetrics.sidebarWidth) },
+                        onEnded: handleUprightSlideOverDragEnded
+                    )
+                )
                 // Hidden off the leading edge under the rail, which draws
                 // above the content.
-                .offset(x: isListHidden ? -((listWidth ?? 0) + 1) : 0)
+                .offset(x: isListHidden ? -((listWidth ?? 0) + 1) : (showsSlideOver ? uprightSlideOverDragOffset : 0))
                 .opacity(isListHidden ? 0 : 1)
                 .allowsHitTesting(!isListHidden)
                 .accessibilityHidden(isListHidden)
         }
-        .animation(AppMotion.subtle, value: showsUprightList)
-        .animation(AppMotion.subtle, value: hasPane)
+        .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle), value: showsUprightList)
+        .animation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle), value: hasPane)
+    }
+
+    private func dismissUprightSlideOver() {
+        uprightSlideOverDragOffset = 0
+        showsUprightList = false
+    }
+
+    private func handleUprightSlideOverDragChanged(_ translationX: CGFloat, maxWidth: CGFloat) {
+        uprightSlideOverDragOffset = min(max(translationX, -maxWidth), 0)
+    }
+
+    private func handleUprightSlideOverDragEnded(
+        _ translationX: CGFloat,
+        velocityX: CGFloat,
+        cancelled: Bool
+    ) {
+        guard !cancelled else {
+            withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.press)) {
+                uprightSlideOverDragOffset = 0
+            }
+            return
+        }
+        let projected = translationX + velocityX * 0.18
+        if translationX <= -56 || projected <= -100 {
+            dismissUprightSlideOver()
+        } else {
+            withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.press)) {
+                uprightSlideOverDragOffset = 0
+            }
+        }
     }
 
     /// No navigation stack: the detail never pushes, and a UIKit-backed
@@ -375,10 +437,14 @@ struct OpenDisplayShell: View {
     }
 
     private func chatPane(_ presentation: AttachedChatController.Presentation) -> some View {
-        AttachedChatPane(presentation: presentation, controller: attachedChat)
-            .dynamicTypeSize(contentTextSize)
-            .environment(\.isInOpenDisplayPane, true)
-            .background(Color.surfacePrimary.ignoresSafeArea())
+        AttachedChatPane(
+            presentation: presentation,
+            controller: attachedChat,
+            presentationStyle: .openDisplayPane
+        )
+        .dynamicTypeSize(contentTextSize)
+        .environment(\.isInOpenDisplayPane, true)
+        .background(Color.surfacePrimary.ignoresSafeArea())
     }
 
     private var briefingInterstitial: OpenDisplayInterstitial {
@@ -469,7 +535,7 @@ struct OpenDisplayShell: View {
                 closeInlineChat()
                 knowledgePath = NavigationPath([route])
                 // Also when the pick is the item already open.
-                showsUprightList = false
+                dismissUprightSlideOver()
             },
             onSelectSession: onSelectSession,
             onSearch: openKnowledgeSearch,
@@ -547,6 +613,10 @@ struct OpenDisplayShell: View {
     /// Writes the root and Briefing owners, so activity, read tracking, and
     /// chat routing behave exactly as on compact. Reselecting the current item
     /// scrolls its list to the top.
+    private func requestRailMarkAllRead(lensKey: String) {
+        railMarkAllReadPrompt = BriefingMarkAllReadPrompt(lensKey: lensKey, in: briefing)
+    }
+
     private func selectRail(_ destination: OpenRailDestination) {
         let isReselection = destination == railSelection
         // The Briefing tier as it was, even if Knowledge is showing now.
@@ -606,5 +676,91 @@ private extension View {
         opacity(isVisible ? 1 : 0)
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)
+    }
+}
+
+/// Leftward horizontal pan recognizer for dismissing the upright slide-over
+/// drawer without swallowing taps on buttons near the drawer's trailing edge.
+private struct UprightSlideOverDismissPanGesture: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let trailingEdgeStripWidth: CGFloat?
+    let containerWidth: CGFloat
+    let onChanged: (_ translationX: CGFloat) -> Void
+    let onEnded: (_ translationX: CGFloat, _ velocityX: CGFloat, _ cancelled: Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(
+            converter: converter,
+            isEnabled: isEnabled,
+            trailingEdgeStripWidth: trailingEdgeStripWidth,
+            containerWidth: containerWidth
+        )
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.converter = context.converter
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.trailingEdgeStripWidth = trailingEdgeStripWidth
+        context.coordinator.containerWidth = containerWidth
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let translationX = recognizer.translation(in: recognizer.view).x
+        let velocityX = recognizer.velocity(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed:
+            onChanged(translationX)
+        case .ended:
+            onEnded(translationX, velocityX, false)
+        case .cancelled, .failed:
+            onEnded(translationX, velocityX, true)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var converter: CoordinateSpaceConverter
+        var isEnabled: Bool
+        var trailingEdgeStripWidth: CGFloat?
+        var containerWidth: CGFloat
+
+        init(
+            converter: CoordinateSpaceConverter,
+            isEnabled: Bool,
+            trailingEdgeStripWidth: CGFloat?,
+            containerWidth: CGFloat
+        ) {
+            self.converter = converter
+            self.isEnabled = isEnabled
+            self.trailingEdgeStripWidth = trailingEdgeStripWidth
+            self.containerWidth = containerWidth
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch
+        ) -> Bool {
+            guard isEnabled else { return false }
+            guard let stripWidth = trailingEdgeStripWidth else { return true }
+            let localX = converter.convert(globalPoint: touch.location(in: nil), to: .local).x
+            return containerWidth > 0 && localX >= containerWidth - stripWidth
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard isEnabled, let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+                return false
+            }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y) * 1.25
+        }
     }
 }

@@ -25,6 +25,7 @@ struct OpenDisplayRail: View {
     let selection: OpenRailDestination?
     let player: PlayerState?
     let onSelect: (OpenRailDestination) -> Void
+    var onMarkAllRead: ((String) -> Void)? = nil
     let onSearch: () -> Void
     let onOpenSettings: () -> Void
     let settingsNeedsAttention: Bool
@@ -35,16 +36,43 @@ struct OpenDisplayRail: View {
         let onToggle: () -> Void
     }
 
-    @State private var peekedItem: OpenRailDestination?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var peekedID: String?
     @State private var peekGeneration = 0
 
     var body: some View {
         VStack(spacing: 4) {
-            ForEach(briefingItems) { railButton($0) }
+            ForEach(briefingItems) { item in
+                RailDestinationButton(
+                    item: item,
+                    isSelected: item.destination == selection,
+                    backing: .surfaceTertiary,
+                    tooltipEdge: .trailing,
+                    onSelect: {
+                        clearPeek()
+                        onSelect(item.destination)
+                    },
+                    onMarkAllRead: onMarkAllRead,
+                    peekedID: $peekedID,
+                    peekGeneration: $peekGeneration
+                )
+            }
 
             RailDivider()
 
-            railButton(knowledgeItem)
+            RailDestinationButton(
+                item: knowledgeItem,
+                isSelected: knowledgeItem.destination == selection,
+                backing: .surfaceTertiary,
+                tooltipEdge: .trailing,
+                onSelect: {
+                    clearPeek()
+                    onSelect(knowledgeItem.destination)
+                },
+                onMarkAllRead: nil,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
+            )
 
             Spacer(minLength: 12)
 
@@ -53,7 +81,17 @@ struct OpenDisplayRail: View {
                 label: "Search saved knowledge",
                 identifier: "open.rail.search",
                 backing: .surfaceTertiary,
-                action: onSearch
+                action: {
+                    clearPeek()
+                    onSearch()
+                }
+            )
+            .railPeekTooltip(
+                id: "search",
+                title: "Search",
+                edge: .trailing,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
             )
             RailUtilityButton(
                 systemImage: "gearshape",
@@ -61,12 +99,29 @@ struct OpenDisplayRail: View {
                 identifier: "open.rail.settings",
                 backing: .surfaceTertiary,
                 showsAttention: settingsNeedsAttention,
-                action: onOpenSettings
+                action: {
+                    clearPeek()
+                    onOpenSettings()
+                }
+            )
+            .railPeekTooltip(
+                id: "settings",
+                title: "Settings",
+                edge: .trailing,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
             )
             .padding(.bottom, 8)
 
             if let player {
-                RailPlayerButton(player: player)
+                RailPlayerButton(player: player, onBeforeToggle: clearPeek)
+                    .railPeekTooltip(
+                        id: "player",
+                        title: player.peekTitle,
+                        edge: .trailing,
+                        peekedID: $peekedID,
+                        peekGeneration: $peekGeneration
+                    )
                     .accessibilityIdentifier("open.rail.player")
             }
         }
@@ -78,47 +133,19 @@ struct OpenDisplayRail: View {
         .frame(maxHeight: .infinity)
         .background(Color.surfaceTertiary.ignoresSafeArea())
         .zIndex(2)
-        .task(id: peekGeneration) {
-            guard peekedItem != nil else { return }
-            try? await Task.sleep(for: .seconds(1.4))
-            guard !Task.isCancelled else { return }
-            withAnimation(AppMotion.subtle) { peekedItem = nil }
-        }
+        .railPeekAutoDismiss(
+            peekedID: $peekedID,
+            peekGeneration: peekGeneration,
+            reduceMotion: reduceMotion
+        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation")
         .accessibilityIdentifier("open.rail")
     }
 
-    private func railButton(_ item: Item) -> some View {
-        let isSelected = item.destination == selection
-        return Button {
-            onSelect(item.destination)
-        } label: {
-            RailIconTile(item: item, isSelected: isSelected, backing: .surfaceTertiary)
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.4).onEnded { _ in
-                withAnimation(AppMotion.subtle) { peekedItem = item.destination }
-                peekGeneration += 1
-            }
-        )
-        .overlay(alignment: .leading) {
-            if peekedItem == item.destination {
-                Text(item.title)
-                    .font(.appCaption.weight(.semibold))
-                    .foregroundStyle(Color.surfacePrimary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.onSurface))
-                    .fixedSize()
-                    .offset(x: 44)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .railItemAccessibility(item, isSelected: isSelected)
+    private func clearPeek() {
+        guard peekedID != nil else { return }
+        peekedID = nil
     }
 
 }
@@ -170,37 +197,48 @@ struct ClosedDuoStatusRail: View {
     let selection: OpenRailDestination?
     let player: OpenDisplayRail.PlayerState?
     let onSelect: (OpenRailDestination) -> Void
+    var onMarkAllRead: ((String) -> Void)? = nil
     let onSearch: () -> Void
     let onOpenSettings: () -> Void
     let settingsNeedsAttention: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var peekedID: String?
+    @State private var peekGeneration = 0
+
     var body: some View {
         VStack(spacing: 4) {
             ForEach(briefingItems) { item in
-                let isSelected = item.destination == selection
-                Button {
-                    onSelect(item.destination)
-                } label: {
-                    RailIconTile(item: item, isSelected: isSelected, backing: .surfacePrimary)
-                }
-                .buttonStyle(.plain)
-                .railItemAccessibility(item, isSelected: isSelected)
+                RailDestinationButton(
+                    item: item,
+                    isSelected: item.destination == selection,
+                    backing: .surfacePrimary,
+                    tooltipEdge: .leading,
+                    onSelect: {
+                        clearPeek()
+                        onSelect(item.destination)
+                    },
+                    onMarkAllRead: onMarkAllRead,
+                    peekedID: $peekedID,
+                    peekGeneration: $peekGeneration
+                )
             }
 
             RailDivider()
 
-            let isKnowledgeSelected = knowledgeItem.destination == selection
-            Button {
-                onSelect(knowledgeItem.destination)
-            } label: {
-                RailIconTile(
-                    item: knowledgeItem,
-                    isSelected: isKnowledgeSelected,
-                    backing: .surfacePrimary
-                )
-            }
-            .buttonStyle(.plain)
-            .railItemAccessibility(knowledgeItem, isSelected: isKnowledgeSelected)
+            RailDestinationButton(
+                item: knowledgeItem,
+                isSelected: knowledgeItem.destination == selection,
+                backing: .surfacePrimary,
+                tooltipEdge: .leading,
+                onSelect: {
+                    clearPeek()
+                    onSelect(knowledgeItem.destination)
+                },
+                onMarkAllRead: nil,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
+            )
 
             Spacer(minLength: 12)
 
@@ -209,7 +247,17 @@ struct ClosedDuoStatusRail: View {
                 label: "Search saved knowledge",
                 identifier: "knowledge.search",
                 backing: .surfacePrimary,
-                action: onSearch
+                action: {
+                    clearPeek()
+                    onSearch()
+                }
+            )
+            .railPeekTooltip(
+                id: "search",
+                title: "Search",
+                edge: .leading,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
             )
             RailUtilityButton(
                 systemImage: "gearshape",
@@ -218,11 +266,28 @@ struct ClosedDuoStatusRail: View {
                 backing: .surfacePrimary,
                 showsAttention: settingsNeedsAttention,
                 attentionIdentifier: "knowledge.settings.attention",
-                action: onOpenSettings
+                action: {
+                    clearPeek()
+                    onOpenSettings()
+                }
+            )
+            .railPeekTooltip(
+                id: "settings",
+                title: "Settings",
+                edge: .leading,
+                peekedID: $peekedID,
+                peekGeneration: $peekGeneration
             )
 
             if let player {
-                RailPlayerButton(player: player)
+                RailPlayerButton(player: player, onBeforeToggle: clearPeek)
+                    .railPeekTooltip(
+                        id: "player",
+                        title: player.peekTitle,
+                        edge: .leading,
+                        peekedID: $peekedID,
+                        peekGeneration: $peekGeneration
+                    )
                     .padding(.top, 4)
                     .accessibilityIdentifier("briefing.status_column.player")
             }
@@ -230,9 +295,159 @@ struct ClosedDuoStatusRail: View {
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity)
         .placedInSideStatusGutter(gutter)
+        .railPeekAutoDismiss(
+            peekedID: $peekedID,
+            peekGeneration: peekGeneration,
+            reduceMotion: reduceMotion
+        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation")
         .accessibilityIdentifier("closed.rail")
+    }
+
+    private func clearPeek() {
+        guard peekedID != nil else { return }
+        peekedID = nil
+    }
+}
+
+private struct RailDestinationButton: View {
+    let item: OpenDisplayRail.Item
+    let isSelected: Bool
+    let backing: Color
+    let tooltipEdge: RailPeekEdge
+    let onSelect: () -> Void
+    let onMarkAllRead: ((String) -> Void)?
+    @Binding var peekedID: String?
+    @Binding var peekGeneration: Int
+
+    var body: some View {
+        let markAllKey = item.markAllReadLensKey(using: onMarkAllRead)
+        let base = Button(action: onSelect) {
+            RailIconTile(item: item, isSelected: isSelected, backing: backing)
+        }
+        .buttonStyle(.plain)
+        .railItemAccessibility(item, isSelected: isSelected)
+
+        if let markAllKey, let onMarkAllRead {
+            base
+                .contextMenu {
+                    Section(item.title) {
+                        Button {
+                            onMarkAllRead(markAllKey)
+                        } label: {
+                            Label("Mark all as read", systemImage: "checkmark.circle")
+                        }
+                    }
+                }
+                .accessibilityAction(named: "Mark All as Read") {
+                    onMarkAllRead(markAllKey)
+                }
+        } else {
+            base
+                .railPeekTooltip(
+                    id: item.accessibilityIdentifier,
+                    title: item.title,
+                    edge: tooltipEdge,
+                    peekedID: $peekedID,
+                    peekGeneration: $peekGeneration
+                )
+        }
+    }
+}
+
+extension OpenDisplayRail.Item {
+    func markAllReadLensKey(using handler: ((String) -> Void)?) -> String? {
+        guard handler != nil, badge > 0, case .lens(let key) = destination else {
+            return nil
+        }
+        return key
+    }
+}
+
+private extension OpenDisplayRail.PlayerState {
+    var peekTitle: String {
+        if isPreparing { return "Preparing audio" }
+        return isPlaying ? "Pause briefing" : "Play briefing"
+    }
+}
+
+private enum RailPeekEdge {
+    case leading
+    case trailing
+}
+
+private struct RailPeekTooltipModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let id: String
+    let title: String
+    let edge: RailPeekEdge
+    @Binding var peekedID: String?
+    @Binding var peekGeneration: Int
+
+    func body(content: Content) -> some View {
+        content
+            // High-priority long press cancels the button's tap action on
+            // finger lift once recognized, matching BriefingStripTab.
+            .highPriorityGesture(
+                LongPressGesture(minimumDuration: 0.4, maximumDistance: 12).onEnded { _ in
+                    withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle)) {
+                        peekedID = id
+                    }
+                    peekGeneration += 1
+                }
+            )
+            .overlay(alignment: edge == .trailing ? .leading : .trailing) {
+                if peekedID == id {
+                    Text(title)
+                        .font(.appCaption.weight(.semibold))
+                        .foregroundStyle(Color.surfacePrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.onSurface))
+                        .fixedSize()
+                        .offset(x: edge == .trailing ? 44 : -44)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+private extension View {
+    func railPeekTooltip(
+        id: String,
+        title: String,
+        edge: RailPeekEdge,
+        peekedID: Binding<String?>,
+        peekGeneration: Binding<Int>
+    ) -> some View {
+        modifier(
+            RailPeekTooltipModifier(
+                id: id,
+                title: title,
+                edge: edge,
+                peekedID: peekedID,
+                peekGeneration: peekGeneration
+            )
+        )
+    }
+
+    func railPeekAutoDismiss(
+        peekedID: Binding<String?>,
+        peekGeneration: Int,
+        reduceMotion: Bool
+    ) -> some View {
+        task(id: peekGeneration) {
+            guard peekedID.wrappedValue != nil else { return }
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle)) {
+                peekedID.wrappedValue = nil
+            }
+        }
     }
 }
 
@@ -271,9 +486,13 @@ struct RailIconTile: View {
 /// The Briefing play button on the rail and in the closed Duo's status column.
 struct RailPlayerButton: View {
     let player: OpenDisplayRail.PlayerState
+    var onBeforeToggle: (() -> Void)? = nil
 
     var body: some View {
-        Button(action: player.onToggle) {
+        Button {
+            onBeforeToggle?()
+            player.onToggle()
+        } label: {
             ZStack {
                 Circle().fill(Color.appChromeAccent)
                 if player.isPreparing {
