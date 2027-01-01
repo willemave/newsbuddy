@@ -707,8 +707,15 @@ private struct E2EBriefingDigMarkdownVisualState: View {
 /// `ContentDetailSwipeContainer` with `currentIndex = 1` so UI tests verify
 /// published dates and left-edge swipe back end-to-end.
 private struct E2EDetailHeaderSwipeVisualState: View {
-    @State private var path: [Int] = []
+    @Namespace private var contentTransitionNamespace
+    @State private var path: [E2EDetailSwipeRoute] = []
     @State private var showsRailOffsetDetail = false
+
+    private enum E2EDetailSwipeRoute: Hashable {
+        case newsDetail(depth: Int)
+        case articleZoomDetail
+        case widePaneRootDetail
+    }
 
     var body: some View {
         ZStack {
@@ -719,19 +726,36 @@ private struct E2EDetailHeaderSwipeVisualState: View {
                     Rectangle()
                         .fill(Color.borderSubtle)
                         .frame(width: 1)
-                    E2EDetailHeaderSwipeDestination {
+                    E2EDetailHeaderSwipeDestination(
+                        depth: 1,
+                        allowsDismiss: true,
+                        onOpenNested: nil
+                    ) {
                         showsRailOffsetDetail = false
                     }
                 }
                 .ignoresSafeArea()
             } else {
                 NavigationStack(path: $path) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
                         Button("Open detail") {
-                            path.append(102)
+                            path.append(.newsDetail(depth: 1))
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("e2e.detail_swipe.open")
+
+                        Button("Open article zoom detail") {
+                            path.append(.articleZoomDetail)
+                        }
+                        .buttonStyle(.bordered)
+                        .matchedContentZoomSource(id: 102, namespace: contentTransitionNamespace)
+                        .accessibilityIdentifier("e2e.detail_swipe.open_zoom")
+
+                        Button("Open wide pane root detail") {
+                            path.append(.widePaneRootDetail)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("e2e.detail_swipe.open_pane_root")
 
                         Button("Open rail-offset detail") {
                             showsRailOffsetDetail = true
@@ -741,11 +765,36 @@ private struct E2EDetailHeaderSwipeVisualState: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.surfacePrimary.ignoresSafeArea())
-                    .navigationDestination(for: Int.self) { _ in
-                        E2EDetailHeaderSwipeDestination {
-                            if !path.isEmpty {
-                                path.removeLast()
+                    .navigationDestination(for: E2EDetailSwipeRoute.self) { route in
+                        switch route {
+                        case .newsDetail(let depth):
+                            E2EDetailHeaderSwipeDestination(
+                                depth: depth,
+                                allowsDismiss: true,
+                                onOpenNested: depth == 1 ? { path.append(.newsDetail(depth: 2)) } : nil
+                            ) {
+                                if !path.isEmpty { path.removeLast() }
                             }
+                            .id(route)
+                        case .articleZoomDetail:
+                            E2EDetailHeaderSwipeDestination(
+                                depth: 1,
+                                allowsDismiss: true,
+                                onOpenNested: nil
+                            ) {
+                                if !path.isEmpty { path.removeLast() }
+                            }
+                            .contentZoomNavigationTransition(id: 102, namespace: contentTransitionNamespace)
+                            .id(route)
+                        case .widePaneRootDetail:
+                            E2EDetailHeaderSwipeDestination(
+                                depth: 1,
+                                allowsDismiss: false,
+                                onOpenNested: nil
+                            ) {
+                                if !path.isEmpty { path.removeLast() }
+                            }
+                            .id(route)
                         }
                     }
                 }
@@ -755,7 +804,13 @@ private struct E2EDetailHeaderSwipeVisualState: View {
 }
 
 private struct E2EDetailHeaderSwipeDestination: View {
+    let depth: Int
+    let allowsDismiss: Bool
+    let onOpenNested: (() -> Void)?
     let onDismiss: () -> Void
+
+    @State private var currentIndex = 1
+    @State private var statusGutter: SideStatusGutter?
 
     private static let newsItem = makeSample(
         id: 101,
@@ -788,18 +843,35 @@ private struct E2EDetailHeaderSwipeDestination: View {
 
     var body: some View {
         ContentDetailSwipeContainer(
-            currentIndex: 1,
+            currentIndex: currentIndex,
             contentIds: [101, 102, 103],
             surfaceName: "e2e_detail_swipe",
             edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
-            onDismiss: onDismiss
+            onDismiss: allowsDismiss ? onDismiss : nil,
+            onNext: {
+                if currentIndex < 2 {
+                    currentIndex += 1
+                }
+            }
         ) {
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
+                HStack(spacing: 8) {
                     FloatingBackButton(style: .surface, action: onDismiss)
+                    Text("depth-\(depth)-index-\(currentIndex)")
+                        .font(.appCaption)
+                        .foregroundStyle(Color.onSurfaceSecondary)
+                        .accessibilityIdentifier("e2e.detail_swipe.state")
                     Spacer(minLength: 0)
+                    if let onOpenNested {
+                        Button("More coverage") {
+                            onOpenNested()
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("e2e.detail_swipe.open_nested")
+                    }
                 }
                 .padding(.leading, 8)
+                .padding(.trailing, 16)
                 .padding(.top, 2)
                 .padding(.bottom, 4)
                 .background(Color.surfacePrimary.ignoresSafeArea(edges: .top))
@@ -813,6 +885,13 @@ private struct E2EDetailHeaderSwipeDestination: View {
                     }
                     .padding(.bottom, 32)
                 }
+                .textSelection(.enabled)
+            }
+            .overlay(alignment: .topLeading) {
+                GeometryReader { _ in
+                    EmptyView()
+                }
+                .readsSideStatusGutter($statusGutter)
             }
         }
         .background(Color.surfacePrimary.ignoresSafeArea())

@@ -24,7 +24,13 @@ extension View {
             )
             .dynamicTypeSize(contentTextSize)
             .environment(readStateCache)
-            .contentZoomNavigationTransition(id: route.contentId, namespace: contentTransitionNamespace)
+            // News rows do not register a matchedTransitionSource, so attaching
+            // a zoom transition there causes an orphan zoom instead of the
+            // standard iOS horizontal push and interactive pop.
+            .contentZoomNavigationTransition(
+                id: route.contentId,
+                namespace: route.contentType == .news ? nil : contentTransitionNamespace
+            )
             // The open-display Knowledge pane replaces its one route when the
             // reader picks another item; without an identity per route the
             // stack keeps the first detail and its state.

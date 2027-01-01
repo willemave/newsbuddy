@@ -368,6 +368,7 @@ struct NarrationScrubber: View {
                     )
                 }
                 .frame(height: 24)
+                .excludesDetailSwipeBack()
                 .animation(
                     AppMotion.respectingReduceMotion(reduceMotion, .easeOut(duration: 0.12)),
                     value: dragProgress == nil

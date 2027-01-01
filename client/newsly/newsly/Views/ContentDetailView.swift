@@ -176,6 +176,7 @@ private struct ContentDetailContentView: View {
             contentIds: allContentIds,
             surfaceName: navigationSurfaceName,
             edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
+            allowsNativeInteractivePop: !isDetailPaneRoot,
             onDismiss: detailDismissAction,
             onNext: navigateToNext
         ) {

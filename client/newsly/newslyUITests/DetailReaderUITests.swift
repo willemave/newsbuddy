@@ -134,21 +134,81 @@ final class DetailReaderUITests: XCTestCase {
         XCTAssertTrue(metadataTexts.contains { $0.contains("Example Press") && !$0.contains("Published") })
         attachScreenshot(app, named: "detail-headers-published-dates")
 
-        // Interior horizontal drag must not accidentally dismiss detail.
-        let centerStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50))
-        let centerEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.50))
-        centerStart.press(forDuration: 0.02, thenDragTo: centerEnd)
-        XCTAssertTrue(articleTitle.exists)
+        // Vertical scroll must scroll without popping the detail screen.
+        let scrollStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.72))
+        let scrollEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.28))
+        scrollStart.press(forDuration: 0.02, thenDragTo: scrollEnd, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.buttons["navigation.back"].exists)
 
-        // Left-to-right swipe from the leading screen edge returns to the previous screen.
+        // Trailing-edge right-to-left swipe still advances to the next item.
+        let stateLabel = app.staticTexts["e2e.detail_swipe.state"]
+        XCTAssertEqual(stateLabel.label, "depth-1-index-1")
+        let trailingStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.50))
+        let trailingEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.50))
+        trailingStart.press(forDuration: 0.02, thenDragTo: trailingEnd, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.staticTexts["depth-1-index-2"].waitForExistence(timeout: 3))
+
+        let swipeVelocity = XCUIGestureVelocity(2000)
+
+        // Short slow drag that cancels mid-pop must keep detail on screen and
+        // leave subsequent swipe-back working.
+        let cancelStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.50))
+        let cancelEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.50))
+        cancelStart.press(forDuration: 0.02, thenDragTo: cancelEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(app.buttons["navigation.back"].exists)
+
+        // Left-to-right swipe from the leading screen edge pops back natively.
         let edgeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.50))
         let edgeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.50))
-        edgeStart.press(forDuration: 0.02, thenDragTo: edgeEnd)
+        edgeStart.press(forDuration: 0.02, thenDragTo: edgeEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
         XCTAssertTrue(openButton.waitForExistence(timeout: 5))
         attachScreenshot(app, named: "detail-after-left-edge-swipe-back")
 
-        // Open Duo upright simulation: detail sits right of the 52 pt leading rail.
-        // Swiping from the detail pane's own leading edge (past the rail) returns to the list.
+        // Full-width left-to-right swipe across the article body also pops back natively
+        // (matching iOS 26 interactiveContentPopGestureRecognizer) even after scrolling,
+        // and works across stacked pushes ("More coverage").
+        openButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+        let openNested = app.buttons["e2e.detail_swipe.open_nested"]
+        XCTAssertTrue(openNested.waitForExistence(timeout: 3))
+        openNested.tap()
+        XCTAssertTrue(app.staticTexts["depth-2-index-1"].waitForExistence(timeout: 5))
+
+        let bodyStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.50))
+        let bodyEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.50))
+        bodyStart.press(forDuration: 0.02, thenDragTo: bodyEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(app.staticTexts["depth-1-index-1"].waitForExistence(timeout: 5))
+
+        bodyStart.press(forDuration: 0.02, thenDragTo: bodyEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(openButton.waitForExistence(timeout: 5))
+
+        // Matched zoom destination (Articles/Podcasts) also supports both edge and body swipe back.
+        let openZoomButton = app.buttons["e2e.detail_swipe.open_zoom"]
+        XCTAssertTrue(openZoomButton.waitForExistence(timeout: 5))
+        openZoomButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+        edgeStart.press(forDuration: 0.02, thenDragTo: edgeEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(openZoomButton.waitForExistence(timeout: 5))
+
+        openZoomButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+        bodyStart.press(forDuration: 0.02, thenDragTo: bodyEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(openZoomButton.waitForExistence(timeout: 5))
+
+        // Open Duo wide pane root (`onDismiss == nil`) must NOT pop on swipe back.
+        let openPaneRootButton = app.buttons["e2e.detail_swipe.open_pane_root"]
+        XCTAssertTrue(openPaneRootButton.waitForExistence(timeout: 5))
+        openPaneRootButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+        edgeStart.press(forDuration: 0.02, thenDragTo: edgeEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(articleTitle.exists)
+        bodyStart.press(forDuration: 0.02, thenDragTo: bodyEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(articleTitle.exists)
+        app.buttons["navigation.back"].tap()
+        XCTAssertTrue(openPaneRootButton.waitForExistence(timeout: 5))
+
+        // Open Duo upright simulation (no NavigationStack, detail offset beside the 52 pt rail):
+        // both rail-edge and body left-to-right swipes return to the list.
         let openRailButton = app.buttons["e2e.detail_swipe.open_rail"]
         XCTAssertTrue(openRailButton.waitForExistence(timeout: 5))
         openRailButton.tap()
@@ -156,7 +216,13 @@ final class DetailReaderUITests: XCTestCase {
 
         let railEdgeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.50))
         let railEdgeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.50))
-        railEdgeStart.press(forDuration: 0.02, thenDragTo: railEdgeEnd)
+        railEdgeStart.press(forDuration: 0.02, thenDragTo: railEdgeEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
+        XCTAssertTrue(openRailButton.waitForExistence(timeout: 5))
+
+        openRailButton.tap()
+        XCTAssertTrue(articleTitle.waitForExistence(timeout: 5))
+        let railBodyStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.50))
+        railBodyStart.press(forDuration: 0.02, thenDragTo: bodyEnd, withVelocity: swipeVelocity, thenHoldForDuration: 0)
         XCTAssertTrue(openRailButton.waitForExistence(timeout: 5))
     }
 

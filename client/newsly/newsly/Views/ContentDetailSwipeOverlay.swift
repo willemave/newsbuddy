@@ -42,6 +42,9 @@ enum DetailSwipePolicy {
         if canGoNext && startX >= viewportWidth - edgeWidth {
             return .trailingEdge
         }
+        if canDismiss {
+            return .leadingEdge
+        }
         return nil
     }
 
@@ -129,6 +132,10 @@ struct ContentDetailSwipeContainer<Content: View>: View {
     let contentIds: [Int]
     let surfaceName: String
     let edgeWidth: CGFloat
+    /// False for Open Duo pane roots (including upright Knowledge whose stack
+    /// root is the wide-only interstitial) so they use fallback slide-off or
+    /// stay fixed instead of revealing an interstitial underneath.
+    let allowsNativeInteractivePop: Bool
     /// Nil where the detail has nothing to return to (the open display's
     /// side-by-side pane root), so a leading-edge swipe does nothing there.
     let onDismiss: (() -> Void)?
@@ -141,15 +148,18 @@ struct ContentDetailSwipeContainer<Content: View>: View {
     @State private var didTriggerHaptic = false
     @State private var thresholdFeedbackTrigger = 0
     @State private var completionFeedbackTrigger = 0
+    @State private var usesNativeInteractivePop = false
 
     private var canDismiss: Bool { onDismiss != nil }
     private var canGoNext: Bool { currentIndex < contentIds.count - 1 }
+    private var handlesFallbackDismiss: Bool { canDismiss && !usesNativeInteractivePop }
 
     init(
         currentIndex: Int,
         contentIds: [Int],
         surfaceName: String,
         edgeWidth: CGFloat,
+        allowsNativeInteractivePop: Bool = true,
         onDismiss: (() -> Void)?,
         onNext: @escaping () -> Void = {},
         @ViewBuilder content: () -> Content
@@ -158,6 +168,7 @@ struct ContentDetailSwipeContainer<Content: View>: View {
         self.contentIds = contentIds
         self.surfaceName = surfaceName
         self.edgeWidth = edgeWidth
+        self.allowsNativeInteractivePop = allowsNativeInteractivePop
         self.onDismiss = onDismiss
         self.onNext = onNext
         self.content = content()
@@ -185,6 +196,16 @@ struct ContentDetailSwipeContainer<Content: View>: View {
                 .allowsHitTesting(!isCompletingSwipe)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            NavigationInteractivePopBridge(
+                allowsNativePop: canDismiss && allowsNativeInteractivePop,
+                onNativePopAvailabilityChange: { isAvailable in
+                    if usesNativeInteractivePop != isAvailable {
+                        usesNativeInteractivePop = isAvailable
+                    }
+                }
+            )
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             viewportWidth = width
         }
@@ -192,7 +213,7 @@ struct ContentDetailSwipeContainer<Content: View>: View {
             DetailEdgePanGesture(
                 edgeWidth: edgeWidth,
                 viewportWidth: viewportWidth,
-                canDismiss: canDismiss && !isCompletingSwipe,
+                canDismiss: handlesFallbackDismiss && !isCompletingSwipe,
                 canGoNext: canGoNext && !isCompletingSwipe,
                 onBegan: handleDragBegan,
                 onChanged: handleDragChanged,
@@ -218,7 +239,7 @@ struct ContentDetailSwipeContainer<Content: View>: View {
             translationX: translation.x,
             currentIndex: currentIndex,
             itemCount: contentIds.count,
-            canDismiss: canDismiss
+            canDismiss: handlesFallbackDismiss
         ) ?? 0
         offsetX = newOffset
 
@@ -250,7 +271,7 @@ struct ContentDetailSwipeContainer<Content: View>: View {
             viewportWidth: width,
             currentIndex: currentIndex,
             itemCount: contentIds.count,
-            canDismiss: canDismiss,
+            canDismiss: handlesFallbackDismiss,
             cancelled: cancelled
         )
 
@@ -366,12 +387,14 @@ struct ContentDetailSwipeContainer<Content: View>: View {
     }
 }
 
-/// Edge-gated horizontal pan recognizer for detail back/next gestures.
-/// Converts touches into this container's `.local` coordinate space so offset
-/// panes (such as Open Duo upright beside the leading rail) recognize from their
-/// own leading edge. Ignores interior touches and active text-selection handles
-/// in `shouldReceive`, yields to vertical scrolling at the edge, and wins over
-/// child `UIScrollView`s once a horizontal edge swipe begins.
+/// Horizontal pan recognizer for trailing-edge next-item paging and fallback
+/// dismiss on standalone detail hosts without a `NavigationStack` (Open Duo
+/// upright beside the leading rail, `ArticleReaderView`).
+///
+/// Converts touches into this container's `.local` coordinate space, ignores
+/// active text-selection handles and excluded horizontal controls (such as
+/// audio scrubbers) in `shouldReceive`, yields to vertical scrolling, and wins
+/// over child `UIScrollView`s once a horizontal swipe begins.
 private struct DetailEdgePanGesture: UIGestureRecognizerRepresentable {
     let edgeWidth: CGFloat
     let viewportWidth: CGFloat
@@ -469,7 +492,7 @@ private struct DetailEdgePanGesture: UIGestureRecognizerRepresentable {
                   gestureRecognizer.numberOfTouches == 0 else {
                 return false
             }
-            if Self.isTouchingActiveTextSelection(touch.view) {
+            if DetailSwipeTouchFilter.shouldIgnoreTouch(touch) {
                 activeOrigin = nil
                 return false
             }
@@ -513,19 +536,11 @@ private struct DetailEdgePanGesture: UIGestureRecognizerRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            otherGestureRecognizer is UIPanGestureRecognizer
-                && otherGestureRecognizer.view is UIScrollView
-        }
-
-        private static func isTouchingActiveTextSelection(_ view: UIView?) -> Bool {
-            var current = view
-            while let candidate = current {
-                if let textView = candidate as? UITextView, textView.selectedRange.length > 0 {
-                    return true
-                }
-                current = candidate.superview
+            guard otherGestureRecognizer is UIPanGestureRecognizer,
+                  let scrollView = otherGestureRecognizer.view as? UIScrollView else {
+                return false
             }
-            return false
+            return scrollView.contentOffset.x <= -scrollView.adjustedContentInset.left + 1
         }
     }
 }

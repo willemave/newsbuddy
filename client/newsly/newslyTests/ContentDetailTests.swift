@@ -131,12 +131,22 @@ final class ContentDetailTests: XCTestCase {
             ),
             .leadingEdge
         )
-        XCTAssertNil(
+        XCTAssertEqual(
             DetailSwipePolicy.origin(
                 startX: 180,
                 viewportWidth: 390,
                 edgeWidth: 32,
                 canDismiss: true,
+                canGoNext: true
+            ),
+            .leadingEdge
+        )
+        XCTAssertNil(
+            DetailSwipePolicy.origin(
+                startX: 180,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: false,
                 canGoNext: true
             )
         )
@@ -149,6 +159,15 @@ final class ContentDetailTests: XCTestCase {
                 canGoNext: true
             ),
             .trailingEdge
+        )
+        XCTAssertNil(
+            DetailSwipePolicy.origin(
+                startX: 180,
+                viewportWidth: 390,
+                edgeWidth: 32,
+                canDismiss: false,
+                canGoNext: false
+            )
         )
 
         XCTAssertTrue(
@@ -205,6 +224,160 @@ final class ContentDetailTests: XCTestCase {
                 itemCount: 1,
                 canDismiss: false
             )
+        )
+    }
+
+    @MainActor
+    func testNavigationInteractivePopCoordinatorManagesPoliciesAndRestoresOriginalDelegates() throws {
+        let rootVC = UIViewController()
+        let firstDetailVC = UIViewController()
+        let secondDetailVC = UIViewController()
+        let nav = UINavigationController(rootViewController: rootVC)
+        nav.loadViewIfNeeded()
+
+        let edgeRecognizer = try XCTUnwrap(nav.interactivePopGestureRecognizer)
+        let contentRecognizer = try XCTUnwrap(nav.interactiveContentPopGestureRecognizer)
+        let originalEdgeDelegate = edgeRecognizer.delegate
+        let originalContentDelegate = contentRecognizer.delegate
+
+        let coordinator = NavigationInteractivePopCoordinator.attach(to: nav)
+        XCTAssertIdentical(NavigationInteractivePopCoordinator.attach(to: nav), coordinator)
+        XCTAssertIdentical(edgeRecognizer.delegate, coordinator)
+        XCTAssertIdentical(contentRecognizer.delegate, coordinator)
+
+        let scrollView = UIScrollView()
+
+        // Single-controller stack cannot pop even if policy is true.
+        let rootToken = UUID()
+        coordinator.setPolicy(true, for: rootVC, token: rootToken)
+        XCTAssertFalse(coordinator.gestureRecognizerShouldBegin(contentRecognizer))
+        coordinator.clearPolicy(for: rootVC, token: rootToken)
+
+        // Restoring original delegates when no detail policies remain.
+        XCTAssertTrue(edgeRecognizer.delegate === originalEdgeDelegate)
+        XCTAssertTrue(contentRecognizer.delegate === originalContentDelegate)
+
+        // Push a detail controller with native pop allowed (News/Article/Podcast detail).
+        nav.setViewControllers([rootVC, firstDetailVC], animated: false)
+        let firstToken = UUID()
+        coordinator.setPolicy(true, for: firstDetailVC, token: firstToken)
+        XCTAssertIdentical(contentRecognizer.delegate, coordinator)
+        XCTAssertTrue(coordinator.gestureRecognizerShouldBegin(contentRecognizer))
+        XCTAssertTrue(
+            coordinator.gestureRecognizer(
+                contentRecognizer,
+                shouldBeRequiredToFailBy: scrollView.panGestureRecognizer
+            )
+        )
+
+        // Open Duo wide pane root (`allowsNativePop: false`) blocks pop even when count > 1.
+        let blockedToken = UUID()
+        coordinator.setPolicy(false, for: firstDetailVC, token: blockedToken)
+        XCTAssertFalse(coordinator.gestureRecognizerShouldBegin(contentRecognizer))
+        XCTAssertFalse(
+            coordinator.gestureRecognizer(
+                contentRecognizer,
+                shouldBeRequiredToFailBy: scrollView.panGestureRecognizer
+            )
+        )
+
+        // Clearing with an obsolete token does not remove the newer policy.
+        coordinator.clearPolicy(for: firstDetailVC, token: firstToken)
+        XCTAssertFalse(coordinator.gestureRecognizerShouldBegin(contentRecognizer))
+
+        // Stacked detail push ("More coverage") uses the top controller's policy independently.
+        nav.setViewControllers([rootVC, firstDetailVC, secondDetailVC], animated: false)
+        let secondToken = UUID()
+        coordinator.setPolicy(true, for: secondDetailVC, token: secondToken)
+        XCTAssertTrue(coordinator.gestureRecognizerShouldBegin(contentRecognizer))
+
+        // Popping both details restores UIKit's original delegates verbatim.
+        nav.setViewControllers([rootVC], animated: false)
+        coordinator.clearPolicy(for: secondDetailVC, token: secondToken)
+        XCTAssertIdentical(contentRecognizer.delegate, coordinator)
+        coordinator.clearPolicy(for: firstDetailVC, token: blockedToken)
+        XCTAssertTrue(edgeRecognizer.delegate === originalEdgeDelegate)
+        XCTAssertTrue(contentRecognizer.delegate === originalContentDelegate)
+
+        // Re-asserting delegates restores coordinator if UIKit disables or resets them.
+        nav.setViewControllers([rootVC, firstDetailVC], animated: false)
+        let reassertToken = UUID()
+        coordinator.setPolicy(true, for: firstDetailVC, token: reassertToken)
+        contentRecognizer.isEnabled = false
+        contentRecognizer.delegate = originalContentDelegate
+        coordinator.ensureDelegatesInstalled()
+        XCTAssertTrue(contentRecognizer.isEnabled)
+        XCTAssertIdentical(contentRecognizer.delegate, coordinator)
+
+        // Non-detail top controller forwards to UIKit's original delegate rather than
+        // applying an underlying detail controller's policy.
+        let nonDetailTop = UIViewController()
+        nav.setViewControllers([rootVC, firstDetailVC, nonDetailTop], animated: false)
+        XCTAssertFalse(
+            coordinator.gestureRecognizer(
+                contentRecognizer,
+                shouldBeRequiredToFailBy: scrollView.panGestureRecognizer
+            )
+        )
+
+        // Scrolled horizontal scroll view yields back to its own horizontal pan.
+        nav.setViewControllers([rootVC, firstDetailVC], animated: false)
+        scrollView.contentOffset = CGPoint(x: 40, y: 0)
+        XCTAssertFalse(
+            coordinator.gestureRecognizer(
+                contentRecognizer,
+                shouldBeRequiredToFailBy: scrollView.panGestureRecognizer
+            )
+        )
+
+        coordinator.clearPolicy(for: firstDetailVC, token: reassertToken)
+        XCTAssertTrue(contentRecognizer.delegate === originalContentDelegate)
+
+        // If a popped host deallocates before dismantle, restoreDelegatesIfEmpty still
+        // restores UIKit's original delegates.
+        autoreleasepool {
+            let ephemeralDetail = UIViewController()
+            nav.setViewControllers([rootVC, ephemeralDetail], animated: false)
+            coordinator.setPolicy(true, for: ephemeralDetail, token: UUID())
+            XCTAssertIdentical(contentRecognizer.delegate, coordinator)
+            nav.setViewControllers([rootVC], animated: false)
+        }
+        coordinator.restoreDelegatesIfEmpty()
+        XCTAssertTrue(edgeRecognizer.delegate === originalEdgeDelegate)
+        XCTAssertTrue(contentRecognizer.delegate === originalContentDelegate)
+    }
+
+    @MainActor
+    func testDetailSwipeTouchFilterExcludesActiveTextSelectionAndScrubberViews() {
+        let textView = UITextView()
+        textView.text = "Selectable summary paragraph"
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        let childView = UIView()
+        textView.addSubview(childView)
+
+        XCTAssertFalse(DetailSwipeTouchFilter.isTouchingActiveTextSelection(textView))
+        XCTAssertFalse(DetailSwipeTouchFilter.isTouchingActiveTextSelection(childView))
+
+        textView.selectedRange = NSRange(location: 0, length: 10)
+        XCTAssertTrue(DetailSwipeTouchFilter.isTouchingActiveTextSelection(textView))
+        XCTAssertTrue(DetailSwipeTouchFilter.isTouchingActiveTextSelection(childView))
+
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let scrubberTrack = UIView(frame: CGRect(x: 20, y: 200, width: 300, height: 24))
+        window.addSubview(scrubberTrack)
+        DetailSwipeTouchFilter.registerExcludedView(scrubberTrack)
+        defer { DetailSwipeTouchFilter.unregisterExcludedView(scrubberTrack) }
+
+        XCTAssertTrue(
+            DetailSwipeTouchFilter.isPointInsideExcludedView(CGPoint(x: 100, y: 212), in: window)
+        )
+        XCTAssertFalse(
+            DetailSwipeTouchFilter.isPointInsideExcludedView(CGPoint(x: 100, y: 300), in: window)
+        )
+
+        scrubberTrack.isHidden = true
+        XCTAssertFalse(
+            DetailSwipeTouchFilter.isPointInsideExcludedView(CGPoint(x: 100, y: 212), in: window)
         )
     }
 
