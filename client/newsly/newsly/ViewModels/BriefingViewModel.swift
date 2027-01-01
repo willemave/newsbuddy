@@ -57,6 +57,7 @@ final class BriefingViewModel {
     /// True while the selected lens is scrolled into reading — the masthead
     /// above the pager collapses to hand the space to the content.
     private(set) var isMastheadCompact = false
+    private(set) var markingAllReadLensKey: String?
     private var dismissedFirstRunID: Int?
 
     @ObservationIgnored let service: BriefingServicing
@@ -373,9 +374,13 @@ final class BriefingViewModel {
     }
 
     func markAllSourcesRead(in lensKey: String) async throws {
+        guard markingAllReadLensKey == nil else { return }
         guard orderedLenses.contains(where: {
             $0.key == lensKey && $0.unreadSourceCount > 0
         }) else { return }
+
+        markingAllReadLensKey = lensKey
+        defer { markingAllReadLensKey = nil }
 
         await flushPendingReadMarks()
         let response = try await service.markLensRead(key: lensKey)

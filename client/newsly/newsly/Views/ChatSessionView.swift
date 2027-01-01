@@ -1,9 +1,47 @@
 import SwiftUI
 import UIKit
 
-private enum ChatSessionDesign {
-    static let edgeBackSwipeWidth: CGFloat = 28
-    static let edgeBackSwipeThreshold: CGFloat = 80
+enum ChatSessionPresentation: Equatable, Sendable {
+    case pushed
+    case attached(AttachedChatPresentationStyle)
+
+    var isAttached: Bool {
+        if case .attached = self { return true }
+        return false
+    }
+
+    var isAttachedOpenDisplayPane: Bool {
+        self == .attached(.openDisplayPane)
+    }
+}
+
+/// Pure swipe-back policy for `ChatSessionView` across pushed, sheet, and
+/// Open Duo hosts. Modal sheets rely on vertical sheet dismissal rather than
+/// horizontal swipe-off, even when launched from inside an Open Duo reader.
+struct ChatSessionSwipeBackPolicy: Equatable, Sendable {
+    let allowsNativeInteractivePop: Bool
+    let usesFallbackDismiss: Bool
+
+    static func resolve(
+        presentation: ChatSessionPresentation,
+        isDetailPaneRoot: Bool,
+        hasUprightPaneActions: Bool
+    ) -> Self {
+        switch presentation {
+        case .attached(.sheet):
+            return Self(allowsNativeInteractivePop: false, usesFallbackDismiss: false)
+        case .attached(.openDisplayPane):
+            return Self(
+                allowsNativeInteractivePop: false,
+                usesFallbackDismiss: hasUprightPaneActions
+            )
+        case .pushed:
+            return Self(
+                allowsNativeInteractivePop: !isDetailPaneRoot,
+                usesFallbackDismiss: !isDetailPaneRoot || hasUprightPaneActions
+            )
+        }
+    }
 }
 
 struct ChatSessionView: View {
@@ -14,7 +52,7 @@ struct ChatSessionView: View {
     private let route: ChatSessionRoute
     private let onShowHistory: (() -> Void)?
     private let onClose: (() -> Void)?
-    private let attachment: (AttachedChatController.Presentation, AttachedChatController)?
+    private let attachment: (AttachedChatController.Presentation, AttachedChatController, AttachedChatPresentationStyle)?
 
     @MainActor
     init(
@@ -34,19 +72,20 @@ struct ChatSessionView: View {
     @MainActor
     init(
         attached presentation: AttachedChatController.Presentation,
-        controller: AttachedChatController
+        controller: AttachedChatController,
+        presentationStyle: AttachedChatPresentationStyle = .sheet
     ) {
         self.route = presentation.route
         self.onShowHistory = nil
         self.onClose = { controller.close() }
-        self.attachment = (presentation, controller)
+        self.attachment = (presentation, controller, presentationStyle)
     }
 
     var body: some View {
         let dependencies = dependencyFactory.makeChatDependencies(
             activeSessionManager: activeSessionManager
         )
-        if let (presentation, controller) = attachment {
+        if let (presentation, controller, presentationStyle) = attachment {
             ChatSessionContent(
                 route: route,
                 lifecycle: lifecycle,
@@ -54,6 +93,7 @@ struct ChatSessionView: View {
                 feedOptionActionModel: controller.feedOptionActionModel {
                     dependencyFactory.makeAssistantFeedOptionActionModel()
                 },
+                presentation: .attached(presentationStyle),
                 attachedViewModel: controller.viewModel(for: presentation) {
                     ChatSessionViewModel(
                         lifecycle: lifecycle,
@@ -70,6 +110,7 @@ struct ChatSessionView: View {
                 lifecycle: lifecycle,
                 dependencies: dependencies,
                 feedOptionActionModel: dependencyFactory.makeAssistantFeedOptionActionModel(),
+                presentation: .pushed,
                 onShowHistory: onShowHistory,
                 onClose: onClose
             )
@@ -80,29 +121,31 @@ struct ChatSessionView: View {
 private struct ChatSessionContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.persistentBottomChromeInset) private var persistentBottomChromeInset
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isInOpenDisplayPane) private var isInOpenDisplayPane
+    @Environment(\.isDetailPaneRoot) private var isDetailPaneRoot
+    @Environment(\.uprightPaneActions) private var uprightPaneActions
 
     private let lifecycle: AppLifecycle
     private let route: ChatSessionRoute
     private let dependencies: ChatDependencies
+    private let presentation: ChatSessionPresentation
     private let onShowHistory: (() -> Void)?
     private let onClose: (() -> Void)?
     /// Attached chats are owned by `AttachedChatController`: this view never
-    /// tears the view model down, and it has no edge-back swipe because it is
-    /// a sheet or pane rather than a pushed route.
-    private let isAttached: Bool
+    /// tears the view model down.
+    private var isAttached: Bool { presentation.isAttached }
 
     @State private var viewModel: ChatSessionViewModel
     @State private var feedOptionActionModel: AssistantFeedOptionActionModel
     @FocusState private var isInputFocused: Bool
     @State private var scrollToBottomRequest = 0
-    @GestureState private var edgeBackDragOffset: CGFloat = 0
-    @State private var edgeBackExitOffset: CGFloat = 0
-    @State private var edgeBackSwipeFeedbackTrigger = 0
-    /// The chat's own width, so the edge-back swipe slides exactly off its
-    /// container (a column or the full screen) rather than the device screen.
-    @State private var containerWidth: CGFloat = 0
+
+    private var swipeBackPolicy: ChatSessionSwipeBackPolicy {
+        ChatSessionSwipeBackPolicy.resolve(
+            presentation: presentation,
+            isDetailPaneRoot: isDetailPaneRoot,
+            hasUprightPaneActions: uprightPaneActions != nil
+        )
+    }
 
     @MainActor
     init(
@@ -110,6 +153,7 @@ private struct ChatSessionContent: View {
         lifecycle: AppLifecycle,
         dependencies: ChatDependencies,
         feedOptionActionModel: AssistantFeedOptionActionModel,
+        presentation: ChatSessionPresentation,
         attachedViewModel: ChatSessionViewModel? = nil,
         onShowHistory: (() -> Void)? = nil,
         onClose: (() -> Void)? = nil
@@ -117,7 +161,7 @@ private struct ChatSessionContent: View {
         self.route = route
         self.lifecycle = lifecycle
         self.dependencies = dependencies
-        self.isAttached = attachedViewModel != nil
+        self.presentation = presentation
         _feedOptionActionModel = State(initialValue: feedOptionActionModel)
         _viewModel = State(
             initialValue: attachedViewModel ?? ChatSessionViewModel(
@@ -133,64 +177,53 @@ private struct ChatSessionContent: View {
     var body: some View {
         // Header and composer are bars rather than stacked rows, so messages
         // scroll beneath both and get the system soft scroll-edge effect.
-        messageListView
-            .overlay(alignment: .leading) {
-                if !isAttached {
-                    edgeBackSwipeZone
+        ContentDetailSwipeContainer(
+            currentIndex: 0,
+            contentIds: [],
+            surfaceName: "chat_session",
+            edgeWidth: DetailDesign.edgeNavigationSwipeWidth,
+            allowsNativeInteractivePop: swipeBackPolicy.allowsNativeInteractivePop,
+            onDismiss: swipeBackPolicy.usesFallbackDismiss ? closeChat : nil
+        ) {
+            messageListView
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    chatHeader
                 }
-            }
-            .safeAreaBar(edge: .top, spacing: 0) {
-                chatHeader
-            }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                bottomDock
-            }
-            .background(Color.surfacePrimary.ignoresSafeArea())
-            .offset(x: edgeBackDragOffset)
-            .animation(
-                edgeBackDragOffset == 0
-                    ? AppMotion.respectingReduceMotion(
-                        reduceMotion,
-                        edgeBackExitOffset != 0 ? AppMotion.subtle : AppMotion.press
-                    )
-                    : nil,
-                value: edgeBackDragOffset
-            )
-            .offset(x: edgeBackExitOffset)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                containerWidth = width
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .extendsToOpenDisplayEdge()
-            .navigationBarBackButtonHidden(true)
-            .toolbar(.hidden, for: .navigationBar)
-            .toolbar(.hidden, for: .tabBar)
-            .task(id: route.stableKey) {
-                viewModel.handleAppear()
-                dependencies.activeSessionManager.stopTracking(sessionId: viewModel.sessionId)
-                // A re-hosted attached chat keeps its transcript and any
-                // in-flight turn; reloading would race the live send.
-                if isAttached, viewModel.hasCompletedInitialLoad {
-                    viewModel.resumeAttachedPollingIfNeeded()
-                    return
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    bottomDock
                 }
-                await viewModel.loadSession()
-                await viewModel.checkAndRefreshVoiceDictation()
-                if route.focusComposerOnAppear {
-                    isInputFocused = true
-                }
+                .background(Color.surfacePrimary.ignoresSafeArea())
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .extendsToOpenDisplayEdge()
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: route.stableKey) {
+            viewModel.handleAppear()
+            dependencies.activeSessionManager.stopTracking(sessionId: viewModel.sessionId)
+            // A re-hosted attached chat keeps its transcript and any
+            // in-flight turn; reloading would race the live send.
+            if isAttached, viewModel.hasCompletedInitialLoad {
+                viewModel.resumeAttachedPollingIfNeeded()
+                return
             }
-            .onChange(of: lifecycle.phase) { _, _ in
-                viewModel.handleLifecyclePhaseChange()
+            await viewModel.loadSession()
+            await viewModel.checkAndRefreshVoiceDictation()
+            if route.focusComposerOnAppear {
+                isInputFocused = true
             }
-            .task(id: lifecycle.activation?.generation) {
-                await viewModel.resumeAfterActivationIfNeeded()
-            }
-            .onDisappear {
-                guard !isAttached else { return }
-                viewModel.handleDisappear()
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: edgeBackSwipeFeedbackTrigger)
+        }
+        .onChange(of: lifecycle.phase) { _, _ in
+            viewModel.handleLifecyclePhaseChange()
+        }
+        .task(id: lifecycle.activation?.generation) {
+            await viewModel.resumeAfterActivationIfNeeded()
+        }
+        .onDisappear {
+            guard !isAttached else { return }
+            viewModel.handleDisappear()
+        }
     }
 
     private func switchToProvider(_ provider: ChatModelProvider) async {
@@ -232,7 +265,7 @@ private struct ChatSessionContent: View {
 
     private var chatHeader: some View {
         HStack(spacing: 12) {
-            if isAttached && isInOpenDisplayPane {
+            if presentation.isAttachedOpenDisplayPane {
                 // On the open display, the trailing corner sits under the
                 // floating clock, so keep the close control leading there.
                 attachedCloseButton
@@ -261,7 +294,7 @@ private struct ChatSessionContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if isAttached && !isInOpenDisplayPane {
+            if isAttached && !presentation.isAttachedOpenDisplayPane {
                 attachedCloseButton
             }
         }
@@ -298,40 +331,6 @@ private struct ChatSessionContent: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Close chat")
         .accessibilityIdentifier("chat.attached.close")
-    }
-
-    private var edgeBackSwipeZone: some View {
-        Color.clear
-            .frame(width: ChatSessionDesign.edgeBackSwipeWidth)
-            .contentShape(Rectangle())
-            .highPriorityGesture(edgeBackSwipeGesture)
-            .accessibilityHidden(true)
-    }
-
-    private var edgeBackSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 20, coordinateSpace: .global)
-            .updating($edgeBackDragOffset) { value, state, _ in
-                guard isHorizontalBackSwipe(value) else {
-                    state = 0
-                    return
-                }
-                state = min(value.translation.width * 0.45, 140)
-            }
-            .onEnded { value in
-                guard isCompletedBackSwipe(value) else { return }
-
-                edgeBackSwipeFeedbackTrigger += 1
-                withAnimation(AppMotion.respectingReduceMotion(reduceMotion, AppMotion.subtle)) {
-                    edgeBackExitOffset = max(containerWidth, value.translation.width)
-                } completion: {
-                    closeChat()
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        edgeBackExitOffset = 0
-                    }
-                }
-            }
     }
 
     private func closeChat() {
@@ -403,15 +402,5 @@ private extension ChatSessionContent {
     func sendMessage() {
         scrollToBottomRequest += 1
         viewModel.performSendMessage()
-    }
-
-    func isHorizontalBackSwipe(_ value: DragGesture.Value) -> Bool {
-        value.translation.width > 0
-            && value.translation.width > abs(value.translation.height) * 1.4
-    }
-
-    func isCompletedBackSwipe(_ value: DragGesture.Value) -> Bool {
-        isHorizontalBackSwipe(value)
-            && value.translation.width > ChatSessionDesign.edgeBackSwipeThreshold
     }
 }

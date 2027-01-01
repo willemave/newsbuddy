@@ -68,7 +68,10 @@ extension View {
             )
             .id(route.stableKey)
             .dynamicTypeSize(contentTextSize)
-            .contentZoomNavigationTransition(id: route.sessionId, namespace: chatTransitionNamespace)
+            .contentZoomNavigationTransition(
+                id: route.sessionId,
+                namespace: route.usesZoomTransition ? chatTransitionNamespace : nil
+            )
         }
         .navigationDestination(for: SessionHistoryRoute.self) { _ in
             ChatSessionHistoryView(

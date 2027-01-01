@@ -79,18 +79,28 @@ private struct AttachedChatHostModifier: ViewModifier {
     }
 }
 
+enum AttachedChatPresentationStyle: Equatable, Sendable {
+    case sheet
+    case openDisplayPane
+}
+
 /// The chat view for an attached presentation, in any host: a sheet or an
 /// open-display page. The persistent bottom chrome inset never applies here because
 /// an attached chat always sits above the floating root bar.
 struct AttachedChatPane: View {
     let presentation: AttachedChatController.Presentation
     let controller: AttachedChatController
+    var presentationStyle: AttachedChatPresentationStyle = .sheet
 
     var body: some View {
-        ChatSessionView(attached: presentation, controller: controller)
-            .environment(\.persistentBottomChromeInset, 0)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("chat.attached")
+        ChatSessionView(
+            attached: presentation,
+            controller: controller,
+            presentationStyle: presentationStyle
+        )
+        .environment(\.persistentBottomChromeInset, 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat.attached")
     }
 }
 

@@ -1,38 +1,4 @@
 import SwiftUI
-import os.log
-
-private let briefingViewLogger = Logger(subsystem: "com.newsly", category: "BriefingView")
-
-private struct BriefingMarkAllReadPrompt: Identifiable {
-    let lensKey: String
-    let title: String
-    let unreadCount: Int
-
-    var id: String { lensKey }
-}
-
-private enum BriefingViewAlert: Identifiable {
-    case markAllRead(BriefingMarkAllReadPrompt)
-    case markAllReadFailed(BriefingMarkAllReadPrompt)
-
-    var id: String {
-        switch self {
-        case .markAllRead(let prompt):
-            return "mark-all-read:\(prompt.lensKey)"
-        case .markAllReadFailed(let prompt):
-            return "mark-all-read-failed:\(prompt.lensKey)"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .markAllRead(let prompt):
-            return "Mark all in “\(prompt.title)” as read?"
-        case .markAllReadFailed(let prompt):
-            return "Couldn’t mark “\(prompt.title)” as read"
-        }
-    }
-}
 
 private struct BriefingDeckSource: Identifiable {
     let source: APIBriefingSource
@@ -94,9 +60,13 @@ struct BriefingView: View {
     /// A tap on the minimized player reopens the full card while scrolled;
     /// the next scroll-down retires it, like the tap-opened category strip.
     @State private var listenPanelPinnedOpen = false
-    @State private var activeAlert: BriefingViewAlert?
-    @State private var markingCategoryTitle: String?
-    @State private var markAllReadFeedbackTrigger = 0
+    @State private var markAllReadPrompt: BriefingMarkAllReadPrompt?
+    /// Keeps the News pager's tag valid while Podcasts/Articles are shown so
+    /// switching tiers preserves each tier's scroll position.
+    @State private var mountedNewsLensKey: String?
+    /// Fixed lenses mount lazily on first visit and then stay mounted across
+    /// tier switches so scroll position and read state survive.
+    @State private var visitedFixedLensKeys: Set<String> = []
     /// The column never collapses chrome; it gets its own inert model.
     @State private var columnCollapse = BriefingChromeCollapseModel()
     /// Read passage pauses while the column resizes (opening or closing a
@@ -155,10 +125,25 @@ struct BriefingView: View {
         )
     }
 
-    private var selectedLensBinding: Binding<String> {
+    private var newsSelectedLensBinding: Binding<String> {
         Binding(
-            get: { viewModel.selectedLensKey ?? viewModel.orderedLenses.first?.key ?? "" },
-            set: { viewModel.selectLens(key: $0) }
+            get: {
+                if viewModel.isNewsTierSelected,
+                   let selected = viewModel.selectedLensKey,
+                   viewModel.newsLenses.contains(where: { $0.key == selected }) {
+                    return selected
+                }
+                if let mountedNewsLensKey,
+                   viewModel.newsLenses.contains(where: { $0.key == mountedNewsLensKey }) {
+                    return mountedNewsLensKey
+                }
+                return viewModel.newsLenses.first?.key ?? ""
+            },
+            set: { newKey in
+                guard viewModel.isNewsTierSelected else { return }
+                mountedNewsLensKey = newKey
+                viewModel.selectLens(key: newKey)
+            }
         )
     }
 
@@ -235,52 +220,7 @@ struct BriefingView: View {
         .background(Color.surfacePrimary.ignoresSafeArea())
         .screenContainer()
         .navigationBarTitleDisplayMode(.inline)
-        .overlay {
-            if let markingCategoryTitle {
-                Color.black.opacity(0.15)
-                    .ignoresSafeArea()
-
-                ProgressView("Marking \(markingCategoryTitle) as read")
-                    .padding(16)
-                    .background(Color.surfacePrimary)
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: CornerRadius.control,
-                            style: .continuous
-                        )
-                    )
-                    .accessibilityIdentifier("briefing.category.mark_all.progress")
-            }
-        }
-        .alert(
-            activeAlert?.title ?? "",
-            isPresented: Binding(
-                get: { activeAlert != nil },
-                set: { if !$0 { activeAlert = nil } }
-            ),
-            presenting: activeAlert
-        ) { alert in
-            switch alert {
-            case .markAllRead(let prompt):
-                Button("Mark all as read", role: .destructive) {
-                    markAllSourcesRead(in: prompt)
-                }
-                Button("Cancel", role: .cancel) {}
-            case .markAllReadFailed(let prompt):
-                Button("Cancel", role: .cancel) {}
-                Button("Try again") {
-                    markAllSourcesRead(in: prompt)
-                }
-            }
-        } message: { alert in
-            switch alert {
-            case .markAllRead(let prompt):
-                Text(markAllReadMessage(for: prompt))
-            case .markAllReadFailed:
-                Text("Check your connection and try again.")
-            }
-        }
-        .sensoryFeedback(.success, trigger: markAllReadFeedbackTrigger)
+        .briefingMarkAllReadAlert(prompt: $markAllReadPrompt, viewModel: viewModel)
         .task(id: pendingSourceCommand?.id) {
             await performPendingSourceCommand()
         }
@@ -355,71 +295,40 @@ struct BriefingView: View {
                 .ignoresSafeArea(.container, edges: .vertical)
             } else {
                 let newsLensKeys = viewModel.newsLenses.map(\.key)
-                TabView(selection: selectedLensBinding) {
-                    ForEach(viewModel.pagerLenses, id: \.key) { lens in
-                        let lensState = viewModel.lensStates[lens.key]
-                        let enablesNewsCategoryEdgeSwipe = lens.tier == .news
-                            && !viewModel.isProvisionalFirstRunNewsOnly
-                        BriefingLensPageView(
-                            lensKey: lens.key,
-                            lensTitle: lens.title,
-                            renderModel: lensState?.renderModel,
-                            firstRunProgress: viewModel.firstRun?.tiers.first { $0.tier == lens.tier.rawValue },
-                            isFirstRunActive: viewModel.firstRun != nil,
-                            isReadTrackingEnabled: viewModel.isActive
-                                && viewModel.selectedLensKey == lens.key,
-                            readBoundaryY: readBoundaryY,
-                            documentGeneration: lensState?.documentGeneration ?? 0,
-                            scrollToTopRequest: scrollToTopRequest,
-                            shouldScrollToTop: viewModel.selectedLensKey == lens.key,
-                            error: lensState?.initialError,
-                            continuationError: lensState?.continuationError,
-                            isLoadingContinuation: lensState?.isLoadingContinuation ?? false,
-                            chromeCollapse: chromeCollapse,
-                            collapsibleChromeHeight: collapsibleChromeHeight,
-                            topContentInset: expandedChromeHeight,
-                            screenEdgeInsets: pagerScreenEdgeInsets,
-                            onOpenSource: openSource,
-                            onSourceAction: handleSourceAction,
-                            savedSources: savedSources,
-                            onOpenSettings: onOpenSettings,
-                            onOpenDiscussion: openDiscussion,
-                            onDig: startDig,
-                            onRefresh: { await viewModel.pullToRefresh() },
-                            onLoad: { viewModel.loadLensIfNeeded(key: lens.key) },
-                            onRetry: { viewModel.retryLens(key: lens.key) },
-                            onFirstPassageVisible: {
-                                viewModel.noteFirstPassageVisible(for: lens.key)
-                            },
-                            onScrolledDown: {
-                                listenPanelPinnedOpen = false
-                            },
-                            onMarkSegmentSeen: viewModel.markSegmentSeen,
-                            onSetHeaderPinned: { pinned in
-                                viewModel.setHeaderPinned(pinned, forLens: lens.key)
-                            },
-                            contentTransitionNamespace: contentTransitionNamespace
-                        )
-                        .equatable()
-                        .environment(
-                            \.rowSwipeEdgeExclusionWidth,
-                            enablesNewsCategoryEdgeSwipe ? RowSwipeGeometry.categoryEdgeSwipeZoneWidth : 0
-                        )
-                        .briefingNewsEdgeSwipe(
-                            isEnabled: enablesNewsCategoryEdgeSwipe,
-                            mode: .pagerBoundaryBlock,
-                            currentKey: lens.key,
-                            newsLensKeys: newsLensKeys
-                        )
-                        .dynamicTypeSize(contentTextSize)
-                        .tag(lens.key)
+                let isNewsActive = viewModel.isNewsTierSelected
+                ZStack {
+                    if !viewModel.newsLenses.isEmpty {
+                        TabView(selection: newsSelectedLensBinding) {
+                            ForEach(viewModel.newsLenses, id: \.key) { lens in
+                                compactLensPage(for: lens, newsLensKeys: newsLensKeys)
+                                    .tag(lens.key)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        // The page view clips its pages to its own frame, so a pager
+                        // inside the safe area cut text off in hard lines under the
+                        // status bar and above the home indicator.
+                        .ignoresSafeArea(.container, edges: .vertical)
+                        .opacity(isNewsActive ? 1 : 0)
+                        .allowsHitTesting(isNewsActive)
+                        .accessibilityHidden(!isNewsActive)
+                    }
+
+                    // Podcasts and Articles stay mounted once visited so switching
+                    // tiers preserves scroll position while remaining isolated from
+                    // horizontal paging (preventing a one-way swipe back into News).
+                    ForEach(
+                        viewModel.fixedLenses.filter { visitedFixedLensKeys.contains($0.key) },
+                        id: \.key
+                    ) { lens in
+                        let isSelected = viewModel.selectedLensKey == lens.key
+                        compactLensPage(for: lens, newsLensKeys: [])
+                            .ignoresSafeArea(.container, edges: .vertical)
+                            .opacity(isSelected ? 1 : 0)
+                            .allowsHitTesting(isSelected)
+                            .accessibilityHidden(!isSelected)
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                // The page view clips its pages to its own frame, so a pager
-                // inside the safe area cut text off in hard lines under the
-                // status bar and above the home indicator.
-                .ignoresSafeArea(.container, edges: .vertical)
                 .accessibilityIdentifier("briefing.lens_pager")
             }
 
@@ -429,6 +338,9 @@ struct BriefingView: View {
             proxy.safeAreaInsets
         } action: { _, insets in
             pagerScreenEdgeInsets = insets
+        }
+        .onChange(of: viewModel.selectedLensKey, initial: true) { _, key in
+            syncMountedTierState(for: key)
         }
         // Empty and error pages never report a scroll, so a bar condensed on
         // the previous page would otherwise stay condensed.
@@ -443,6 +355,77 @@ struct BriefingView: View {
         .onChange(of: pinnedHideDistance, initial: true) { _, distance in
             chromeCollapse.setPinnedHideDistance(distance)
         }
+    }
+
+    private func syncMountedTierState(for key: String?) {
+        guard let key else { return }
+        if viewModel.newsLenses.contains(where: { $0.key == key }) {
+            mountedNewsLensKey = key
+        } else if viewModel.fixedLenses.contains(where: { $0.key == key }) {
+            visitedFixedLensKeys.insert(key)
+        }
+    }
+
+    private func compactLensPage(
+        for lens: APIBriefingLensSummary,
+        newsLensKeys: [String]
+    ) -> some View {
+        let lensState = viewModel.lensStates[lens.key]
+        let enablesNewsCategoryEdgeSwipe = lens.tier == .news
+            && !viewModel.isProvisionalFirstRunNewsOnly
+            && viewModel.newsLenses.count > 1
+        return BriefingLensPageView(
+            lensKey: lens.key,
+            lensTitle: lens.title,
+            renderModel: lensState?.renderModel,
+            firstRunProgress: viewModel.firstRun?.tiers.first { $0.tier == lens.tier.rawValue },
+            isFirstRunActive: viewModel.firstRun != nil,
+            isReadTrackingEnabled: viewModel.isActive
+                && viewModel.selectedLensKey == lens.key,
+            readBoundaryY: readBoundaryY,
+            documentGeneration: lensState?.documentGeneration ?? 0,
+            scrollToTopRequest: scrollToTopRequest,
+            shouldScrollToTop: viewModel.selectedLensKey == lens.key,
+            error: lensState?.initialError,
+            continuationError: lensState?.continuationError,
+            isLoadingContinuation: lensState?.isLoadingContinuation ?? false,
+            chromeCollapse: chromeCollapse,
+            collapsibleChromeHeight: collapsibleChromeHeight,
+            topContentInset: expandedChromeHeight,
+            screenEdgeInsets: pagerScreenEdgeInsets,
+            onOpenSource: openSource,
+            onSourceAction: handleSourceAction,
+            savedSources: savedSources,
+            onOpenSettings: onOpenSettings,
+            onOpenDiscussion: openDiscussion,
+            onDig: startDig,
+            onRefresh: { await viewModel.pullToRefresh() },
+            onLoad: { viewModel.loadLensIfNeeded(key: lens.key) },
+            onRetry: { viewModel.retryLens(key: lens.key) },
+            onFirstPassageVisible: {
+                viewModel.noteFirstPassageVisible(for: lens.key)
+            },
+            onScrolledDown: {
+                listenPanelPinnedOpen = false
+            },
+            onMarkSegmentSeen: viewModel.markSegmentSeen,
+            onSetHeaderPinned: { pinned in
+                viewModel.setHeaderPinned(pinned, forLens: lens.key)
+            },
+            contentTransitionNamespace: contentTransitionNamespace
+        )
+        .equatable()
+        .environment(
+            \.rowSwipeEdgeExclusionWidth,
+            enablesNewsCategoryEdgeSwipe ? RowSwipeGeometry.categoryEdgeSwipeZoneWidth : 0
+        )
+        .briefingNewsEdgeSwipe(
+            isEnabled: enablesNewsCategoryEdgeSwipe,
+            mode: .pagerBoundaryBlock,
+            currentKey: lens.key,
+            newsLensKeys: newsLensKeys
+        )
+        .dynamicTypeSize(contentTextSize)
     }
 
     @ViewBuilder
@@ -891,38 +874,8 @@ struct BriefingView: View {
     }
 
     private func presentMarkAllReadPrompt(for lens: APIBriefingLensSummary) {
-        guard markingCategoryTitle == nil, lens.unreadSourceCount > 0 else { return }
-        activeAlert = .markAllRead(
-            BriefingMarkAllReadPrompt(
-                lensKey: lens.key,
-                title: lens.title,
-                unreadCount: lens.unreadSourceCount
-            )
-        )
-    }
-
-    private func markAllReadMessage(for prompt: BriefingMarkAllReadPrompt) -> String {
-        let noun = prompt.unreadCount == 1 ? "item" : "items"
-        return "Marks all \(prompt.unreadCount) unread \(noun) in this category."
-    }
-
-    private func markAllSourcesRead(in prompt: BriefingMarkAllReadPrompt) {
-        guard markingCategoryTitle == nil else { return }
-        markingCategoryTitle = prompt.title
-        Task {
-            defer { markingCategoryTitle = nil }
-            do {
-                try await viewModel.markAllSourcesRead(in: prompt.lensKey)
-                markAllReadFeedbackTrigger += 1
-            } catch where ClientFailure.classify(error) == .cancelled {
-                return
-            } catch {
-                briefingViewLogger.error(
-                    "Mark all read failed lens=\(prompt.lensKey, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-                )
-                activeAlert = .markAllReadFailed(prompt)
-            }
-        }
+        guard lens.unreadSourceCount > 0 else { return }
+        markAllReadPrompt = BriefingMarkAllReadPrompt(lens: lens)
     }
 
     /// Ids of same-kind sources in the current lens, so the detail screen can

@@ -1,4 +1,145 @@
 import SwiftUI
+import os.log
+
+private let briefingMarkAllReadLogger = Logger(subsystem: "com.newsly", category: "BriefingView")
+
+struct BriefingMarkAllReadPrompt: Identifiable, Equatable {
+    let lensKey: String
+    let title: String
+    let unreadCount: Int
+
+    var id: String { lensKey }
+
+    init(lens: APIBriefingLensSummary) {
+        self.lensKey = lens.key
+        self.title = lens.title
+        self.unreadCount = lens.unreadSourceCount
+    }
+
+    @MainActor
+    init?(lensKey: String, in viewModel: BriefingViewModel) {
+        guard let lens = viewModel.fixedLenses.first(where: { $0.key == lensKey }),
+              lens.unreadSourceCount > 0 else {
+            return nil
+        }
+        self.init(lens: lens)
+    }
+}
+
+private enum BriefingMarkAllReadAlert: Identifiable {
+    case confirm(BriefingMarkAllReadPrompt)
+    case failed(BriefingMarkAllReadPrompt)
+
+    var id: String {
+        switch self {
+        case .confirm(let prompt): "mark-all-read:\(prompt.lensKey)"
+        case .failed(let prompt): "mark-all-read-failed:\(prompt.lensKey)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .confirm(let prompt): "Mark all in “\(prompt.title)” as read?"
+        case .failed(let prompt): "Couldn’t mark “\(prompt.title)” as read"
+        }
+    }
+}
+
+extension View {
+    func briefingMarkAllReadAlert(
+        prompt: Binding<BriefingMarkAllReadPrompt?>,
+        viewModel: BriefingViewModel
+    ) -> some View {
+        modifier(BriefingMarkAllReadModifier(prompt: prompt, viewModel: viewModel))
+    }
+}
+
+private struct BriefingMarkAllReadModifier: ViewModifier {
+    @Binding var prompt: BriefingMarkAllReadPrompt?
+    let viewModel: BriefingViewModel
+
+    @State private var activeAlert: BriefingMarkAllReadAlert?
+    @State private var markingCategoryTitle: String?
+    @State private var feedbackTrigger = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: prompt) { _, newPrompt in
+                guard let newPrompt else { return }
+                prompt = nil
+                guard markingCategoryTitle == nil,
+                      viewModel.markingAllReadLensKey == nil,
+                      newPrompt.unreadCount > 0 else { return }
+                activeAlert = .confirm(newPrompt)
+            }
+            .overlay {
+                if let markingCategoryTitle {
+                    Color.black.opacity(0.15)
+                        .ignoresSafeArea()
+
+                    ProgressView("Marking \(markingCategoryTitle) as read")
+                        .padding(16)
+                        .background(Color.surfacePrimary)
+                        .clipShape(
+                            RoundedRectangle(
+                                cornerRadius: CornerRadius.control,
+                                style: .continuous
+                            )
+                        )
+                        .accessibilityIdentifier("briefing.category.mark_all.progress")
+                }
+            }
+            .alert(
+                activeAlert?.title ?? "",
+                isPresented: Binding(
+                    get: { activeAlert != nil },
+                    set: { if !$0 { activeAlert = nil } }
+                ),
+                presenting: activeAlert
+            ) { alert in
+                switch alert {
+                case .confirm(let pending):
+                    Button("Mark all as read", role: .destructive) {
+                        markAllSourcesRead(in: pending)
+                    }
+                    Button("Cancel", role: .cancel) {}
+                case .failed(let pending):
+                    Button("Cancel", role: .cancel) {}
+                    Button("Try again") {
+                        markAllSourcesRead(in: pending)
+                    }
+                }
+            } message: { alert in
+                switch alert {
+                case .confirm(let pending):
+                    let noun = pending.unreadCount == 1 ? "item" : "items"
+                    Text("Marks all \(pending.unreadCount) unread \(noun) in this category.")
+                case .failed:
+                    Text("Check your connection and try again.")
+                }
+            }
+            .sensoryFeedback(.success, trigger: feedbackTrigger)
+    }
+
+    private func markAllSourcesRead(in pending: BriefingMarkAllReadPrompt) {
+        guard markingCategoryTitle == nil, viewModel.markingAllReadLensKey == nil else { return }
+        markingCategoryTitle = pending.title
+        Task {
+            defer { markingCategoryTitle = nil }
+            do {
+                try await viewModel.markAllSourcesRead(in: pending.lensKey)
+                feedbackTrigger += 1
+            } catch where ClientFailure.classify(error) == .cancelled {
+                return
+            } catch {
+                briefingMarkAllReadLogger.error(
+                    "Mark all read failed lens=\(pending.lensKey, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+                )
+                activeAlert = .failed(pending)
+            }
+        }
+    }
+}
 
 /// Top-level tabs: one aggregate "News" tab plus every fixed (podcasts /
 /// articles) lens. Lives above the pager so it stays put while pages swipe.
