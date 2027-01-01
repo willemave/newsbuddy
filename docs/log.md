@@ -27,6 +27,18 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-31 — `art/sync-site-and-readme` — Sync README and landing page Shot 3 with App Store copy and Ask chat
+
+- **Status:** Complete; ready to push to `main`.
+- **Scope:** `README.md`, `docs/assets/readme/{ask-light,ask-dark}.png` (replacing `detail-{light,dark}.png`), `rust/assets/public/{ask-light,ask-dark}.webp` (replacing `detail-{light,dark}.webp`), `rust/crates/newsly-api/src/public_pages.rs`, `docs/log.md`.
+- **Decisions:**
+  - Updated `README.md` pitch and feature bullets from `"Briefing"` / `"one calm edition"` to `"A calmer internet, built from what you love."` and `News`, `Podcasts`, and `Articles` so GitHub, `https://news.willemsavenue.com/`, and App Store Connect stay aligned.
+  - Replaced Shot 3 (`detail-{light,dark}`) on both `README.md` and `/` (`"Ask anything"`) with fresh light and dark captures of the attached article chat (showing the article preview card, user question, and underlined source link, with scroll indicator cleared), bumping `SITE_ASSET_VERSION` to `"20261231c"` and removing the unused `detail-*` assets.
+- **Changes:** Generated light/dark rounded `ask-*` PNGs and WebPs, removed `detail-*` PNGs/WebPs, updated `README.md` and `public_pages.rs` asset embedding/tests.
+- **Validation:** `scripts/architecture_guard.sh`, Rust 1.94.1 `cargo fmt --check`, `cargo clippy -p newsly-api --lib --bins -- -D warnings`, `public_pages` unit tests (3/3), and live `newsly-api` + headless Chrome renders (light & dark).
+- **Remaining:** None.
+- **Commits:** Pending commit on `art/sync-site-and-readme`.
+
 ### 2026-12-31 — `art/bump-build-153` — Bump iOS build number to 153
 
 - **Status:** Complete locally; running full release gate prior to push to `main`.

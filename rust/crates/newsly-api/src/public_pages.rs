@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use crate::admin_api_keys::escape_html;
 use crate::{AppState, public_invites, request_id_from_headers};
 
-const SITE_ASSET_VERSION: &str = "20261231b";
+const SITE_ASSET_VERSION: &str = "20261231c";
 const PUBLIC_HTML_CACHE_CONTROL: HeaderValue = HeaderValue::from_static("no-cache");
 const IMMUTABLE_ASSET_CACHE_CONTROL: HeaderValue =
     HeaderValue::from_static("public, max-age=31536000, immutable");
@@ -31,8 +31,8 @@ const IMG_NEWS_LIGHT: &[u8] = include_bytes!("../../../assets/public/news-light.
 const IMG_NEWS_DARK: &[u8] = include_bytes!("../../../assets/public/news-dark.webp");
 const IMG_ARTICLES_LIGHT: &[u8] = include_bytes!("../../../assets/public/articles-light.webp");
 const IMG_ARTICLES_DARK: &[u8] = include_bytes!("../../../assets/public/articles-dark.webp");
-const IMG_DETAIL_LIGHT: &[u8] = include_bytes!("../../../assets/public/detail-light.webp");
-const IMG_DETAIL_DARK: &[u8] = include_bytes!("../../../assets/public/detail-dark.webp");
+const IMG_ASK_LIGHT: &[u8] = include_bytes!("../../../assets/public/ask-light.webp");
+const IMG_ASK_DARK: &[u8] = include_bytes!("../../../assets/public/ask-dark.webp");
 const IMG_DECK_LIGHT: &[u8] = include_bytes!("../../../assets/public/deck-light.webp");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,8 +145,8 @@ fn embedded_site_asset(name: &str) -> Option<(&'static [u8], &'static str)> {
         "news-dark.webp" => Some((IMG_NEWS_DARK, "image/webp")),
         "articles-light.webp" => Some((IMG_ARTICLES_LIGHT, "image/webp")),
         "articles-dark.webp" => Some((IMG_ARTICLES_DARK, "image/webp")),
-        "detail-light.webp" => Some((IMG_DETAIL_LIGHT, "image/webp")),
-        "detail-dark.webp" => Some((IMG_DETAIL_DARK, "image/webp")),
+        "ask-light.webp" => Some((IMG_ASK_LIGHT, "image/webp")),
+        "ask-dark.webp" => Some((IMG_ASK_DARK, "image/webp")),
         "deck-light.webp" => Some((IMG_DECK_LIGHT, "image/webp")),
         _ => None,
     }
@@ -184,7 +184,7 @@ fn render_landing_html(form_state: &LandingFormState) -> String {
 <section class="strip">
   <figure><img class="shot rise light-only" src="/assets/site/news-light.webp?v={v}" width="520" height="1131" alt="News story rows"><img class="shot rise dark-only" src="/assets/site/news-dark.webp?v={v}" width="520" height="1131" alt="News story rows"><figcaption><h2>Filter the noise</h2><p>Tell it what to hide, in plain English.</p></figcaption></figure>
   <figure><img class="shot rise light-only" src="/assets/site/articles-light.webp?v={v}" width="520" height="1131" alt="Articles grid"><img class="shot rise dark-only" src="/assets/site/articles-dark.webp?v={v}" width="520" height="1131" alt="Articles grid"><figcaption><h2>Read or listen</h2><p>Skim the stories or play the spoken edition.</p></figcaption></figure>
-  <figure><img class="shot rise light-only" src="/assets/site/detail-light.webp?v={v}" width="520" height="1131" alt="An article with Save, Read, Ask and Deck actions"><img class="shot rise dark-only" src="/assets/site/detail-dark.webp?v={v}" width="520" height="1131" alt="An article with Save, Read, Ask and Deck actions"><figcaption><h2>Ask anything</h2><p>Chat with a piece or your whole library, with sources.</p></figcaption></figure>
+  <figure><img class="shot rise light-only" src="/assets/site/ask-light.webp?v={v}" width="520" height="1131" alt="Chat attached to an article showing a question and an answer with source links"><img class="shot rise dark-only" src="/assets/site/ask-dark.webp?v={v}" width="520" height="1131" alt="Chat attached to an article showing a question and an answer with source links"><figcaption><h2>Ask anything</h2><p>Chat with a piece or your whole library, with sources.</p></figcaption></figure>
   <figure><img class="shot rise" src="/assets/site/deck-light.webp?v={v}" width="520" height="1131" alt="Heartbeat Thinking Learning Deck slide with a timeline diagram"><figcaption><h2>Make a deck</h2><p>Turn an article or podcast into illustrated slides.</p></figcaption></figure>
 </section>
 </main>
@@ -583,8 +583,8 @@ mod tests {
             "news-dark.webp",
             "articles-light.webp",
             "articles-dark.webp",
-            "detail-light.webp",
-            "detail-dark.webp",
+            "ask-light.webp",
+            "ask-dark.webp",
             "deck-light.webp",
         ] {
             let (bytes, _) = embedded_site_asset(name).expect("embedded asset exists");
