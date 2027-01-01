@@ -11,6 +11,7 @@ struct ChatSessionHistoryView: View {
     let chatTransitionNamespace: Namespace.ID?
 
     @State private var searchText = ""
+    @State private var rowSwipeCoordinator = RowSwipeCoordinator()
 
     init(
         onSelectSession: @escaping (ChatSessionRoute) -> Void,
@@ -94,25 +95,53 @@ struct ChatSessionHistoryView: View {
                                 if index > 0 {
                                     KnowledgeTimelineRowDivider()
                                 }
-                                Button {
-                                    onSelectSession(ChatSessionRoute(session: session))
-                                } label: {
-                                    KnowledgeChatRow(
-                                        session: session,
-                                        activityDate: ChatHistoryDayGroup.activityDate(of: session),
-                                        preview: viewModel.preview(for: session)
+                                SwipeActionRow(
+                                    rowID: session.id,
+                                    leading: .none,
+                                    trailing: RowSwipeEdge(
+                                        actions: [
+                                            RowSwipeAction(
+                                                id: "delete",
+                                                title: "Delete",
+                                                systemImage: "trash",
+                                                tint: .swipeActionDestructive,
+                                                accessibilityIdentifier: "chat.history.session.\(session.id).delete"
+                                            ) {
+                                                Task { await viewModel.deleteSession(session) }
+                                            },
+                                        ],
+                                        allowsFullSwipe: false
                                     )
-                                }
-                                .buttonStyle(.plain)
-                                .matchedContentZoomSource(id: session.id, namespace: chatTransitionNamespace)
-                                .contextMenu {
-                                    Button(role: .destructive) {
-                                        Task { await viewModel.deleteSession(session) }
+                                ) { _ in
+                                    Button {
+                                        rowSwipeCoordinator.closeAll()
+                                        onSelectSession(
+                                            ChatSessionRoute(session: session, usesZoomTransition: true)
+                                        )
                                     } label: {
-                                        Label("Delete", systemImage: "trash")
+                                        KnowledgeChatRow(
+                                            session: session,
+                                            activityDate: ChatHistoryDayGroup.activityDate(of: session),
+                                            preview: viewModel.preview(for: session)
+                                        )
                                     }
+                                    .buttonStyle(.plain)
+                                    .matchedContentZoomSource(id: session.id, namespace: chatTransitionNamespace)
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            rowSwipeCoordinator.closeAll()
+                                            Task { await viewModel.deleteSession(session) }
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                                    .accessibilityActions {
+                                        Button("Delete") {
+                                            Task { await viewModel.deleteSession(session) }
+                                        }
+                                    }
+                                    .accessibilityIdentifier("chat.history.session.\(session.id)")
                                 }
-                                .accessibilityIdentifier("chat.history.session.\(session.id)")
                             }
                         }
 
@@ -143,9 +172,16 @@ struct ChatSessionHistoryView: View {
                     }
                     .padding(.vertical, 8)
                 }
+                .environment(\.rowSwipeCoordinator, rowSwipeCoordinator)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting {
+                        rowSwipeCoordinator.closeAll()
+                    }
+                }
                 .onPaginationThresholdReached {
                     await viewModel.loadMoreSessions()
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .refreshable {
                     await viewModel.loadChats()
                 }
@@ -157,6 +193,9 @@ struct ChatSessionHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await viewModel.loadChats()
+        }
+        .onDisappear {
+            rowSwipeCoordinator.closeAll()
         }
     }
 

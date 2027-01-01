@@ -43,6 +43,30 @@ struct RecentlyReadView: View {
                                 ContentCard(content: content, reservesThumbnailSpace: true)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button {
+                                    Task {
+                                        await viewModel.markAsUnreadAndRemove(content.id)
+                                    }
+                                } label: {
+                                    Label("Mark as Unread", systemImage: "circle")
+                                }
+
+                                Button {
+                                    Task {
+                                        await viewModel.toggleKnowledgeSave(content.id)
+                                    }
+                                } label: {
+                                    Label(
+                                        content.isSavedToKnowledge
+                                            ? "Remove from Knowledge"
+                                            : "Save to Knowledge",
+                                        systemImage: content.isSavedToKnowledge
+                                            ? "books.vertical.fill"
+                                            : "books.vertical"
+                                    )
+                                }
+                            }
                             .appListRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button {

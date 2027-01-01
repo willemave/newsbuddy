@@ -49,6 +49,8 @@ struct SourcesView: View {
     @State private var newFeedType: String = APIScraperType.substack.rawValue
     @State private var addSourceError: String?
     @State private var isAddingSource = false
+    @State private var rowSwipeCoordinator = RowSwipeCoordinator()
+    @State private var pendingDeleteConfig: ScraperConfig?
     private let feedTypeOptions = [
         FeedTypeChoice(title: "Substack", value: APIScraperType.substack.rawValue),
         FeedTypeChoice(title: "RSS", value: APIScraperType.atom.rawValue),
@@ -84,6 +86,13 @@ struct SourcesView: View {
                     }
                 }
             }
+            .contentMargins(.bottom, 88, for: .scrollContent)
+            .environment(\.rowSwipeCoordinator, rowSwipeCoordinator)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting {
+                    rowSwipeCoordinator.closeAll()
+                }
+            }
             .refreshable { await viewModel.loadConfigsWithDeferredStats() }
 
             // Floating add button
@@ -96,6 +105,7 @@ struct SourcesView: View {
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.loadConfigsWithDeferredStats() }
+        .onDisappear { rowSwipeCoordinator.closeAll() }
         .sheet(item: $activeSheet, onDismiss: {
             resetAddForm()
         }) { destination in
@@ -105,6 +115,28 @@ struct SourcesView: View {
             case .sourceDetail(let config):
                 SourceDetailSheet(viewModel: viewModel, config: config)
             }
+        }
+        .alert(
+            pendingDeleteConfig.map { "Delete “\(sourceDisplayName(for: $0))”?" } ?? "Delete this source?",
+            isPresented: Binding(
+                get: { pendingDeleteConfig != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingDeleteConfig = nil
+                    }
+                }
+            ),
+            presenting: pendingDeleteConfig
+        ) { config in
+            Button("Cancel", role: .cancel) {
+                pendingDeleteConfig = nil
+            }
+            Button("Delete source", role: .destructive) {
+                pendingDeleteConfig = nil
+                Task { await viewModel.deleteConfig(config) }
+            }
+        } message: { _ in
+            Text("This can’t be undone.")
         }
     }
 
@@ -126,21 +158,93 @@ struct SourcesView: View {
     private var sourcesList: some View {
         ForEach(viewModel.configs) { config in
             VStack(spacing: 0) {
-                SourceRow(
-                    name: config.displayName ?? config.feedURL ?? (kind == .feed ? "Feed" : "Podcast"),
-                    url: config.feedURL,
-                    type: config.scraperType,
-                    isActive: config.isActive,
-                    stats: config.stats
-                )
-                .onTapGesture { activeSheet = .sourceDetail(config) }
+                SwipeActionRow(
+                    rowID: config.id,
+                    leading: .none,
+                    trailing: sourceTrailingSwipeEdge(for: config)
+                ) { _ in
+                    Button {
+                        rowSwipeCoordinator.closeAll()
+                        activeSheet = .sourceDetail(config)
+                    } label: {
+                        SourceRow(
+                            name: sourceDisplayName(for: config),
+                            url: config.feedURL,
+                            type: config.scraperType,
+                            isActive: config.isActive,
+                            stats: config.stats
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            rowSwipeCoordinator.closeAll()
+                            Task {
+                                await viewModel.updateConfig(config, isActive: !config.isActive)
+                            }
+                        } label: {
+                            Label(
+                                config.isActive ? "Pause source" : "Resume source",
+                                systemImage: config.isActive ? "pause.circle" : "play.circle"
+                            )
+                        }
+
+                        Button(role: .destructive) {
+                            rowSwipeCoordinator.closeAll()
+                            pendingDeleteConfig = config
+                        } label: {
+                            Label("Delete source", systemImage: "trash")
+                        }
+                    }
+                    .accessibilityActions {
+                        Button(config.isActive ? "Pause source" : "Resume source") {
+                            Task {
+                                await viewModel.updateConfig(config, isActive: !config.isActive)
+                            }
+                        }
+                        Button("Delete source") {
+                            pendingDeleteConfig = config
+                        }
+                    }
+                }
 
                 if config.id != viewModel.configs.last?.id {
                     RowDivider()
                 }
             }
-
         }
+    }
+
+    private func sourceDisplayName(for config: ScraperConfig) -> String {
+        config.displayName ?? config.feedURL ?? (kind == .feed ? "Feed" : "Podcast")
+    }
+
+    private func sourceTrailingSwipeEdge(for config: ScraperConfig) -> RowSwipeEdge {
+        RowSwipeEdge(
+            actions: [
+                RowSwipeAction(
+                    id: "delete",
+                    title: "Delete",
+                    systemImage: "trash",
+                    tint: .swipeActionDestructive,
+                    accessibilityIdentifier: "\(kind.prefix).row.\(config.id).delete"
+                ) {
+                    pendingDeleteConfig = config
+                },
+                RowSwipeAction(
+                    id: config.isActive ? "pause" : "resume",
+                    title: config.isActive ? "Pause" : "Resume",
+                    systemImage: config.isActive ? "pause.circle" : "play.circle",
+                    tint: .swipeActionNeutralPrimary,
+                    accessibilityIdentifier: "\(kind.prefix).row.\(config.id).toggle"
+                ) {
+                    Task {
+                        await viewModel.updateConfig(config, isActive: !config.isActive)
+                    }
+                },
+            ],
+            allowsFullSwipe: false
+        )
     }
 
     // MARK: - Error Banner

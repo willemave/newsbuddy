@@ -87,6 +87,7 @@ struct KnowledgeView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .contentMargins(.top, 0, for: .scrollContent)
             .contentMargins(.bottom, 32, for: .scrollContent)
             .environment(\.defaultMinListRowHeight, 1)
@@ -347,7 +348,7 @@ struct KnowledgeView: View {
             )
         case .chat(let session, let preview):
             Button {
-                onSelectSession(ChatSessionRoute(session: session))
+                onSelectSession(ChatSessionRoute(session: session, usesZoomTransition: true))
             } label: {
                 KnowledgeChatRow(
                     session: session,
@@ -361,8 +362,15 @@ struct KnowledgeView: View {
             .accessibilityValue(
                 session.isPreparingChat || session.isProcessing ? "Preparing" : ""
             )
+            .contextMenu {
+                Button(role: .destructive) {
+                    Task { await viewModel.chats.deleteSession(session) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
             .appListRow()
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) {
                     Task { await viewModel.chats.deleteSession(session) }
                 } label: {
@@ -397,7 +405,7 @@ struct KnowledgeView: View {
                     Label("Delete", systemImage: "trash")
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) {
                     Task { await viewModel.decks.delete(deck) }
                 } label: {
@@ -406,6 +414,7 @@ struct KnowledgeView: View {
                 .tint(Color.swipeActionDestructive)
             }
         case .narration(let episode):
+            let isPlaying = viewModel.narrations.isPlaying(episode)
             Button {
                 Task {
                     if episode.isFailed {
@@ -419,11 +428,35 @@ struct KnowledgeView: View {
                     episode: episode,
                     activityDate: item.activityDate,
                     subtitle: viewModel.narrations.subtitle(for: episode),
-                    isPlaying: viewModel.narrations.isPlaying(episode)
+                    isPlaying: isPlaying
                 )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("knowledge.narration.\(episode.id)")
+            .contextMenu {
+                if episode.isFailed {
+                    Button {
+                        Task { await viewModel.narrations.retry(episode) }
+                    } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                } else if episode.isGenerating {
+                    Button {
+                        Task { await viewModel.narrations.handleTap(episode) }
+                    } label: {
+                        Label("Refresh status", systemImage: "arrow.clockwise")
+                    }
+                } else if episode.isCompleted {
+                    Button {
+                        Task { await viewModel.narrations.handleTap(episode) }
+                    } label: {
+                        Label(
+                            isPlaying ? "Pause" : "Play",
+                            systemImage: isPlaying ? "pause.fill" : "play.fill"
+                        )
+                    }
+                }
+            }
             .appListRow()
         }
     }

@@ -100,11 +100,20 @@ struct KnowledgeSearchView: View {
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                Task { await viewModel.toggleKnowledgeSave(content.id) }
+                            } label: {
+                                Label("Remove", systemImage: "bookmark.slash")
+                            }
+                            .tint(Color.swipeActionDestructive)
+                        }
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(Color.surfacePrimary)
         .extendsToOpenDisplayEdge()

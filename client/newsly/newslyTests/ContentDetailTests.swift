@@ -347,6 +347,165 @@ final class ContentDetailTests: XCTestCase {
         XCTAssertTrue(contentRecognizer.delegate === originalContentDelegate)
     }
 
+    func testFullImageGesturePolicyClampsZoomPanAndVerticalDismiss() {
+        // Zoom bounds allow slight rubber-band shrink during pinch and settle cleanly into [1, 4].
+        XCTAssertEqual(FullImageGesturePolicy.clampedScale(0.5), 0.8)
+        XCTAssertEqual(FullImageGesturePolicy.clampedScale(6.0), 4.0)
+        XCTAssertEqual(FullImageGesturePolicy.settledScale(0.85), 1.0)
+        XCTAssertEqual(FullImageGesturePolicy.settledScale(5.0), 4.0)
+
+        // Pan stays locked at zero when unzoomed, clamps to half overflow when zoomed,
+        // and respects fitted aspect ratio so portrait letterboxed images don't pan into black space.
+        let container = CGSize(width: 400, height: 800)
+        XCTAssertEqual(
+            FullImageGesturePolicy.clampedPanOffset(CGSize(width: 50, height: -80), scale: 1.0, containerSize: container),
+            .zero
+        )
+        XCTAssertEqual(
+            FullImageGesturePolicy.clampedPanOffset(CGSize(width: 350, height: -600), scale: 2.0, containerSize: container),
+            CGSize(width: 200, height: -400)
+        )
+        let wideFitted = CGSize(width: 400, height: 225)
+        XCTAssertEqual(
+            FullImageGesturePolicy.clampedPanOffset(
+                CGSize(width: 350, height: -200),
+                scale: 2.0,
+                contentSize: wideFitted,
+                containerSize: container
+            ),
+            CGSize(width: 200, height: 0)
+        )
+
+        // Backdrop dims proportionally while dragging down and floors at 0.35.
+        XCTAssertEqual(FullImageGesturePolicy.backdropOpacity(forVerticalDismissOffset: 0), 1.0, accuracy: 0.001)
+        XCTAssertLessThan(FullImageGesturePolicy.backdropOpacity(forVerticalDismissOffset: 160), 0.8)
+        XCTAssertEqual(FullImageGesturePolicy.backdropOpacity(forVerticalDismissOffset: 500), 0.35, accuracy: 0.001)
+
+        // Vertical swipe-down dismiss rejects upward, horizontal, and short drags; accepts distance or flick.
+        XCTAssertFalse(
+            FullImageGesturePolicy.shouldDismissVerticalDrag(
+                translation: CGSize(width: 0, height: -140),
+                predictedEndTranslation: CGSize(width: 0, height: -260)
+            )
+        )
+        XCTAssertFalse(
+            FullImageGesturePolicy.shouldDismissVerticalDrag(
+                translation: CGSize(width: 150, height: 120),
+                predictedEndTranslation: CGSize(width: 200, height: 220)
+            )
+        )
+        XCTAssertFalse(
+            FullImageGesturePolicy.shouldDismissVerticalDrag(
+                translation: CGSize(width: 10, height: 60),
+                predictedEndTranslation: CGSize(width: 10, height: 120)
+            )
+        )
+        XCTAssertTrue(
+            FullImageGesturePolicy.shouldDismissVerticalDrag(
+                translation: CGSize(width: 12, height: 115),
+                predictedEndTranslation: CGSize(width: 12, height: 130)
+            )
+        )
+        XCTAssertTrue(
+            FullImageGesturePolicy.shouldDismissVerticalDrag(
+                translation: CGSize(width: 8, height: 55),
+                predictedEndTranslation: CGSize(width: 8, height: 200)
+            )
+        )
+    }
+
+    func testChatSessionSwipeBackPolicyAcrossAllHosts() {
+        // Standard pushed chat on phone/Closed Duo uses native interactive pop.
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .pushed,
+                isDetailPaneRoot: false,
+                hasUprightPaneActions: false
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: true, usesFallbackDismiss: true)
+        )
+
+        // Wide Open Duo Knowledge pane root cannot swipe back into empty interstitial.
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .pushed,
+                isDetailPaneRoot: true,
+                hasUprightPaneActions: false
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: false, usesFallbackDismiss: false)
+        )
+
+        // Upright Open Duo pushed pane root uses fallback dismiss back to list.
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .pushed,
+                isDetailPaneRoot: true,
+                hasUprightPaneActions: true
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: false, usesFallbackDismiss: true)
+        )
+
+        // Attached modal sheet never enables horizontal swipe-back, even if hosted
+        // from an Open Duo reader with ambient uprightPaneActions.
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .attached(.sheet),
+                isDetailPaneRoot: true,
+                hasUprightPaneActions: true
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: false, usesFallbackDismiss: false)
+        )
+
+        // Attached Open Duo full-page chat supports fallback dismiss upright, not wide.
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .attached(.openDisplayPane),
+                isDetailPaneRoot: false,
+                hasUprightPaneActions: true
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: false, usesFallbackDismiss: true)
+        )
+        XCTAssertEqual(
+            ChatSessionSwipeBackPolicy.resolve(
+                presentation: .attached(.openDisplayPane),
+                isDetailPaneRoot: false,
+                hasUprightPaneActions: false
+            ),
+            ChatSessionSwipeBackPolicy(allowsNativeInteractivePop: false, usesFallbackDismiss: false)
+        )
+    }
+
+    func testOpenDisplayRailMarkAllReadEligibilityRequiresFixedLensAndUnreadBadge() {
+        let handler: (String) -> Void = { _ in }
+        let podcastsUnread = OpenDisplayRail.Item(
+            destination: .lens("podcasts"),
+            title: "Podcasts",
+            systemImage: "waveform",
+            badge: 4,
+            accessibilityIdentifier: "open.rail.lens.podcasts"
+        )
+        let podcastsRead = OpenDisplayRail.Item(
+            destination: .lens("podcasts"),
+            title: "Podcasts",
+            systemImage: "waveform",
+            badge: 0,
+            accessibilityIdentifier: "open.rail.lens.podcasts"
+        )
+        let newsUnread = OpenDisplayRail.Item(
+            destination: .news,
+            title: "News",
+            systemImage: "newspaper",
+            badge: 12,
+            accessibilityIdentifier: "open.rail.news"
+        )
+
+        XCTAssertEqual(podcastsUnread.markAllReadLensKey(using: handler), "podcasts")
+        XCTAssertNil(podcastsUnread.markAllReadLensKey(using: nil))
+        XCTAssertNil(podcastsRead.markAllReadLensKey(using: handler))
+        XCTAssertNil(newsUnread.markAllReadLensKey(using: handler))
+        XCTAssertNil(OpenDisplayRail.Item.knowledge.markAllReadLensKey(using: handler))
+    }
+
     @MainActor
     func testDetailSwipeTouchFilterExcludesActiveTextSelectionAndScrubberViews() {
         let textView = UITextView()
