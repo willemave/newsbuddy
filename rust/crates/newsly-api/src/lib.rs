@@ -101,6 +101,7 @@ pub struct AppState {
     beta_invite_default_mode: BetaInviteMode,
     testflight_public_url: Option<String>,
     invite_rate_limiter: Arc<public_invites::InviteRateLimiter>,
+    admin_login_throttle: Arc<admin_auth::AdminLoginThrottle>,
     auth: AuthConfig,
     audio_storage: Arc<audio_storage::AudioStorage>,
     content_body_store: Arc<content_body_storage::ContentBodyStore>,
@@ -153,9 +154,7 @@ fn x_oauth_services(
 }
 
 pub fn build_router(state: AppState) -> Router {
-    health::router()
-        .merge(account_deletion::router())
-        .merge(agent::router())
+    let admin_router = Router::new()
         .merge(admin_api_keys::router())
         .merge(admin_auth::router())
         .merge(admin_evals::router())
@@ -164,6 +163,15 @@ pub fn build_router(state: AppState) -> Router {
         .merge(admin_onboarding::router())
         .merge(admin_pages::router())
         .merge(admin_users::router())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            admin_auth::enforce_admin_origin,
+        ));
+
+    health::router()
+        .merge(account_deletion::router())
+        .merge(agent::router())
+        .merge(admin_router)
         .merge(apple_auth::router())
         .merge(audio_episodes::router())
         .merge(briefing::router())
@@ -285,6 +293,7 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         beta_invite_default_mode: config.beta_invite_default_mode,
         testflight_public_url: config.testflight_public_url,
         invite_rate_limiter: Arc::new(public_invites::InviteRateLimiter::new()),
+        admin_login_throttle: Arc::new(admin_auth::AdminLoginThrottle::new()),
         auth: config.auth,
         audio_storage,
         learning_deck_artifact_store: Arc::new(LearningDeckArtifactStore::from_content_store(

@@ -238,6 +238,7 @@ pub(super) async fn page(
     responses(
         (status = 200, description = "Completed bounded production-summary comparison", body = AdminEvalRunResponse),
         (status = 303, description = "Admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation error", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)

@@ -55,6 +55,7 @@ pub(super) async fn preview_page(
     responses(
         (status = 200, description = "Generated onboarding lane preview", body = OnboardingAudioLanePreviewResponse),
         (status = 303, description = "Admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Validation Error", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)

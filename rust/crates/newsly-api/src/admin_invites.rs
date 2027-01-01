@@ -97,6 +97,7 @@ pub(super) async fn invites_page(
     request_body(content = UpdateInviteConfigForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (status = 303, description = "Invite mode saved or admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Invalid invite config value", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)

@@ -293,7 +293,7 @@ fn decode_form_component(raw: &str) -> String {
         .into_owned()
 }
 
-fn client_ip_hash(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
+pub(crate) fn client_ip_hash(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
     let candidate = headers
         .get("cf-connecting-ip")
         .and_then(|value| value.to_str().ok())

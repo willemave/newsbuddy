@@ -76,6 +76,7 @@ pub(super) async fn api_keys_page(
     responses(
         (status = 200, description = "API key created and revealed once", content_type = "text/html", body = String),
         (status = 303, description = "Admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Invalid form", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
@@ -128,6 +129,7 @@ pub(super) async fn create_key(
     params(("api_key_id" = i64, Path, description = "API-key record id")),
     responses(
         (status = 303, description = "API key revoked or admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 404, description = "API key not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Invalid path", body = newsly_contracts::ErrorEnvelope),

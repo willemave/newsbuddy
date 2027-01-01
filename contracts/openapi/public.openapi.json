@@ -137,6 +137,16 @@
           "303": {
             "description": "Admin login required"
           },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Stale runtime owner",
             "content": {
@@ -191,6 +201,16 @@
         "responses": {
           "303": {
             "description": "API key revoked or admin login required"
+          },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "404": {
             "description": "API key not found",
@@ -297,6 +317,16 @@
           },
           "303": {
             "description": "Admin login required"
+          },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "409": {
             "description": "Stale runtime owner",
@@ -462,6 +492,16 @@
         "responses": {
           "303": {
             "description": "Invite mode saved or admin login required"
+          },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "409": {
             "description": "Stale runtime owner",
@@ -733,6 +773,16 @@
           "303": {
             "description": "Admin login required"
           },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Stale runtime owner",
             "content": {
@@ -863,6 +913,16 @@
           "303": {
             "description": "Global daily caps saved or admin login required"
           },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Stale runtime owner",
             "content": {
@@ -928,6 +988,16 @@
         "responses": {
           "303": {
             "description": "Per-user daily cap overrides saved or admin login required"
+          },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "404": {
             "description": "User not found",
@@ -10876,6 +10946,16 @@
               }
             }
           },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Stale runtime owner",
             "content": {
@@ -10888,6 +10968,16 @@
           },
           "422": {
             "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-in attempts",
             "content": {
               "application/json": {
                 "schema": {
@@ -10922,6 +11012,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminLoginResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Invalid request origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }

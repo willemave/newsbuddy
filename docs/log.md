@@ -27,6 +27,20 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-31 — `art/admin-hardening` — Layer 2 admin login and CSRF hardening
+
+- **Status:** Complete locally; running full release gate prior to push to `main`.
+- **Scope:** `rust/crates/newsly-api/src/{admin_auth,config,lib,public_invites,admin_api_keys,admin_evals,admin_invites,admin_onboarding,admin_users}.rs`, `contracts/openapi/public.openapi.json`, `docs/{SECURITY,log}.md`.
+- **Decisions:**
+  - Replaced unthrottled `/auth/admin/login` with an in-memory bounded progressive slowdown (`AdminLoginThrottle`: 3 free attempts, then `2s..30s` per-client cooldown via `429 Too Many Requests` + `Retry-After`, plus `2s` global burst pacing after 20 failures/5m) so credential stuffing is bounded without ever creating a hard lockout against the operator. Logged every login attempt outcome (`succeeded`, `invalid_password`, `throttled`) with hashed client IP and request ID (never logging passwords).
+  - Lowered default `ADMIN_SESSION_EXPIRE_MINUTES` from `10_080` (7 days) to `720` (12 hours) while preserving explicit env overrides and rejecting `0` / invalid values.
+  - Added a single shared Axum middleware (`enforce_admin_origin`) around all 8 admin routers rejecting state-changing requests with non-same-origin `Sec-Fetch-Site`, mismatched or `null` `Origin`, mismatched `Referer`, scheme downgrades, or missing `Origin`/`Referer` on production cookie-authenticated admin routes (while preserving non-browser `POST /auth/admin/login` compatibility when neither header is supplied).
+  - Verified RackNerd `firewalld` `cloudflare` zone restricts TCP 80/443 strictly to Cloudflare IPv4/IPv6 ranges (`public` zone only opens `ssh` and `dhcpv6-client`), preventing direct origin IP bypass of Layer 1 Cloudflare Access.
+- **Changes:** Implemented `AdminLoginThrottle`, structured login attempt logging, `enforce_admin_origin` middleware, 12-hour default `ADMIN_SESSION_EXPIRE_MINUTES`, truthful `403`/`429` OpenAPI responses across admin POST endpoints, and `docs/SECURITY.md` updates.
+- **Validation:** Rust 1.94.1 `cargo fmt --check`, `cargo clippy -p newsly-api --all-targets --locked -- -D warnings`, `newsly-api` `admin_auth` + `config` unit and real-HTTP middleware tests (10/10), `scripts/architecture_guard.sh`, and full `scripts/release_gate.sh`.
+- **Remaining:** Finish Layer 1 Cloudflare Zero Trust Free activation + Access application on both hostnames once owner confirms the `$0/month` billing checkbox.
+- **Commits:** Pending commit on `art/admin-hardening`.
+
 ### 2026-12-31 — `art/landing-bc-and-lens-titles` — Use active lens name for iOS masthead/tab and simplify landing page
 
 - **Status:** Complete locally; awaiting owner go-ahead to commit/push.
@@ -39,7 +53,6 @@ Use this append-only log to preserve implementation context across sessions and 
 - **Validation:** `BriefingViewModelNavigationTests` (including `testActiveSectionTitleTracksSelectedLens`), `scripts/architecture_guard.sh`, `cargo fmt`, Rust 1.94.1 `clippy -D warnings`, `newsly-api` tests, and live `newsly-api` + headless Chrome renders (desktop/mobile light & dark, admitted/waitlisted states).
 - **Remaining:** Commit and push to `main` on owner sign-off.
 - **Commits:** Uncommitted on `art/landing-bc-and-lens-titles`.
-
 ### 2026-12-31 — `art/landing-invite-page` — Public landing page, Get an invite flow, and admin admission toggle
 
 - **Status:** Complete; ready to push to `main`.

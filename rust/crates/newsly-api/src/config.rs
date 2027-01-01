@@ -24,6 +24,7 @@ const DEFAULT_APPLE_CLIENT_ID: &str = "org.willemaw.newsly";
 const DEFAULT_X_OAUTH_AUTHORIZE_URL: &str = "https://x.com/i/oauth2/authorize";
 const DEFAULT_X_OAUTH_TOKEN_URL: &str = "https://api.x.com/2/oauth2/token";
 const DEFAULT_X_API_BASE_URL: &str = "https://api.x.com/2";
+const DEFAULT_ADMIN_SESSION_EXPIRE_MINUTES: u64 = 720;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -220,9 +221,8 @@ impl ServerConfig {
         let admin_password = env::var("ADMIN_PASSWORD")
             .map(SecretString::from)
             .map_err(|_| ConfigError::Missing("ADMIN_PASSWORD"))?;
-        let admin_session_lifetime = Duration::from_secs(
-            parse_u64("ADMIN_SESSION_EXPIRE_MINUTES", 10_080)?.saturating_mul(60),
-        );
+        let admin_session_lifetime =
+            parse_admin_session_lifetime(optional_string("ADMIN_SESSION_EXPIRE_MINUTES"))?;
         let access_token_lifetime = Duration::from_secs(
             parse_u64("ACCESS_TOKEN_EXPIRE_MINUTES", 43_200)?.saturating_mul(60),
         );
@@ -501,6 +501,26 @@ fn parse_public_base_url(
     Ok(Some(parsed))
 }
 
+fn parse_admin_session_lifetime(raw: Option<String>) -> Result<Duration, ConfigError> {
+    let minutes = match raw {
+        Some(value) => value
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| ConfigError::InvalidNumber {
+                name: "ADMIN_SESSION_EXPIRE_MINUTES",
+                value,
+            })?,
+        None => DEFAULT_ADMIN_SESSION_EXPIRE_MINUTES,
+    };
+    if minutes == 0 {
+        return Err(ConfigError::OutOfRange {
+            name: "ADMIN_SESSION_EXPIRE_MINUTES",
+            requirement: "must be at least 1 minute",
+        });
+    }
+    Ok(Duration::from_secs(minutes.saturating_mul(60)))
+}
+
 fn parse_u64(name: &'static str, default: u64) -> Result<u64, ConfigError> {
     parse_number(name, default)
 }
@@ -684,5 +704,19 @@ mod tests {
         assert!(
             super::parse_testflight_public_url(Some("javascript:alert(1)".to_owned())).is_err()
         );
+    }
+
+    #[test]
+    fn admin_session_lifetime_defaults_to_twelve_hours_and_validates_overrides() {
+        assert_eq!(
+            super::parse_admin_session_lifetime(None).unwrap(),
+            std::time::Duration::from_secs(12 * 60 * 60)
+        );
+        assert_eq!(
+            super::parse_admin_session_lifetime(Some("90".to_owned())).unwrap(),
+            std::time::Duration::from_secs(90 * 60)
+        );
+        assert!(super::parse_admin_session_lifetime(Some("0".to_owned())).is_err());
+        assert!(super::parse_admin_session_lifetime(Some("nope".to_owned())).is_err());
     }
 }

@@ -130,6 +130,7 @@ pub(super) async fn users_page(
     request_body(content = UpdateGlobalRateLimitsForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (status = 303, description = "Global daily caps saved or admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Invalid daily cap value", body = newsly_contracts::ErrorEnvelope),
         (status = 500, description = "Internal server error", body = newsly_contracts::ErrorEnvelope)
@@ -205,6 +206,7 @@ pub(super) async fn update_global_rate_limits(
     request_body(content = UpdateUserRateLimitsForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (status = 303, description = "Per-user daily cap overrides saved or admin login required"),
+        (status = 403, description = "Invalid request origin", body = newsly_contracts::ErrorEnvelope),
         (status = 404, description = "User not found", body = newsly_contracts::ErrorEnvelope),
         (status = 409, description = "Stale runtime owner", body = newsly_contracts::ErrorEnvelope),
         (status = 422, description = "Invalid daily cap override", body = newsly_contracts::ErrorEnvelope),
