@@ -27,6 +27,19 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2027-01-01 — `art/jev-cost-log-only` — Log instead of failing on Jev decision cost drift
+
+- **Status:** Complete locally; running full release gate prior to push to `main`.
+- **Scope:** `rust/crates/newsly-providers/src/{openrouter_decisions.rs,news_filter/tests.rs,news_categories/tests.rs}`, `docs/operations/vendor-costs.md`, `docs/log.md`.
+- **Decisions:**
+  - OpenRouter/TypeSafe ended the 50% launch discount on `typesafe/jev-1.16-20261216` at `2027-01-01 00:00 UTC` (`$0.021/1M` -> `$0.042/1M`), causing `openrouter_decisions::validate_envelope` to reject every paid `news_filter` (admission + preview) and `briefing_category_assignment` response with `metered_usage`.
+  - Removed the exact-price rejection in `validate_envelope`: cost drift from `EXPECTED_INPUT_RATE_USD` (`$0.042/1M`) now logs a structured `tracing::warn!` while preserving finite/non-negative/bounded usage (`0.0..=100.0`), non-BYOK, and `input_tokens <= reserved_tokens` guards and storing the exact provider-reported charge in `vendor_usage_records`.
+  - Left `python/evals` schema-2 frozen experiment manifests untouched so historical eval hashes stay valid.
+- **Changes:** Updated `openrouter_decisions.rs`, updated unit tests in `news_filter/tests.rs` and `news_categories/tests.rs` to verify changed finite costs are accepted and preserved, and updated `docs/operations/vendor-costs.md`.
+- **Validation:** Rust 1.94.1 `fmt`, `clippy -D warnings`, `newsly-providers` tests, `actionlint`, and full `scripts/release_gate.sh`.
+- **Remaining:** Verify live production `news_filter` admission/preview and `briefing_category_assignment` after deploy.
+- **Commits:** Pending commit on `art/jev-cost-log-only`.
+
 ### 2026-12-31 — `art/sync-site-and-readme` — Sync README and landing page Shot 3 with App Store copy and Ask chat
 
 - **Status:** Complete; ready to push to `main`.

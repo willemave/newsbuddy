@@ -68,7 +68,7 @@ subscription fees require separate reconciliation.
   separately surfacing the priced subtotal, estimate portions, and unpriced
   count. Never backfill historical null costs from newer prices.
 
-### Published USD rates (updated 2026-12-28)
+### Published USD rates (updated 2027-01-01)
 
 | Provider / model | Published USD rate | Applicability and evidence |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ subscription fees require separate reconciliation.
 | OpenAI `gpt-6.2-sol` | Per 1M tokens: input `2.00`, cache read `0.10`, cache write `2.50`, output `10.00` | [Model sheet](https://developers.openai.com/api/docs/models/gpt-6.2-sol); Responses endpoint (`2x` Fast/Priority, `0.5x` Batch; `>272k` input uses `2x` input/cache, `1.5x` output) |
 | OpenAI `gpt-6.3-astra` | Per 1M tokens: input `8.00`, cache read `0.40`, cache write `10.00`, output `40.00` | [Model sheet](https://developers.openai.com/api/docs/models/gpt-6.3-astra); Responses endpoint (`2x` Fast/Priority, `0.5x` Batch; `>272k` input uses `2x` input/cache, `1.5x` output) |
 | OpenAI `gpt-6.1-sol` / `gpt-6-sol` (historical) | Per 1M tokens: input `2.00`, cache read `0.10`/`0.20`, cache write `2.50`, output `10.00` | Retained in `vendor_token_price_rates` for historical observations |
-| OpenRouter `typesafe/jev-1.16` | `$0.021`/1M input tokens, `$0` output (`usage.cost`) | [Model sheet](https://openrouter.ai/typesafe/jev-1.16); `/api/v1/decisions` ZDR (`provider_reported`, 50% below `jev-1.14`'s `$0.042`/1M) |
+| OpenRouter `typesafe/jev-1.16` | `$0.042`/1M input tokens, `$0` output (`usage.cost`) | [Model sheet](https://openrouter.ai/typesafe/jev-1.16); `/api/v1/decisions` ZDR (`provider_reported`; returned from `$0.021`/1M launch discount to `$0.042`/1M on `2027-01-01 00:00 UTC`) |
 | OpenRouter `deepseek/deepseek-v4.1-flash-1214` (Fireworks Ultrafast ZDR) | Fireworks Ultrafast `$0.375`/`$1.50` per 1M (`baseten/fast` `$0.50`/`$2.00`, `modal/fast` `$0.25`/`$1.00`; `usage.cost`) | Provider-reported charge from OpenRouter ZDR routing (`provider_reported`) |
 | OpenRouter `anthropic/claude-sonnet-5.6` / `claude-opus-5.6` | Sonnet `$2`/`$10` per 1M, Opus `$4`/`$20` per 1M (`usage.cost`) | Provider-reported charge from OpenRouter ZDR routing |
 | OpenRouter `qwen/qwen3-embedding-8b` | `0.01`/1M input tokens, `0` output | [Embedding catalog](https://openrouter.ai/api/v1/embeddings/models); no inferred cache discount |

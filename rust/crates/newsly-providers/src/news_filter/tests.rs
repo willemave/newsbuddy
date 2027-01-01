@@ -15,7 +15,7 @@ fn response() -> Value {
         "id": "generation-123", "model": NEWS_FILTER_RESPONSE_MODEL, "provider": "TypeSafe",
         "answers": {"filter": {"type": "choice", "choice": "no_match",
             "probabilities": {"match": 0.05, "no_match": 0.9, "insufficient_evidence": 0.05}}},
-        "usage": {"input_tokens": 1000, "output_tokens": 0, "cost": 0.000_021}
+        "usage": {"input_tokens": 1000, "output_tokens": 0, "cost": 0.000_042}
     })
 }
 
@@ -89,7 +89,7 @@ fn inconsistent_choices_are_unavailable_and_never_rewritten() {
     ));
     assert_eq!(
         error.metered_usage().unwrap().cost_usd.to_bits(),
-        0.000_021_f64.to_bits()
+        0.000_042_f64.to_bits()
     );
     assert_eq!(error.generation_id(), Some("generation-123"));
 }
@@ -109,7 +109,7 @@ fn rejects_invalid_route_schema_probabilities_and_usage() {
         ("/usage/input_tokens", json!(20_000)),
         ("/usage/output_tokens", json!(-1)),
         ("/usage/cost", json!(-1)),
-        ("/usage/cost", json!(0.01)),
+        ("/usage/cost", json!(101.0)),
     ] {
         let mut raw = response();
         *raw.pointer_mut(pointer).unwrap() = value;
@@ -148,11 +148,22 @@ async fn missing_credentials_never_sends_a_request() {
 }
 
 #[test]
-fn reported_billing_survives_wrong_route_price_or_malformed_answer() {
+fn accepts_changed_provider_cost_and_preserves_reported_charge() {
+    for reported_cost in [0.000_021_f64, 0.01] {
+        let mut raw = response();
+        raw["usage"]["cost"] = json!(reported_cost);
+        let decision = validate(&raw).unwrap();
+        assert!(decision.should_hide());
+        assert_eq!(decision.usage.cost_usd.to_bits(), reported_cost.to_bits());
+    }
+}
+
+#[test]
+fn reported_billing_survives_wrong_route_or_malformed_answer() {
     for (pointer, value) in [
         ("/model", json!("wrong-model")),
         ("/provider", json!("Wrong provider")),
-        ("/usage/cost", json!(0.01)),
+        ("/usage/input_tokens", json!(20_000)),
         ("/answers/filter/choice", json!("unknown")),
         ("/answers/filter/probabilities/match", json!(true)),
     ] {
@@ -265,6 +276,6 @@ async fn metered_http_failure_preserves_usage_without_accepting_decision() {
     assert_eq!(error.generation_id(), Some("generation-123"));
     let usage = error.metered_usage().unwrap();
     assert_eq!(usage.input_tokens, 1000);
-    assert_eq!(usage.cost_usd.to_bits(), 0.000_021_f64.to_bits());
+    assert_eq!(usage.cost_usd.to_bits(), 0.000_042_f64.to_bits());
     server.await.unwrap();
 }

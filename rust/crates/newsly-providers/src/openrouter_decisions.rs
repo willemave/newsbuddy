@@ -13,7 +13,7 @@ pub(crate) const JEV_RESPONSE_MODEL: &str = "typesafe/jev-1.16-20261216";
 pub(crate) const DECISIONS_ENDPOINT: &str = "https://openrouter.ai/api/v1/decisions";
 pub(crate) const DECISIONS_DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) const MAX_DECISIONS_BYTES: usize = 64 * 1024;
-const INPUT_RATE_USD: f64 = 0.021 / 1_000_000.0;
+const EXPECTED_INPUT_RATE_USD: f64 = 0.042 / 1_000_000.0;
 
 #[derive(Serialize)]
 pub(crate) struct Evidence<'a> {
@@ -75,7 +75,7 @@ struct ResponseUsage {
 
 pub(crate) fn observed_billing(response: &serde_json::Value) -> Option<MeteredBilling> {
     // Billing is independent evidence: preserve bounded provider-reported charges even when its
-    // route, decision, or frozen price contract is wrong.
+    // route, decision, or usage checks fail.
     let usage: ResponseUsage = serde_json::from_value(response["usage"].clone()).ok()?;
     if !usage.cost.is_finite()
         || !(0.0..=100.0).contains(&usage.cost)
@@ -128,16 +128,24 @@ pub(crate) fn validate_envelope(
             billing,
         });
     };
-    let expected_cost = f64::from(input_tokens) * INPUT_RATE_USD;
-    if billing.is_byok
-        || billing.input_tokens > reserved_tokens
-        || (billing.cost_usd - expected_cost).abs()
-            > (billing.cost_usd.abs().max(expected_cost.abs()) * 1e-6).max(1e-12)
-    {
+    if billing.is_byok || billing.input_tokens > reserved_tokens {
         return Err(EnvelopeValidationError::Metered {
             code: "metered_usage",
             billing,
         });
+    }
+    let expected_cost = f64::from(input_tokens) * EXPECTED_INPUT_RATE_USD;
+    if (billing.cost_usd - expected_cost).abs()
+        > (billing.cost_usd.abs().max(expected_cost.abs()) * 1e-6).max(1e-12)
+    {
+        tracing::warn!(
+            model = JEV_RESPONSE_MODEL,
+            generation_id = %generation_id,
+            input_tokens = billing.input_tokens,
+            reported_cost_usd = billing.cost_usd,
+            expected_cost_usd = expected_cost,
+            "OpenRouter decision reported cost differs from reference rate"
+        );
     }
     Ok((billing, generation_id))
 }

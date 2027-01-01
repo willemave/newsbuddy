@@ -25,7 +25,7 @@ fn input() -> NewsCategoryInput {
 fn response() -> Value {
     json!({"id":"gen-123","model":NEWS_CATEGORY_RESPONSE_MODEL,"provider":"TypeSafe",
         "answers":{"category":{"type":"choice","choice":"news-ai-industry","probabilities":{"news-ai-industry":0.9,"news-space":0.05,"other":0.05}}},
-        "usage":{"input_tokens":1000,"output_tokens":0,"cost":0.000_021}})
+        "usage":{"input_tokens":1000,"output_tokens":0,"cost":0.000_042}})
 }
 fn validate(raw: &Value) -> Result<NewsCategoryDecision, NewsCategoryGatewayError> {
     validate_response(raw, &input(), 10_000)
@@ -73,7 +73,18 @@ fn preserves_input_order_privacy_and_category_keys() {
 }
 
 #[test]
-fn malformed_route_answers_and_price_preserve_billing() {
+fn accepts_changed_provider_cost_and_preserves_reported_charge() {
+    for reported_cost in [0.000_021_f64, 0.01] {
+        let mut raw = response();
+        raw["usage"]["cost"] = json!(reported_cost);
+        let decision = validate(&raw).unwrap();
+        assert_eq!(decision.selected_key.as_deref(), Some("news-ai-industry"));
+        assert_eq!(decision.cost_usd.to_bits(), reported_cost.to_bits());
+    }
+}
+
+#[test]
+fn malformed_route_answers_and_usage_preserve_billing() {
     for (pointer, value) in [
         ("/model", json!(NEWS_CATEGORY_REQUEST_MODEL)),
         ("/provider", json!("Wrong")),
@@ -91,12 +102,13 @@ fn malformed_route_answers_and_price_preserve_billing() {
             "/answers/category/probabilities",
             json!({"news-ai-industry":1.0}),
         ),
-        ("/usage/cost", json!(0.01)),
+        ("/usage/input_tokens", json!(20_000)),
     ] {
         let mut raw = response();
         *raw.pointer_mut(pointer).unwrap() = value;
+        let expected_tokens = raw["usage"]["input_tokens"].as_u64().unwrap();
         let err = validate(&raw).unwrap_err();
-        assert_eq!(err.observed_usage().unwrap().input_tokens, 1000);
+        assert_eq!(err.observed_usage().unwrap().input_tokens, expected_tokens);
         assert_eq!(err.observed_cost_usd(), raw["usage"]["cost"].as_f64());
         assert_eq!(err.generation_id(), Some("gen-123"));
     }
@@ -104,7 +116,7 @@ fn malformed_route_answers_and_price_preserve_billing() {
     raw["error"] = json!({"message": "provider rejected request"});
     let error = validate(&raw).unwrap_err();
     assert_eq!(error.code(), "provider_error");
-    assert_eq!(error.observed_cost_usd(), Some(0.000_021));
+    assert_eq!(error.observed_cost_usd(), Some(0.000_042));
     let mut raw = response();
     raw["usage"]["cost"] = json!(-1);
     assert!(validate(&raw).unwrap_err().observed_usage().is_none());
