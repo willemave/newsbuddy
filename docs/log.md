@@ -27,6 +27,16 @@ Use this append-only log to preserve implementation context across sessions and 
 
 ## Entries
 
+### 2026-12-31 — `art/bump-build-153` — Bump iOS build number to 153
+
+- **Status:** Complete locally; running full release gate prior to push to `main`.
+- **Scope:** `client/newsly/newsly.xcodeproj/project.pbxproj`, `docs/log.md`.
+- **Decisions:** Bumped all 8 `CURRENT_PROJECT_VERSION` build configurations (app, Share Extension, unit tests, and UI tests across Debug/Release) from `152` to `153` for the next TestFlight archive; both `Info.plist` and `Newsly-Release-Info.plist` already resolve `$(CURRENT_PROJECT_VERSION)`.
+- **Changes:** Updated `CURRENT_PROJECT_VERSION = 152;` to `153;` across `project.pbxproj`.
+- **Validation:** Running full `scripts/release_gate.sh` and `actionlint` prior to push.
+- **Remaining:** None (Xcode Archive / TestFlight upload remains with owner).
+- **Commits:** Pending commit on `art/bump-build-153`.
+
 ### 2026-12-31 — `art/admin-hardening` — Layer 2 admin login and CSRF hardening
 
 - **Status:** Complete locally; running full release gate prior to push to `main`.
